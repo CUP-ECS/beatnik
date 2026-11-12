@@ -176,3 +176,61 @@ T0 is not DONE; no job run, no install.
   the environment and is blocked; raise it as a question." Remaining: dev
   `spack install` from `bfb802e` (with the touch), the dev check job and the gate,
   then the production fast-forward to `bfb802e` and production `spack install`.
+
+Resumed after the user widened the policy (the `touch` under `examples/`, Spack
+installs, writes to the production checkout):
+
+- Dev `spack install` from HEAD `4284671` (`src/` = `bfb802e`), after the touch,
+  with `HIPCC_*_FLAGS_APPEND` unset: exit 0, rebuilt canopy, tessera and beatnik
+  (beatnik 13m52s). Dev `spack find -lv beatnik`:
+  `ckhvawf beatnik@develop+canopy~cuda+examples~ipo~openmp+profiling+rocm+testing amdgpu_target:=gfx942 build_system=cmake build_type=RelWithDebInfo dev_path=/g/g20/stewartj/spack_envs/tuolumne_beatnik/beatnik generator=make profiling_level=2`.
+  The build log has 80 `warning:` lines, none in `Beatnik_MeshInterface.hpp`.
+- Dev check job `f3jiUkW8hZR1` (`scripts/tuolumne/rb_compare-latlon-dev.flux`,
+  job log `/p/lustre5/stewartj/beatnik/rb_logs/rb_compare-latlon-dev.f3jiUkW8hZR1.log`,
+  outputs `rb_smoke/t0_b1`, `rb_smoke/t0_b4`; job HEAD `4284671`, exe the dev
+  view): `b1 rc=0`, `b4 rc=0`; step 1 at both rank counts:
+  `step=    1 t=0.0015 dt=1.50e-03 V=1514 F=3024 centroid_z=+2.50000e-01 zmax=+5.00000e-01 volRel=+1.39e-13 max|S|=5.99030e-04 minQ=0.19 minEdge=0.00314`.
+  Each wrote step-0 and step-7 (`t = 0.01`) checkpoints.
+- `compare_output.py --atol 1e-12 rb_smoke/t0_b1/checkpoint_t00000p000000_step0000000.h5
+  rb_smoke/pd/checkpoint_t00000p000000_step0000000.npz`: `RESULT: match`;
+  structure `(1514, 3)`/`(3024, 3)` on both sides; 1514/1514 unambiguous
+  matches; `vertices max|e| = 0.000000e+00` (bit-equal on this node's libm, not
+  merely within `1e-12`); `potential` and `remesh_material_position` 0; faces
+  3024/3024 identical after remap; `initial_volume |e| = 1.39e-17`,
+  `initial_min_edge` 0.
+- Regression gate: `run_regression_minset.flux` declares `--nodes=2`; the wrapper
+  answered `NEEDS APPROVAL (script sha256 63b24661ff6e): 2 nodes exceeds max_nodes 1.`
+  Pending the user's approval.
+- Production install gate, `flux jobs -a --since=-1d` immediately before it
+  (no job pending or running):
+  ```
+         JOBID QUEUE    USER     NAME       ST NTASKS NNODES     TIME INFO
+  f3jiUkW8hZR1 pdebug   stewartj rb_compar+ CD      1      1   38.93s tuolumne1013
+  f3jhsW8atRm1 pdebug   stewartj rb_compar+ CD      1      1   32.96s tuolumne1015
+  f3jhsVt6HSyV pdebug   stewartj rb_compar+ CD      1      1   34.96s tuolumne1015
+  f3jhsVdbgUBy pdebug   stewartj rb_compar+  F      1      1   30.14s tuolumne1015
+  f3jhsVNmoejy pdebug   stewartj rb_compar+  F      1      1   31.71s tuolumne1015
+  f3jVf89kr2Hd pbatch   stewartj large_rol+ CD      1      1   48.21s tuolumne1122
+  f3jVeXfVm1jV pbatch   stewartj large_rol+ CD      1      1   3.607h tuolumne1144
+  f3jVeGSiafEX pbatch   stewartj large_rol+ CD      1      1   3.834h tuolumne1953
+  f3jVdzNzL25D pbatch   stewartj large_rol+ CD      1      1   3.833h tuolumne1827
+  f3jVdhyQ8zwy pbatch   stewartj large_rol+ CD      1      1   3.834h tuolumne1774
+  ```
+  The production checkout was fast-forwarded `de299e2 → 4284671` from the local
+  dev checkout (its `src/` is `bfb802e`'s); the example was touched; then
+  `spack concretize -f && spack install` ran with the HIPCC flags unset (log
+  `/p/lustre5/stewartj/beatnik/rb_logs/t0_prod_install.log`). The production
+  install was run before the gate so that the approval round-trip covers the gate
+  only; the gate exercises no `latlon` path.
+- Production install: exit 0, rebuilt only beatnik (14m27s); production HEAD
+  `4284671`. `spack find -lv beatnik` (production):
+  `inrvs7n beatnik@develop+canopy~cuda+examples~ipo~openmp+profiling+rocm+testing amdgpu_target:=gfx942 build_system=cmake build_type=RelWithDebInfo dev_path=/g/g20/stewartj/spack_envs/tuolumne_beatnik_production/beatnik generator=make profiling_level=1`.
+  **The hash is unchanged (`inrvs7n`)**: a `spack develop` spec's hash does not
+  depend on its source, so the criterion's "a new hash built from the T0 commit"
+  cannot be shown by the hash. The binary itself is new: mtime
+  `2026-11-12 13:02:24`, md5 `92cced2b6b146d2827b3a296ae14e96a` against the staged
+  copy's `cce91f40721c9d179199de54c55f4968`, and it carries the Tessera
+  lat/lon symbols (`Tessera::generateLatLonSphere: nLat (latitude rings INCLUDING
+  both poles) …`) that the staged binary lacks. The view links to it. No
+  `Beatnik_MeshInterface.hpp` warning in its build log. Put to the user with the
+  gate approval.
