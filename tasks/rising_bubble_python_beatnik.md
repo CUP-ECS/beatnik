@@ -270,6 +270,14 @@ for configuration (a) (`tasks/milestone1.md`, M1-D3: area `1.06e-2`, rise
   `rb_smoke/{b4,pd}` and `rb_smoke/{b1_noflip,pt_noflip}` (noflip) and
   `rb_smoke/{b1,pt}` and `rb_smoke/{b4_flip,pd_flip}` (flip); its smoke report
   is `rb_smoke/t2_scratch/report/`. `rb_report/` does not exist yet.
+- The eight runs are submitted (T3j; IDs in log `## T3j`) from
+  `rb_stage/jobs/rb_compare_beatnik.pdebug-60m.flux`,
+  `rb_compare_python.pbatch-300m.flux` (`pd`) and
+  `rb_compare_python.pbatch-240m.flux` (`pt`). Their outputs go to
+  `/p/lustre5/stewartj/beatnik/rb1/{noflip,flip}`, `rb4/{noflip,flip}` and
+  `rb_python/{noflip,flip}/{direct,treecode}`, their job logs to `rb_logs/`.
+  No production `spack install` runs while the Beatnik jobs are queued or
+  running (R6).
 - The production install's `adaptive_mesh_bubble` (`inrvs7n`,
   `profiling_level=1`, md5 `92cced2b…`) is built from the production checkout
   at `4284671`, which carries T0. A `spack develop` spec's hash does not depend
@@ -475,7 +483,7 @@ differs from run b1:noflip (…) in --eps: 0.05 vs 0.04` and wrote nothing.
 Missing launch log, missing checkpoints, an unparseable progress value, a
 variant mismatch and a non-empty `--out` each also fail by name (log `## T2`).
 
-### T3j — submit the eight runs — **NOT STARTED**
+### T3j — submit the eight runs — **DONE**
 
 **Depends on:** T1.
 
@@ -507,6 +515,18 @@ the `pbatch-240m` copy. The eight jobs total 22 node-h requested.
 **Exit criterion:** `flux jobs` lists eight accepted jobs with the queues and
 time limits above, and the log's `**Jobs:**` line carries all eight IDs with
 their run tag and variant.
+
+**Met.** Precheck: `rb_stage/bin/adaptive_mesh_bubble` and the production
+install's binary both have md5 `92cced2b6b146d2827b3a296ae14e96a`, equal to
+`rb_stage/COMMIT`'s line; the production checkout is at `4284671` and
+`git diff --stat 4284671..HEAD -- src examples` is empty. The copies
+`rb_compare_beatnik.pdebug-60m.flux` and `rb_compare_python.pbatch-300m.flux`
+`diff` identical to the committed scripts, and `rb_compare_python.pbatch-240m.flux`
+differs only in its `-t` line. `flux jobs` lists all eight accepted:
+`pd` `f3jj5zTNiVDZ` (noflip), `f3jj5zi3hNyV` (flip), pbatch 5h; `pt`
+`f3jj62JXYaZ5` (noflip), `f3jj62YjqhEo` (flip), pbatch 4h; `b1`
+`f3jj64Cyd5F5` (noflip), `f3jj64TLp7cs` (flip), and `b4` `f3jj64iVxmjM`
+(noflip), `f3jj64zQ751q` (flip), pdebug 1h (log `## T3j`).
 
 ### T3 — audit the runs, compare, report — **NOT STARTED**
 

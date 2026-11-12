@@ -623,3 +623,93 @@ candidates. Removes is nothing; no prompt file remains.
 
 **Affects:** none — T3 may start once T3j is done; its Do 3 notes are in `## T2`'s
 **Affects:**.
+
+## T3j
+
+**Commits:** the docs commit carrying this section (design doc and log only;
+nothing in the tree changed).
+
+**Jobs:** all submitted 2026-11-12 14:03–14:04 through the loop's wrapper from
+the repository root, with stage `S=/p/lustre5/stewartj/beatnik/rb_stage`, copies
+in `S/jobs/`, job logs
+`/p/lustre5/stewartj/beatnik/rb_logs/rb_compare_{beatnik,python}.<id>.log`,
+launch logs `<out>/<tag>.launch.log`. All are pending: read by `T3`.
+- `f3jj5zTNiVDZ` `pd` noflip — `rb_compare_python.pbatch-300m.flux -- S/noflip.args direct /p/lustre5/stewartj/beatnik/rb_python/noflip/direct 3.45 pd`; job log `rb_logs/rb_compare_python.f3jj5zTNiVDZ.log`; pending: read by `T3`.
+- `f3jj5zi3hNyV` `pd` flip — `rb_compare_python.pbatch-300m.flux -- S/flip.args direct /p/lustre5/stewartj/beatnik/rb_python/flip/direct 3.45 pd`; job log `rb_logs/rb_compare_python.f3jj5zi3hNyV.log`; pending: read by `T3`.
+- `f3jj62JXYaZ5` `pt` noflip — `rb_compare_python.pbatch-240m.flux -- S/noflip.args treecode /p/lustre5/stewartj/beatnik/rb_python/noflip/treecode 3.45 pt`; job log `rb_logs/rb_compare_python.f3jj62JXYaZ5.log`; pending: read by `T3`.
+- `f3jj62YjqhEo` `pt` flip — `rb_compare_python.pbatch-240m.flux -- S/flip.args treecode /p/lustre5/stewartj/beatnik/rb_python/flip/treecode 3.45 pt`; job log `rb_logs/rb_compare_python.f3jj62YjqhEo.log`; pending: read by `T3`.
+- `f3jj64Cyd5F5` `b1` noflip — `rb_compare_beatnik.pdebug-60m.flux -- S/noflip.args 1 /p/lustre5/stewartj/beatnik/rb1/noflip 3.45 b1`; job log `rb_logs/rb_compare_beatnik.f3jj64Cyd5F5.log`; pending: read by `T3`.
+- `f3jj64TLp7cs` `b1` flip — `rb_compare_beatnik.pdebug-60m.flux -- S/flip.args 1 /p/lustre5/stewartj/beatnik/rb1/flip 3.45 b1`; job log `rb_logs/rb_compare_beatnik.f3jj64TLp7cs.log`; pending: read by `T3`.
+- `f3jj64iVxmjM` `b4` noflip — `rb_compare_beatnik.pdebug-60m.flux -- S/noflip.args 4 /p/lustre5/stewartj/beatnik/rb4/noflip 3.45 b4`; job log `rb_logs/rb_compare_beatnik.f3jj64iVxmjM.log`; pending: read by `T3`.
+- `f3jj64zQ751q` `b4` flip — `rb_compare_beatnik.pdebug-60m.flux -- S/flip.args 4 /p/lustre5/stewartj/beatnik/rb4/flip 3.45 b4`; job log `rb_logs/rb_compare_beatnik.f3jj64zQ751q.log`; pending: read by `T3`.
+
+Precheck (before any submission):
+```
+$ md5sum rb_stage/bin/adaptive_mesh_bubble <prod install>/bin/adaptive_mesh_bubble
+92cced2b6b146d2827b3a296ae14e96a  /p/lustre5/stewartj/beatnik/rb_stage/bin/adaptive_mesh_bubble
+92cced2b6b146d2827b3a296ae14e96a  /usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt/bin/adaptive_mesh_bubble
+$ grep md5 rb_stage/COMMIT
+bin/adaptive_mesh_bubble md5 92cced2b6b146d2827b3a296ae14e96a
+$ git -C ~/spack_envs/tuolumne_beatnik_production/beatnik log -1 --oneline
+4284671 docs(tasks): T0 partial — code committed, installs blocked by the loop guard
+$ git rev-parse --short HEAD          # dev checkout
+83229e3
+$ git diff --stat 4284671..HEAD -- src examples
+(empty)
+$ flux jobs
+       JOBID USER     NAME       ST NTASKS NNODES     TIME INFO
+```
+Both md5s equal `COMMIT`'s line, the production checkout is at `4284671`, no
+production install is pending, and no job of mine was active. No `spack install`.
+
+Job copies (`rb_stage/jobs/`), each `diff`ed against the committed script:
+```
+$ diff scripts/tuolumne/rb_compare_beatnik.flux rb_stage/jobs/rb_compare_beatnik.pdebug-60m.flux
+(no output, rc=0)
+$ diff scripts/tuolumne/rb_compare_python.flux rb_stage/jobs/rb_compare_python.pbatch-300m.flux
+(no output, rc=0)
+$ diff scripts/tuolumne/rb_compare_python.flux rb_stage/jobs/rb_compare_python.pbatch-240m.flux
+5c5
+< # flux: -t 300m
+---
+> # flux: -t 240m
+```
+The `pdebug-15m` copies are untouched.
+
+Confirmation, `flux jobs --no-header -o "{id} {queue} {status_abbrev} {duration!F} {name}"`
+right after submission:
+```
+f3jj5zTNiVDZ pbatch S 5h rb_compare_python
+f3jj5zi3hNyV pbatch S 5h rb_compare_python
+f3jj62JXYaZ5 pbatch S 4h rb_compare_python
+f3jj62YjqhEo pbatch S 4h rb_compare_python
+f3jj64Cyd5F5 pdebug S 1h rb_compare_beatnik
+f3jj64TLp7cs pdebug S 1h rb_compare_beatnik
+f3jj64iVxmjM pdebug S 1h rb_compare_beatnik
+f3jj64zQ751q pdebug S 1h rb_compare_beatnik
+```
+Every submission returned rc 0 from the wrapper on the first try; none was
+cancelled or resubmitted.
+
+Decisions (from the prompt):
+- The three copies above were created for this task; the committed scripts and
+  `.args` files, `rb_stage/bin/`, `rb_stage/reference/` and `COMMIT` are unchanged.
+- Arguments file `rb_stage/<variant>.args`; the four pbatch Python jobs were
+  submitted first, then the four Beatnik jobs.
+- `rb_compare_python.flux:140` runs `mkdir -p "${OUT}"` as
+  `rb_compare_beatnik.flux:122` does, so no output directory was pre-created;
+  `rb1/`, `rb4/` and `rb_python/` did not exist at submission.
+
+Wait estimate: 310 min. Run time is set by `pd` (to its cap, about 290 min, in
+a 300 min limit). Queue wait: from `flux jobs -a -q pbatch --since=-3d`, my
+pbatch jobs that were not dependency-held (checked in each eventlog for
+`dependency-add`) started 9 min (`f3jVdhyQ8zwy`, 4 h), 23 s (`f3jBPQzmiXhq`) and
+1 s (`f3jGfa2qqqNX`) after submission, and the dependency-held ones started
+within about 1 min of release. Taking 10 min of queue wait gives 10 + 300 = 310.
+
+**Affects:** `T3` — audits the eight IDs and output directories in **Jobs:**
+above (`rb1/{noflip,flip}`, `rb4/{noflip,flip}`,
+`rb_python/{noflip,flip}/{direct,treecode}`). The four pbatch jobs request one
+exclusive node each, so they may start at different times; wall comparisons use
+each launch log's own epoch stamps, which this does not affect. Nothing found
+that changes T3's plan.
