@@ -429,11 +429,24 @@ variants only by `--remesh-flip-min-gain 1e9`.
 matched-time interpolation), `tests/regression_tests/compare_output.py:285`
 (`load_any`), `zmodel3d/rollup_observables.py:32`.
 
-**Exit criterion:** run on T1's four smoke directories, the script exits 0 and
-`rb_compare.md` has a row for every pair those runs allow, with every number
-finite and the `pd–pt` row present; **and** run again with one smoke launch
-log copied to a scratch directory and its `--eps 0.04` edited to `--eps 0.05`,
-it exits non-zero with a parity message naming that run and `--eps`.
+**Do:**
+1. T1's smoke directories hold one variant per run: `rb_smoke/b4` and
+   `rb_smoke/pd` are `noflip`, `rb_smoke/b1` and `rb_smoke/pt` are `flip`.
+   Complete the set with four smoke jobs, `t_end 0.01`, submitted through
+   `"$TASKLOOP_SUBMIT"` from the existing
+   `rb_stage/jobs/rb_compare_{beatnik,python}.pdebug-15m.flux` copies: `b1`
+   `noflip`, `b4` `flip`, `pd` `flip` (`direct`) and `pt` `noflip`
+   (`treecode`), into `/p/lustre5/stewartj/beatnik/rb_smoke/<tag>_<variant>`.
+   Each runs about 30 s; the Python jobs have waited about 20 min in pdebug.
+2. Write the script and run it on the eight smoke directories.
+
+**Exit criterion:** the four new smoke jobs each print `[rb_compare] <tag>
+rc=0 … end=t_end`; run on the eight smoke directories, the script exits 0 and
+`rb_compare.md` has a row for every pair of "The comparison" in both variants
+(`pd–pt` and `b1–b4` included), with every number finite; **and** run again
+with one smoke launch log copied to a scratch directory and its `--eps 0.04`
+edited to `--eps 0.05`, it exits non-zero with a parity message naming that
+run and `--eps`.
 
 ### T3j — submit the eight runs — **NOT STARTED**
 
