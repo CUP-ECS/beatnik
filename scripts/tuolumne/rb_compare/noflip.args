@@ -1,0 +1,25 @@
+############################################################################
+# Copyright (c) 2025 by the Beatnik authors                                #
+# All rights reserved.                                                     #
+#                                                                          #
+# This file is part of the Beatnik library. Beatnik is distributed under a #
+# BSD 3-clause license. For the licensing terms see the LICENSE file in    #
+# the top-level directory.                                                 #
+#                                                                          #
+# SPDX-License-Identifier: BSD-3-Clause                                    #
+############################################################################
+# rising_bubble_python_beatnik (`tasks/rising_bubble_python_beatnik.md`,
+# "The configuration"): the `noflip` solver arguments, read by
+# rb_compare_beatnik.flux and rb_compare_python.flux. Lines starting with `#`
+# are dropped; the rest are joined with spaces. The scripts append only the BR
+# mode, --checkpoint-dir, --output, --t-end and --restart-from.
+--mesh-kind latlon --n-theta 28 --n-phi 56 --radius 0.25 --center-z 0.25 --initial-shape sphere
+--A 0.2 --g 1.0 --eps 0.04 --kernel-blob-mode length
+--mu 0.002 --viscosity-mode laplace-beltrami
+--source-quadrature vertex
+--dt 1.5e-3 --adaptive-dt --min-dt 5e-6 --max-sheet-dt-product 0.006
+--dynamic-remesh --remesh-every 3 --remesh-h-min 0.006 --remesh-smooth-iters 0
+--remesh-flip-min-gain 1e9 --remesh-collapse-factor 0.15 --remesh-split-factor 1.2
+--remesh-max-splits 800 --isotropic-cleanup
+--steps 1000000 --stride 1000000 --progress-time-interval 0.03
+--checkpoint-every-time 0.03 --no-video

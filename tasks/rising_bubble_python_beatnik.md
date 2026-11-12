@@ -1,6 +1,6 @@
 # Rising bubble — Beatnik against the Python reference, accuracy and wall time
 
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 
 ## Problem
 
@@ -30,8 +30,9 @@ for each of two mesh-operation variants (`noflip`, `flip`, Approach).
 
 **Out of scope:**
 
-- Any change to `src/`, `examples/` or the reference code. This is a
-  measurement; a defect it finds becomes its own task.
+- Any change to `src/`, `examples/` or the reference code beyond T0's
+  lat/lon mesh wiring. This is a measurement; a defect it finds becomes its
+  own task.
 - Adding a test or changing any ctest tier or the gate.
 - The Canopy FMM (`--br-approximation fmm` / `treecode` on the Beatnik side):
   every Beatnik run uses `--br-approximation direct`.
@@ -237,14 +238,27 @@ for configuration (a) (`tasks/milestone1.md`, M1-D3: area `1.06e-2`, rise
 - **Beatnik always uses the direct sum**, including where it is compared with
   the Python treecode.
 - **`--isotropic-cleanup` is written out** although it is each code's default.
+- **T0 changes `src/`** in a design that is otherwise measurement only: the
+  benchmark's `--mesh-kind latlon` base mesh has no Beatnik implementation
+  (`SurfaceMesh::generateLatLonSphere` is a stub), and the user ruled to wire it
+  to Tessera's generator rather than change the benchmark's mesh.
 
 ## Current state
 
-- The two codes parse the whole configuration; nothing has run with it.
-- No `rb_compare_*` script, arguments file, stage or output directory exists.
-  `/p/lustre5/stewartj/beatnik/` is empty.
+- Both codes parse the whole configuration. The Python reference runs it; Beatnik
+  does not: `--mesh-kind latlon` reaches
+  `SurfaceMesh::generateLatLonSphere`
+  ([src/Beatnik_MeshInterface.hpp:915-923](../src/Beatnik_MeshInterface.hpp#L915-L923)),
+  which throws `not implemented` before step 0 (T0).
+- The scripts `scripts/tuolumne/rb_compare_{beatnik,python}.flux` and the
+  arguments files `scripts/tuolumne/rb_compare/{noflip,flip}.args` exist (T1).
+  `/p/lustre5/stewartj/beatnik/` holds `rb_stage/` (staged from `inrvs7n`, which
+  lacks T0, so its binary must be restaged after T0), `rb_logs/` and
+  `rb_smoke/{b1,b4,pd,pt}`; the `pd` and `pt` smoke runs are complete, the `b1`
+  and `b4` ones failed on the stub.
 - The production install's `adaptive_mesh_bubble` (`inrvs7n`,
-  `profiling_level=1`) is built from `de299e2`, the dev checkout's HEAD.
+  `profiling_level=1`) is built from `de299e2`, whose `src/` and `examples/`
+  match the dev HEAD before T0.
 - Neither code reports whether `--remesh-max-splits` bound in a pass.
 - Python progress lines carry no wall time; the job's timestamp prefix
   provides it.
@@ -263,9 +277,43 @@ design's estimates (`## Design measurements`).
 
 ## Task sequence
 
-### T1 — scripts, arguments files and stage, proven by a smoke job — **NOT STARTED**
+### T0 — wire `--mesh-kind latlon` to Tessera's generator — **NOT STARTED**
 
-**Depends on:** none.
+**Depends on:** none. Added after T1's smoke found the stub (log `## T1 —
+partial`); the user ruled to wire it rather than change the benchmark's mesh.
+
+**Fill in:**
+- `src/Beatnik_MeshInterface.hpp` `generateLatLonSphere` (`:915-923`): the body
+  of `generateIcosphere` (`:865-872`) with `Tessera::buildLatLonSphere( _mesh,
+  n_theta + 1, n_phi )` in place of `buildIcosphere` — Tessera's `nLat` counts
+  rings **including** both poles (`../tessera/src/Tessera_MeshBuilder.hpp:257-270`)
+  — then `scaleAndTranslate`, `distributeReplicated`,
+  `requireOutwardWinding( "generateLatLonSphere" )`. Rewrite the doc comment's
+  "to reconcile when this is implemented" paragraph in the present tense.
+- `src/Beatnik_InitialCondition.hpp:118-123`: drop the "pending T5a, throws"
+  comment.
+
+**Removes:** the `BEATNIK_NOT_IMPLEMENTED` stub.
+
+**Do:** implement; dev `spack install`; one dev pdebug job (a script under
+`scripts/tuolumne/rb_compare*`) running `adaptive_mesh_bubble` on
+`noflip.args` at np 1 and 4 to `--t-end 0.01` with a checkpoint dir. Then,
+with `flux jobs` showing no production job live (pasted into the log), fast-
+forward the production checkout and run the production `spack install`
+(HIPCC flags cleared, systems doc §3). This needs `src/` write access and a
+Spack install, which the task loop's policy does not grant an agent: the user
+widens the policy or runs the installs.
+
+**Exit criterion:** both launches exit 0 with step 1 showing `V=1514 F=3024`;
+the np-1 step-0 `.h5` against T1's Python smoke `rb_smoke/pd/checkpoint_t00000p000000_step0000000.npz`
+through `tests/regression_tests/compare_output.py` matches vertices to within
+`1e-12` (positions come from libm `sin`/`cos`, so not bit-equal); the regression
+gate (CLAUDE.md) passes on the dev build; and `spack find -lv beatnik` in the
+production env shows a new hash built from the T0 commit.
+
+### T1 — scripts, arguments files and stage, proven by a smoke job — **IN PROGRESS** (Beatnik smoke blocked on T0)
+
+**Depends on:** T0 for the `b1`/`b4` smoke and the refusal check; the scripts, arguments files and Python smoke are done (log `## T1 — partial`).
 
 **Fill in:**
 - `scripts/tuolumne/rb_compare/noflip.args`, `scripts/tuolumne/rb_compare/flip.args`:

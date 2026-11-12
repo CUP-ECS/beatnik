@@ -92,3 +92,59 @@ spack install` with `HIPCC_*_FLAGS_APPEND` unset exited 0, rebuilding only
 beatnik (`inrvs7n`, 12m27s); the view's `adaptive_mesh_bubble` links to it.
 
 **Affects:** T1 — Do 1 finds the install current; stage `inrvs7n`.
+
+## T1 — partial (Beatnik smoke blocked; T0 added)
+
+**Commits:** the commit carrying this section (scripts, arguments files,
+design-doc T0). T1 is not DONE.
+
+**Jobs:** all from `rb_stage/jobs/*.pdebug-15m.flux` (each differs from its
+committed script only in `-q pdebug`/`-t 15m`), job logs
+`/p/lustre5/stewartj/beatnik/rb_logs/rb_compare_{beatnik,python}.<id>.log`,
+launch logs `/p/lustre5/stewartj/beatnik/rb_smoke/<tag>/<tag>.launch.log`:
+- `f3jhsVNmoejy` `b4` noflip → `rb_smoke/b4`: `rc=1 wall=10.2 end=failure`,
+  `adaptive_mesh_bubble: error: SurfaceMesh::generateLatLonSphere not implemented`.
+- `f3jhsVdbgUBy` `b1` flip → `rb_smoke/b1`: `rc=1 wall=7.4 end=failure`, same error.
+- `f3jhsVt6HSyV` `pd` noflip → `rb_smoke/pd`: `rc=0 wall=13.1 end=t_end`;
+  step-0 and step-7 (`t = 0.01`) checkpoints; first progress line epoch-stamped,
+  `V=1514 F=3024`; no `interrupted at step=`.
+- `f3jhsW8atRm1` `pt` flip → `rb_smoke/pt`: `rc=0 wall=11.4 end=t_end`; same
+  checkpoints and first-line checks.
+- The `b1 flip` refusal resubmission is not yet run: `rb_smoke/b1` holds no `.h5`.
+
+Do 1: production checkout `de299e2`, dev HEAD `3922b01`;
+`git diff --stat de299e2..HEAD -- src examples` empty; `flux jobs` empty. No
+`spack install`. Production `spack find -lv beatnik`:
+`inrvs7n beatnik@develop+canopy~cuda+examples~ipo~openmp+profiling+rocm+testing amdgpu_target:=gfx942 build_system=cmake build_type=RelWithDebInfo dev_path=/g/g20/stewartj/spack_envs/tuolumne_beatnik_production/beatnik generator=make profiling_level=1`.
+Staged `rb_stage/` (binary md5 equals the view's; reference trees `diff -r`
+identical, `__pycache__` removed; `COMMIT` records both Beatnik HEADs, the
+`spack find` line, reference `ec7d7bf`, its one-line `--source-quadrature`
+diff and porcelain `M examples/run_adaptive_mesh_bubble.py`).
+
+Decisions:
+- The reference's tight remesh set stays off in both variants
+  (`--remesh-tight-after` defaults to `-1.0`), so the arguments files omit it;
+  `noflip` sets only `--remesh-flip-min-gain`.
+- `--output <out>/unused.mp4` is passed to both codes, though inert under
+  `--no-video`, so their appended sets match for T2's parity check.
+- The arguments files carry the license header as `#` lines; the scripts drop
+  lines starting with `#` before joining.
+- Python `end=solver_stop` is read from the driver's `nonfinite` stop line
+  under rc 0 (the driver exits 0 after a nonfinite stop); `end=cap` only from
+  `timeout`'s 124, with `interrupted at step=` echoed as confirmation.
+- **User ruling:** Beatnik's lat/lon base mesh is an unimplemented stub
+  (`src/Beatnik_MeshInterface.hpp:915-923`). Add prerequisite task T0 wiring it
+  to `Tessera::buildLatLonSphere`, then reinstall dev and production, restage
+  `rb_stage/bin/` and `COMMIT`, and rerun the `b4`/`b1` smoke and the refusal.
+  T0 needs `src/` writes and Spack installs, outside this loop's policy.
+
+Remaining for T1 after T0: re-run Do 1 against the new production hash,
+restage the binary and `COMMIT`, clear `rb_smoke/b1` and `rb_smoke/b4` (failed
+runs, no checkpoints), rerun those two smoke jobs and the refusal, then mark
+DONE. The `pd`/`pt` smoke directories stay as they are.
+
+**Affects:** T0 — new, before T1's remaining smoke; T1 — Beatnik smoke and
+refusal wait on T0; T2 — the launch-log first line is
+`<epoch> [rb_compare] <tag> start=<epoch> {np=<n>|cores=1} nodes=1 args: <args>`;
+T3j — job copies are named `rb_compare_<code>.<queue>-<t>.flux` in
+`rb_stage/jobs/`, and the stage must be rebuilt from the post-T0 install.
