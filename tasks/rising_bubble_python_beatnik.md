@@ -325,9 +325,11 @@ hash (user ruling): the production install is rebuilt from the T0 commit
 `adaptive_mesh_bubble` (md5 `92cced2b…`) carries the Tessera lat/lon generator,
 which the pre-T0 build lacks.
 
-### T1 — scripts, arguments files and stage, proven by a smoke job — **IN PROGRESS** (Beatnik smoke blocked on T0)
+### T1 — scripts, arguments files and stage, proven by a smoke job — **IN PROGRESS**
 
-**Depends on:** T0 for the `b1`/`b4` smoke and the refusal check; the scripts, arguments files and Python smoke are done (log `## T1 — partial`).
+**Depends on:** T0. The scripts, arguments files and the `pd`/`pt` smoke are
+done (log `## T1 — partial`); what remains is restaging `rb_stage/bin/` and
+`COMMIT`, the `b1`/`b4` smoke and the refusal check (log `## T0`, **Affects:**).
 
 **Fill in:**
 - `scripts/tuolumne/rb_compare/noflip.args`, `scripts/tuolumne/rb_compare/flip.args`:
