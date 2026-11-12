@@ -443,3 +443,134 @@ Follow-ups (not findings against T1):
    its peak `rss_kb`; recorded here so the design's description is read with it.
 
 **Affects:** none — T2 and T3j may start.
+
+## T2
+
+**Commits:** the commit carrying this section (`scripts/tuolumne/rb_compare.py`,
+the design doc's T2 DONE and "The comparison" corrections, this log).
+
+**Jobs:** all submitted through the loop's wrapper from the repository root,
+from the unedited staged copies; all COMPLETED rc 0 with no queue wait
+(submitted 13:48:39–41, started 13:48:40–41). Job logs
+`/p/lustre5/stewartj/beatnik/rb_logs/rb_compare_{beatnik,python}.<id>.log`;
+each echoes `staged_at 2026-11-12T21:17:32Z` and md5 `92cced2b…`; the Python
+ones `nproc … = 1`. All outputs are kept.
+- `f3jiy5b75fe7`, `rb_stage/jobs/rb_compare_beatnik.pdebug-15m.flux`,
+  `noflip.args 1` → `rb_smoke/b1_noflip`: `[rb_compare] b1 rc=0 wall=7.6 end=t_end` (run 28.8 s).
+- `f3jiy5sLVob5`, `rb_compare_beatnik.pdebug-15m.flux`, `flip.args 4` →
+  `rb_smoke/b4_flip`: `[rb_compare] b4 rc=0 wall=11.1 end=t_end` (run 31.5 s).
+- `f3jiy68vrFVR`, `rb_compare_python.pdebug-15m.flux`, `flip.args direct` →
+  `rb_smoke/pd_flip`: `[rb_compare] pd rc=0 wall=12.7 end=t_end` (run 34.5 s).
+- `f3jiy6R5pRbM`, `rb_compare_python.pdebug-15m.flux`, `noflip.args treecode`
+  → `rb_smoke/pt_noflip`: `[rb_compare] pt rc=0 wall=11.4 end=t_end` (run 35.8 s).
+Each new directory holds step-0 and step-7 (`t = 0.01`) checkpoints, one
+progress line (step 1, `V=1514 F=3024`) and no `interrupted at step=`.
+
+Script runs (all `/usr/tce/bin/python3 -I scripts/tuolumne/rb_compare.py
+--stage /p/lustre5/stewartj/beatnik/rb_stage …` on the login node; scratch
+under `/p/lustre5/stewartj/beatnik/rb_smoke/t2_scratch/`, all kept):
+- Exit criterion: the eight directories → `--out t2_scratch/report`: rc 0,
+  12 s wall; `16 pairs compared, 0 skipped; 0 non-finite numbers`.
+- Parity failure: `t2_scratch/pd_eps005/` holds a copy of `rb_smoke/pd`'s
+  launch log (first line `--eps 0.04` → `--eps 0.05`) and its two `.npz`;
+  given as `pd:noflip` with the other seven → `--out t2_scratch/report_parity`:
+  rc 1, `rb_compare: FAIL: argument parity: run pd:noflip
+  (/p/lustre5/stewartj/beatnik/rb_smoke/t2_scratch/pd_eps005/pd.launch.log)
+  differs from run b1:noflip (/p/lustre5/stewartj/beatnik/rb_smoke/b1_noflip/b1.launch.log)
+  in --eps: 0.05 vs 0.04`; `report_parity` was not created.
+- Other loud failures, each rc 1 and naming the run: `b1:noflip=rb_smoke/b4`
+  (`no b1.launch.log`); `pd:flip=rb_smoke/pd` (`differs from …/flip.args in
+  --remesh-flip-min-gain: 1e9 vs absent`); `t2_scratch/b1_badline` (`b1.launch.log:26:
+  progress line max|S|='garbled' is not a number`); `t2_scratch/b1_nockpt`
+  (`no checkpoint_t*_step*.h5 checkpoints`); `--out t2_scratch/report` once
+  it held the report (`refusing to write into non-empty --out`). A two-run
+  invocation (`b1`, `pd` noflip) compared one pair and listed the other 15 as
+  skipped with their absent members; that scratch output was deleted.
+- `rb_report/` was never created.
+
+Decisions (from the prompt):
+- T1's four smoke runs hold one variant each, so T2 submitted `b1 noflip`,
+  `b4 flip`, `pd flip`, `pt noflip` into `rb_smoke/<tag>_<variant>`; the eight
+  inputs are `rb_smoke/{b4,pd,b1_noflip,pt_noflip}` (noflip) and
+  `rb_smoke/{b1,pt,b4_flip,pd_flip}` (flip).
+- Roll-up observables are computed for both codes the same way: each
+  checkpoint's `vertices`, `faces` and `potential` (through `load_any`, which
+  maps Beatnik's `.h5` to the `.npz` keys) build a
+  `zmodel3d.mesh_solver.MeshPotentialZModelState`, and the staged
+  `rollup_observables(state)` reconstructs the sheet vector with the
+  reference's `potential_sheet_vector`. Beatnik's stored `sheet_vector` is
+  not read.
+- Design doc corrections: "The comparison" says the progress lines are parsed
+  by `key=value` (the Python line's extra `min(area)=…`), names
+  `rollup_observables`' returned keys, and says the series is interpolated
+  onto the union of both runs' progress times.
+
+Mine (implementation choices inside Fill in):
+- **Parity.** The first line's argument list is split into options (a token
+  starting `--` opens one; the following tokens are its values). The appended
+  set — `--br-approximation`, `--br-treecode-{theta,order,ncrit}`,
+  `--checkpoint-dir`, `--output`, `--t-end`, `--restart-from` — is removed by
+  flag together with its one value. The rest, as a flag→values map (a repeated
+  flag fails), must equal the first run of the same variant (order `b1 b4 pd
+  pt`) and `<stage>/<variant>.args` (`#` lines dropped). `noflip` must carry
+  `--remesh-flip-min-gain 1e9`, `flip` must not, and nothing else may differ.
+  The first line must also carry the run's tag, `np=1`/`np=4`/`cores=1` by
+  tag, and `--br-approximation direct` (`treecode` for `pt`).
+- **`dr`.** For each paired checkpoint, rays on m1d3_drift's 36×24 grid are
+  cast from the first member's area-weighted centroid against both meshes
+  (m1d3_drift's Möller–Trumbore casting, copied and batched over rays to bound
+  memory: 2e6 ray×face entries per batch); `dr = r_B − r_A`, max |dr| and rms
+  over rays that hit both, with the number of rays missing either reported.
+  Copied rather than imported because `scripts/tuolumne` may not go on
+  `sys.path` (Conventions). The first member's casts are cached.
+- **Shape pairing.** Each checkpoint of the first member within half a
+  `--checkpoint-every-time` of the second member's span is paired with the
+  second member's nearest-in-time checkpoint (`checkpoint_latest*` excluded
+  by the `checkpoint_t*_step*` glob). Rows report `|Δt|`, both `V`, area and
+  volume relative differences, centroid rise, `|Δcenter|`, and `B − A` of
+  every scalar roll-up observable (`total_circ` relative). The markdown shows
+  the rows nearest each multiple of 0.3 and the last; the JSON has every row.
+- **R2 window.** A run is cut at the first progress line whose compared values
+  are not finite, whose `max|S|` exceeds 10× the value three lines earlier
+  while that value is ≥ 0.1 (below it `max|S|` is still in its start-up
+  growth from ~6e-4), or whose `dt` is at `--min-dt` (a final line at
+  `t_end` excepted); and at a `nonfinite` stop line's `t`. A pair compares
+  only times strictly before the earlier cut; the runs table states each cut
+  and its reason.
+- **Progress lines.** A line whose body starts `step=` must parse; every line
+  after the first must carry an epoch prefix. Time must not decrease; a
+  repeated `t` keeps the later line.
+- **Wall.** Seconds since the first line's `start=` stamp, linearly
+  interpolated in `t` between progress lines, at `t = 0.3, 0.6, …, 3.3`,
+  3.45 and `t_pd` (the `pd` run's last progress time in that variant), where
+  the run reached them; s/step overall is last wall / last step, per interval
+  Δwall/Δstep (step interpolated the same way). Speedup rows (`pd/b1 pd/b4
+  pt/b1 pt/b4`) at each grid time both reached and at the largest common
+  progress time.
+
+Smoke report numbers (`t2_scratch/report/rb_compare.md`): every scalar
+difference at the one common progress time (step 1, `t = 0.0015`) is 0
+across all 16 pairs — the two codes' step-1 lines agree to the printed digits.
+At `t = 0`, every shape difference is ≤ 1.4e-15. At `t = 0.01` (step 7,
+`|Δt| = 0`): Beatnik has `V = 1510`, Python `pd` 1420 and `pt` 1420–1421 —
+the remeshers already part at the first collapse passes (R4/R5 reading for
+T3). `b1–pd` noflip: area_rel 7.0e-7, rise −1.7e-7, roll_up_radius 6.0e-5,
+total_circ_rel 6.5e-4, dr max 4.3e-4 / rms 8.6e-5; `pd–pt` noflip: area_rel
+−5.8e-7, dr max 2.2e-4; `b1–b4` ≤ 2.2e-16 in every column (bitwise up to
+summation order). Wall at step 1 (start-up dominated): b1 7.5 s, b4 10.6–11.0
+s, pd 4.6–4.8 s, pt 4.1–4.2 s.
+
+Cost at scale: one raycast against 26,000 faces (13,000 vertices) takes 1.25 s
+on the login node; with about 115 checkpoints per run, a full eight-run
+comparison casts on the order of 2,500 times, so T3's invocation should be
+expected to run tens of minutes, not seconds.
+
+**Affects:** T3 — Do 3's invocation is as T2's Fill in, with `--run
+<tag>:<variant>=<dir>` for the eight directories; expect it to take tens of
+minutes on the login node, so run it in the background with its output to a
+log and wait in short steps. The script reads one `<tag>.launch.log` per
+directory, and the job scripts rewrite that file on a restart (`>`), so a
+restarted run's wall and progress series start at the restart: T3 Do 2's
+summed wall must come from the job logs' summary lines, and the report's
+runs table names the restart path. `t_pd` in the report is the `pd` run's
+last progress time, up to 0.03 before its last checkpoint.

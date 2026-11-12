@@ -184,15 +184,22 @@ relies on the same).
 physical time, never by index: the meshes differ by remesher selection.
 
 - **Scalar series** from the timestamped progress lines, written every 0.03 of
-  physical time by both codes in the same format
+  physical time by both codes as `key=value` tokens
   ([src/Beatnik_Diagnostics.hpp:348-379](../src/Beatnik_Diagnostics.hpp#L348-L379);
   reference `run_adaptive_mesh_bubble.py:1633`): `centroid_z`, `zmax`,
-  `volRel`, `max|S|`, `V`, `F`, `minQ`, `minEdge`, `dt`. Each run's series is
-  linearly interpolated onto the other's progress times.
+  `volRel`, `max|S|`, `V`, `F`, `minQ`, `minEdge`, `dt`. The two lines do not
+  have the same columns — the Python line carries `min(area)=…` between
+  `max|S|` and `minQ`, and Beatnik omits it
+  ([src/Beatnik_Diagnostics.hpp:340-346](../src/Beatnik_Diagnostics.hpp#L340-L346))
+  — so the lines are parsed by key, never by position. Each run's series is
+  linearly interpolated onto the union of both runs' progress times.
 - **Shape and roll-up** from the checkpoints, also every 0.03: total area,
   enclosed volume, and the reference's mesh-independent roll-up observables
-  (`roll_up_center`, `roll_up_radius`, `max_height`, `total_circ`,
-  `zmodel3d/rollup_observables.py:32`), plus the radial-function difference
+  (`rollup_observables`, `zmodel3d/rollup_observables.py:32`: `center`,
+  `ring_R`, `ring_Z`, `roll_up_radius`, `max_height`, `total_circ`,
+  `max_Smag`, `nF`), computed for both codes from vertices, faces and
+  `potential` through the reference's `potential_sheet_vector`, plus the
+  radial-function difference
   `dr` (max, rms) from the casting in
   [scripts/tuolumne/m1d3_drift.py](../scripts/tuolumne/m1d3_drift.py)
   (`raycast` `:98`, `centroid` `:132`). Checkpoints are paired by nearest time
@@ -257,6 +264,12 @@ for configuration (a) (`tasks/milestone1.md`, M1-D3: area `1.06e-2`, rise
   production install's, md5 `92cced2b…`, which `rb_stage/COMMIT` records),
   `rb_logs/` and `rb_smoke/{b1,b4,pd,pt}`; all four smoke runs reach
   `t = 0.01` with `rc=0`, and `rb_smoke/b1` also carries the refusal check (T1).
+- `scripts/tuolumne/rb_compare.py` computes "The comparison" and checks
+  argument parity from the launch logs (T2). Its eight smoke inputs, one per
+  run and variant, all `t_end 0.01` with `rc=0`, are
+  `rb_smoke/{b4,pd}` and `rb_smoke/{b1_noflip,pt_noflip}` (noflip) and
+  `rb_smoke/{b1,pt}` and `rb_smoke/{b4_flip,pd_flip}` (flip); its smoke report
+  is `rb_smoke/t2_scratch/report/`. `rb_report/` does not exist yet.
 - The production install's `adaptive_mesh_bubble` (`inrvs7n`,
   `profiling_level=1`, md5 `92cced2b…`) is built from the production checkout
   at `4284671`, which carries T0. A `spack develop` spec's hash does not depend
@@ -398,7 +411,7 @@ The refusal job `f3jik27G6dtj` exited 1 with `FAIL:
 /p/lustre5/stewartj/beatnik/rb_smoke/b1 already holds checkpoints …` and
 `end=failure`; `b1.launch.log`'s md5 and the `.h5` set and mtimes are unchanged.
 
-### T2 — the comparison script — **NOT STARTED**
+### T2 — the comparison script — **DONE**
 
 **Depends on:** T1.
 
@@ -447,6 +460,20 @@ rc=0 … end=t_end`; run on the eight smoke directories, the script exits 0 and
 with one smoke launch log copied to a scratch directory and its `--eps 0.04`
 edited to `--eps 0.05`, it exits non-zero with a parity message naming that
 run and `--eps`.
+
+**Met.** Jobs `f3jiy5b75fe7` (`b1` noflip), `f3jiy5sLVob5` (`b4` flip),
+`f3jiy68vrFVR` (`pd` flip) and `f3jiy6R5pRbM` (`pt` noflip) each completed rc 0
+and printed `[rb_compare] <tag> rc=0 wall=… end=t_end`. On the eight smoke
+directories the script exited 0 and wrote `rb_compare.md` with all twelve
+accuracy/floor pairs (six per variant, `pd–pt` and `b1–b4` included) and the
+four `noflip–flip` pairs, each with a scalar row and two shape rows (`t = 0`,
+`0.01`), wall and speedup tables for both variants, no skipped pair and no
+`nan`/`inf` (the JSON's non-finite count is 0). With `rb_smoke/pd` copied to
+a scratch directory and its first line's `--eps 0.04` edited to `0.05`, it
+exited 1 with `argument parity: run pd:noflip (…/pd_eps005/pd.launch.log)
+differs from run b1:noflip (…) in --eps: 0.05 vs 0.04` and wrote nothing.
+Missing launch log, missing checkpoints, an unparseable progress value, a
+variant mismatch and a non-empty `--out` each also fail by name (log `## T2`).
 
 ### T3j — submit the eight runs — **NOT STARTED**
 
