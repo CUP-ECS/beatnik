@@ -116,9 +116,6 @@ class InitialCondition
                                     _params.radius, center );
             break;
         case MeshKind::LatLon:
-            // Tessera has the generator; the adapter body is pending T5a,
-            // so this throws rather than silently building an
-            // icosphere. `--mesh-kind latlon` is on no regression path.
             mesh.generateLatLonSphere( _params.n_theta, _params.n_phi,
                                        _params.radius, center );
             break;

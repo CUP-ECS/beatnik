@@ -892,14 +892,12 @@ class SurfaceMesh
      * meridian, a fixed quad diagonal, and CCW-outward winding matching the
      * icosphere. So Beatnik does not build the soup itself.
      *
-     * Two parameter differences to reconcile when this is implemented (task
-     * T5a; `--mesh-kind latlon` is on no regression path today, which is why
-     * the body throws):
+     * Two parameter conventions differ from the Python's:
      *   - Tessera's `nLat` counts latitude rings **including** both poles, so
-     *     `nLat = n_theta + 1` against the Python's convention.
+     *     this calls it with `nLat = n_theta + 1`, `nLon = n_phi`.
      *   - Tessera's generator is unit-sphere only, like the icosphere's, so
      *     `radius` / `center` are applied here exactly as in
-     *     `generateIcosphere` step 2.
+     *     `generateIcosphere`.
      *
      * @note Tessera documents that these positions come from `sin`/`cos` at
      *       computed angles and are **not** bit-reproducible across libm
@@ -915,11 +913,10 @@ class SurfaceMesh
     void generateLatLonSphere( int n_theta, int n_phi, Real radius,
                                const Real center[3] )
     {
-        (void)n_theta;
-        (void)n_phi;
-        (void)radius;
-        (void)center;
-        BEATNIK_NOT_IMPLEMENTED( "SurfaceMesh", "generateLatLonSphere" );
+        Tessera::buildLatLonSphere( _mesh, n_theta + 1, n_phi );
+        scaleAndTranslate( radius, center );
+        distributeReplicated();
+        requireOutwardWinding( "generateLatLonSphere" );
     }
 
     /**
