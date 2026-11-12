@@ -138,8 +138,9 @@ Beatnik runs use the **production** env (`BEATNIK_USE_PROD=1`):
 `profiling_level=1` and canopy `~profiling`, so the walls are not inflated by
 level-2 timers ([systems/tuolumne/claude.md](../systems/tuolumne/claude.md),
 §1). The production checkout `~/spack_envs/tuolumne_beatnik_production/beatnik`
-is on `large-rollup` at `de299e2`, and its install is spec hash `inrvs7n`
-(`beatnik@develop … profiling_level=1`, canopy `~profiling`), matching
+is on `large-rollup` at `4284671` (its `src/` is T0's `bfb802e`), and its
+install is spec hash `inrvs7n` (`beatnik@develop … profiling_level=1`, canopy
+`~profiling`), built from that checkout, matching
 [systems/tuolumne/spack-production.yaml](../systems/tuolumne/spack-production.yaml).
 
 Everything a job executes or reads is staged into
@@ -245,20 +246,23 @@ for configuration (a) (`tasks/milestone1.md`, M1-D3: area `1.06e-2`, rise
 
 ## Current state
 
-- Both codes parse the whole configuration. The Python reference runs it; Beatnik
-  does not: `--mesh-kind latlon` reaches
-  `SurfaceMesh::generateLatLonSphere`
-  ([src/Beatnik_MeshInterface.hpp:915-923](../src/Beatnik_MeshInterface.hpp#L915-L923)),
-  which throws `not implemented` before step 0 (T0).
+- Both codes run the whole configuration. Beatnik's `--mesh-kind latlon` goes
+  through `SurfaceMesh::generateLatLonSphere`
+  ([src/Beatnik_MeshInterface.hpp:913-920](../src/Beatnik_MeshInterface.hpp#L913-L920)),
+  which builds the mesh with `Tessera::buildLatLonSphere( _mesh, n_theta + 1,
+  n_phi )`; its step-0 mesh equals the Python's (`V = 1514`, `F = 3024`).
 - The scripts `scripts/tuolumne/rb_compare_{beatnik,python}.flux` and the
   arguments files `scripts/tuolumne/rb_compare/{noflip,flip}.args` exist (T1).
-  `/p/lustre5/stewartj/beatnik/` holds `rb_stage/` (staged from `inrvs7n`, which
-  lacks T0, so its binary must be restaged after T0), `rb_logs/` and
+  `/p/lustre5/stewartj/beatnik/` holds `rb_stage/` (its binary, md5
+  `cce91f40…`, is an `inrvs7n` build without T0 and must be restaged by T1),
+  `rb_logs/` and
   `rb_smoke/{b1,b4,pd,pt}`; the `pd` and `pt` smoke runs are complete, the `b1`
   and `b4` ones failed on the stub.
 - The production install's `adaptive_mesh_bubble` (`inrvs7n`,
-  `profiling_level=1`) is built from `de299e2`, whose `src/` and `examples/`
-  match the dev HEAD before T0.
+  `profiling_level=1`, md5 `92cced2b…`) is built from the production checkout
+  at `4284671`, which carries T0. A `spack develop` spec's hash does not depend
+  on its source, so the hash is the same as the pre-T0 build's; the binary's
+  md5 identifies the build.
 - Neither code reports whether `--remesh-max-splits` bound in a pass.
 - Python progress lines carry no wall time; the job's timestamp prefix
   provides it.
@@ -277,7 +281,7 @@ design's estimates (`## Design measurements`).
 
 ## Task sequence
 
-### T0 — wire `--mesh-kind latlon` to Tessera's generator — **NOT STARTED**
+### T0 — wire `--mesh-kind latlon` to Tessera's generator — **DONE**
 
 **Depends on:** none. Added after T1's smoke found the stub (log `## T1 —
 partial`); the user ruled to wire it rather than change the benchmark's mesh.
@@ -310,6 +314,16 @@ through `tests/regression_tests/compare_output.py` matches vertices to within
 `1e-12` (positions come from libm `sin`/`cos`, so not bit-equal); the regression
 gate (CLAUDE.md) passes on the dev build; and `spack find -lv beatnik` in the
 production env shows a new hash built from the T0 commit.
+
+**Met.** Dev check job `f3jiUkW8hZR1` (dev build `ckhvawf`): both launches
+exit 0, and step 1 shows `V=1514 F=3024` at np 1 and np 4. `compare_output.py`
+on the np-1 step-0 `.h5` against `rb_smoke/pd`'s step-0 `.npz` reports
+`RESULT: match`, vertices `max|e| = 0`. The regression gate passes on the dev
+build (log `## T0`). The production clause is met by the binary, not by the
+hash (user ruling): the production install is rebuilt from the T0 commit
+(checkout `4284671`) and keeps the develop-spec hash `inrvs7n`; its new
+`adaptive_mesh_bubble` (md5 `92cced2b…`) carries the Tessera lat/lon generator,
+which the pre-T0 build lacks.
 
 ### T1 — scripts, arguments files and stage, proven by a smoke job — **IN PROGRESS** (Beatnik smoke blocked on T0)
 

@@ -149,11 +149,23 @@ refusal wait on T0; T2 — the launch-log first line is
 T3j — job copies are named `rb_compare_<code>.<queue>-<t>.flux` in
 `rb_stage/jobs/`, and the stage must be rebuilt from the post-T0 install.
 
-## T0 — partial (installs blocked by the loop guard)
+## T0
 
 **Commits:** `bfb802e` (code: `src/Beatnik_MeshInterface.hpp`,
-`src/Beatnik_InitialCondition.hpp`, `scripts/tuolumne/rb_compare-latlon-dev.flux`).
-T0 is not DONE; no job run, no install.
+`src/Beatnik_InitialCondition.hpp`, `scripts/tuolumne/rb_compare-latlon-dev.flux`);
+the docs commit carrying T0's DONE (log interim commits `4284671`, `4afcbf5`).
+
+**Jobs:**
+- `f3jiUkW8hZR1`, `scripts/tuolumne/rb_compare-latlon-dev.flux`, job log
+  `/p/lustre5/stewartj/beatnik/rb_logs/rb_compare-latlon-dev.f3jiUkW8hZR1.log`,
+  outputs `/p/lustre5/stewartj/beatnik/rb_smoke/t0_b1`, `.../rb_smoke/t0_b4`:
+  both launches rc 0 with step 1 `V=1514 F=3024`; `t0_b1`'s step-0 `.h5` is the
+  comparator input.
+- `f3jich5qGamD`, `scripts/tuolumne/run_regression_minset.flux`, log
+  `beatnik_regression_minset.f3jich5qGamD.log` (repo root): the regression gate.
+
+The session first ran with the loop guard blocking the `touch`, Spack and the
+production checkout; the items below record that, then the resumed run.
 
 - **User ruling:** write access to `src/Beatnik_MeshInterface.hpp` and
   `src/Beatnik_InitialCondition.hpp` granted for T0.
@@ -234,3 +246,24 @@ installs, writes to the production checkout):
   both poles) …`) that the staged binary lacks. The view links to it. No
   `Beatnik_MeshInterface.hpp` warning in its build log. Put to the user with the
   gate approval.
+- **User ruling (gate):** submitting `run_regression_minset.flux` (2 nodes, over
+  the loop's `max_nodes 1`) approved, unchanged, once. Job `f3jich5qGamD`, exit
+  0: `[gate] label=regression backends='SERIAL HIP' ranks='1 2 3 4 5 6'`, ending
+  `[gate] PASS (label=regression)`. Each of the five members
+  (`InitialConditions`, `BirkhoffRott`, `DirectSolve10Steps`,
+  `RefineSplitEdges`, `DynamicRemeshSplit`) prints 42 per-rank `[PASS]` lines
+  (1+…+6 ranks × 2 backends), so all 60 launches pass. The log's `FAIL: vertex
+  count: cpp=162 gold=12` lines are `InitialConditions`' deliberate comparator
+  check against `fixtures/synthetic_gold.npz`, which must report a mismatch.
+- **User ruling (production hash):** the binary evidence above stands in for the
+  criterion's "a new hash built from the T0 commit"; the design's Met. paragraph
+  and Current state say so.
+- Cosmetic, mine: the Current state's line reference for `generateLatLonSphere`
+  becomes `:913-920`.
+
+**Affects:** T1 — Do 1 finds the production checkout at `4284671` (`src/` and
+`examples/` equal to the dev HEAD) with the install `inrvs7n` rebuilt from it
+(binary md5 `92cced2b6b146d2827b3a296ae14e96a`); restage `rb_stage/bin/` (its
+copy, md5 `cce91f40…`, lacks T0) and `COMMIT`, recording the md5 since the hash
+alone does not identify the build; clear `rb_smoke/b1` and `rb_smoke/b4` before
+rerunning them and the refusal. Leave `rb_smoke/t0_b1`, `t0_b4` for T0's review.
