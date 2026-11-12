@@ -574,3 +574,52 @@ restarted run's wall and progress series start at the restart: T3 Do 2's
 summed wall must come from the job logs' summary lines, and the report's
 runs table names the restart path. `t_pd` in the report is the `pd` run's
 last progress time, up to 0.03 before its last checkpoint.
+
+## T2 review
+
+**Verdict:** Passed
+**Reviewed:** `aea2010^..aea2010` (code: `scripts/tuolumne/rb_compare.py`; the
+commit's other two files are the design doc and this log). No later commit
+touches code.
+**Evidence:** implementing session's jobs, output read, and the script re-run
+by the reviewer on the login node (read-only analysis of existing output) at
+`aea2010`.
+- Smoke jobs, all from `rb_stage/jobs/rb_compare_{beatnik,python}.pdebug-15m.flux`,
+  job logs `/p/lustre5/stewartj/beatnik/rb_logs/rb_compare_{beatnik,python}.<id>.log`,
+  each echoing `staged_at 2026-11-12T21:17:32Z` and md5 `92cced2b…`; queue
+  wait about 1 s each: `f3jiy5b75fe7` (`b1` noflip) COMPLETED rc 0, run 28.8 s,
+  `b1 rc=0 wall=7.6 end=t_end`; `f3jiy5sLVob5` (`b4` flip) COMPLETED rc 0, run
+  31.5 s, `b4 rc=0 wall=11.1 end=t_end`; `f3jiy68vrFVR` (`pd` flip) COMPLETED
+  rc 0, run 34.5 s, `pd rc=0 wall=12.7 end=t_end`, `nproc` 1; `f3jiy6R5pRbM`
+  (`pt` noflip) COMPLETED rc 0, run 35.8 s, `pt rc=0 wall=11.4 end=t_end`,
+  `nproc` 1. Each of `rb_smoke/{b1_noflip,b4_flip,pd_flip,pt_noflip}` holds
+  step-0 and step-7 checkpoints, and no launch log contains `interrupted at step=`.
+- Passing direction, reviewer's run on the eight smoke directories into
+  `/p/lustre5/stewartj/beatnik/rb_smoke/t2_review/report/` (kept): rc 0,
+  `16 pairs compared, 0 skipped; 0 non-finite numbers`. `rb_compare.md` has
+  every accuracy/floor pair (`b1–pd b4–pd b1–pt b4–pt pd–pt b1–b4`) in both
+  variants, eight table rows each (two scalar tables, two shape rows, per
+  variant), and 16 `noflip–flip` rows; no `nan` or `inf` anywhere in it; both
+  wall-time sections present.
+- Failure direction, reviewer's run with `pd:noflip` pointed at
+  `rb_smoke/t2_scratch/pd_eps005/` (its launch log differs from
+  `rb_smoke/pd`'s only by `--eps 0.05` on the first line): rc 1,
+  `rb_compare: FAIL: argument parity: run pd:noflip (…/t2_scratch/pd_eps005/pd.launch.log)
+  differs from run b1:noflip (…/b1_noflip/b1.launch.log) in --eps: 0.05 vs 0.04`;
+  `t2_review/report_parity` was not created.
+
+Code: the script adds only `tests/regression_tests` and `rb_stage/reference` to
+`sys.path` and is run with `-I`; it carries the SPDX header. Parity strips
+exactly the appended set the job scripts add, compares each variant's runs with
+each other and with `<stage>/<variant>.args`, and allows only
+`--remesh-flip-min-gain 1e9` between variants. Progress lines are parsed by key.
+The `nonfinite` stop detection matches both codes' stop line
+(`stopping at step=… t=…: nonfinite …`, `src/Beatnik_Solver.hpp:889` and the
+reference driver's three stop prints), which do not start with `step=` and so
+are not taken as progress lines. The `checkpoint_t*_step*` glob excludes
+`checkpoint_latest`. The logged implementation choices (parity, `dr`, shape
+pairing, R2 window, wall) are inside Fill in. `review_checks.py` found no
+candidates. Removes is nothing; no prompt file remains.
+
+**Affects:** none — T3 may start once T3j is done; its Do 3 notes are in `## T2`'s
+**Affects:**.
