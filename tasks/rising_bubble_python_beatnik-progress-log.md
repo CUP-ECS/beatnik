@@ -148,3 +148,31 @@ refusal wait on T0; T2 — the launch-log first line is
 `<epoch> [rb_compare] <tag> start=<epoch> {np=<n>|cores=1} nodes=1 args: <args>`;
 T3j — job copies are named `rb_compare_<code>.<queue>-<t>.flux` in
 `rb_stage/jobs/`, and the stage must be rebuilt from the post-T0 install.
+
+## T0 — partial (installs blocked by the loop guard)
+
+**Commits:** `bfb802e` (code: `src/Beatnik_MeshInterface.hpp`,
+`src/Beatnik_InitialCondition.hpp`, `scripts/tuolumne/rb_compare-latlon-dev.flux`).
+T0 is not DONE; no job run, no install.
+
+- **User ruling:** write access to `src/Beatnik_MeshInterface.hpp` and
+  `src/Beatnik_InitialCondition.hpp` granted for T0.
+- `generateLatLonSphere` calls `Tessera::buildLatLonSphere( _mesh, n_theta + 1,
+  n_phi )`, then `scaleAndTranslate`, `distributeReplicated`,
+  `requireOutwardWinding( "generateLatLonSphere" )`; doc comment and the
+  `InitialCondition` case comment rewritten in the present tense. The libm `@note`
+  stays. `src/Beatnik_InitialCondition.hpp:80` still says
+  `applyShapeDeformation`/`applyPolarMode`/`seedInitialVorticity` are "pending
+  T5a"; those are other stubs, outside T0's Fill in, left as is.
+- Decisions (from the prompt): the dev check is
+  `scripts/tuolumne/rb_compare-latlon-dev.flux` (hyphenated, outside the
+  `rb_compare_*.flux` staged-only check, never staged); mapping `nLat = n_theta + 1`,
+  `nLon = n_phi` (`28 × 56` → `V = 1514`, `F = 3024`). The script's launch cap is
+  `flux job timeleft − 120 s` rather than `− 600 s`: in a 15-minute job a 600 s
+  margin leaves under 5 minutes per launch for two serial launches.
+- Blocked by the guard: `touch examples/02_adaptive_mesh_bubble/adaptive_mesh_bubble.cpp`
+  (header-only rebuild caveat) — "examples/02_adaptive_mesh_bubble/adaptive_mesh_bubble.cpp
+  is not in a writable directory"; and `spack env activate` — "`spack env` changes
+  the environment and is blocked; raise it as a question." Remaining: dev
+  `spack install` from `bfb802e` (with the touch), the dev check job and the gate,
+  then the production fast-forward to `bfb802e` and production `spack install`.
