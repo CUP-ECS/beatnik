@@ -389,3 +389,57 @@ Mine:
 `inrvs7n` hash. If production is reinstalled, restage `bin/` and rewrite that
 line. T2 can use `rb_smoke/{b1,b4,pd,pt}` as small inputs for the parser and
 the pairing.
+
+## T1 review
+
+**Verdict:** Passed
+**Reviewed:** `2bd43f8^..2bd43f8` (code: the two job scripts and two arguments
+files); `bfb802e` is T0's, and every later commit touches only `tasks/`.
+**Evidence:** implementing session's jobs, output read. All five ran from
+`rb_stage/jobs/rb_compare_{beatnik,python}.pdebug-15m.flux`, whose mtime
+(`11:29:04`) precedes every submission and which `diff` against the committed
+scripts at `2bd43f8` to the `-q`/`-t` lines only; the staged `.args` are
+identical to the committed ones, and the staged binary's md5 is
+`92cced2b6b146d2827b3a296ae14e96a`, the production install's.
+- `f3jij2ccE3sD` `b4` noflip: COMPLETED rc 0, queue wait 85 s, run 31.2 s; job
+  log echoes the restaged `COMMIT` (md5 line); `b4 rc=0 wall=10.7 end=t_end`.
+- `f3jij2sY2pSb` `b1` flip: COMPLETED rc 0, queue wait 84 s, run 28.2 s; same
+  `COMMIT`; `b1 rc=0 wall=7.7 end=t_end`.
+- `f3jhsVt6HSyV` `pd` noflip: COMPLETED rc 0, queue wait 19.1 min, run 35.0 s;
+  `pd rc=0 wall=13.1 end=t_end`; Python 3.13.2, numpy 2.1.2, scipy 1.15.3,
+  `nproc` 1. It echoes the pre-T0 `COMMIT`; only `bin/` and `COMMIT` changed in
+  the restage, and the Python run reads neither the binary nor the env.
+- `f3jhsW8atRm1` `pt` flip: COMPLETED rc 0, queue wait 20.8 min, run 33.0 s;
+  `pt rc=0 wall=11.4 end=t_end`.
+- Each of `rb_smoke/{b1,b4,pd,pt}` holds step-0 and step-7 (`t = 0.01`)
+  checkpoints; each launch log's first line is epoch-stamped with the full
+  argument list, and its first progress line shows `V=1514 F=3024`; no launch
+  log contains `interrupted at step=`.
+- Failure direction, `f3jik27G6dtj` (`b1` flip into the populated
+  `rb_smoke/b1`, no restart path): FAILED rc 1, queue wait 16.2 min, run 20.6 s;
+  `[rb_compare] FAIL: /p/lustre5/stewartj/beatnik/rb_smoke/b1 already holds
+  checkpoints (*.h5) …` then `b1 rc=1 wall=0.0 end=failure`, before any launch.
+  `b1.launch.log` md5 is still `046a8b65c01b7e0978ad7cd5924c9177` and every
+  file in `rb_smoke/b1` keeps its `13:19:42` mtime.
+
+Code: both scripts source the resolver after only `beatnik_find_repo` and the
+two exports; `grep -nE 'beatnik_exe|research-bridges|rev-parse'` over
+`rb_compare_*.flux` prints nothing; `grep -L SPDX-License-Identifier` over the
+four files prints nothing; the appended set is exactly the BR flags,
+`--checkpoint-dir`, `--output`, `--t-end` and `--restart-from`; `flip.args`
+differs from `noflip.args` only by `--remesh-flip-min-gain 1e9` (and its
+comment). `review_checks.py` found no candidates. No prompt file remains.
+
+Follow-ups (not findings against T1):
+1. [follow-up] `scripts/tuolumne/rb_compare_beatnik.flux:202-213` and
+   `scripts/tuolumne/rb_compare_python.flux:223-233` — the `end=cap` paths are
+   not exercised by the smoke (no exit criterion asks for them). T3 Do 2 relies
+   on them; if a run ends on its cap, T3 should confirm the summary line against
+   the launch log before restarting.
+2. [follow-up] `scripts/tuolumne/rb_compare_python.flux:207-209` wraps the
+   launch in `/usr/bin/time -f rss_kb=%M` ahead of `timeout`, which the task's
+   Fill in does not list for the Python script. It is documented in the
+   script's header, keeps `timeout`'s 124 as the exit status, and gives T3 Do 1
+   its peak `rss_kb`; recorded here so the design's description is read with it.
+
+**Affects:** none — T2 and T3j may start.
