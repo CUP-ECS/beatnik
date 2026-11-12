@@ -267,3 +267,42 @@ installs, writes to the production checkout):
 copy, md5 `cce91f40…`, lacks T0) and `COMMIT`, recording the md5 since the hash
 alone does not identify the build; clear `rb_smoke/b1` and `rb_smoke/b4` before
 rerunning them and the refusal. Leave `rb_smoke/t0_b1`, `t0_b4` for T0's review.
+
+## T0 review
+
+**Verdict:** Passed
+**Reviewed:** `bfb802e^..bfb802e` (code); `4284671`, `4afcbf5`, `5792a1a` touch only `tasks/`.
+**Evidence:** implementing session's jobs, output read.
+- Dev check `f3jiUkW8hZR1` (`scripts/tuolumne/rb_compare-latlon-dev.flux`, log
+  `/p/lustre5/stewartj/beatnik/rb_logs/rb_compare-latlon-dev.f3jiUkW8hZR1.log`):
+  COMPLETED rc 0, queue wait 0 s, run 38.9 s; echoed HEAD `4284671` (only `tasks/`
+  after `bfb802e`), exe the dev view (`ckhvawf`, installed from that HEAD). `b1 rc=0`
+  and `b4 rc=0`, both with step 1 `V=1514 F=3024`; step-0 and step-7 checkpoints
+  in `rb_smoke/t0_b1` and `t0_b4`.
+- Comparator re-run by the reviewer on the login node (read-only analysis):
+  `compare_output.py --atol 1e-12` on `rb_smoke/t0_b1` step-0 `.h5` against
+  `rb_smoke/pd` step-0 `.npz` → `RESULT: match`, 1514/1514 unambiguous,
+  vertices `max|e| = 0`, faces 3024/3024 identical after remap.
+- Gate `f3jich5qGamD` (`run_regression_minset.flux`, log
+  `beatnik_regression_minset.f3jich5qGamD.log`): COMPLETED rc 0, queue wait 0 s,
+  run 7.8 min, on the same dev view; 210 `[PASS]` lines (5 members × 42) and
+  `[gate] PASS (label=regression)`.
+- Failure direction: the pre-T0 behaviour (the stub's `not implemented` error)
+  is shown by T1's `b1`/`b4` smoke failures (`## T1 — partial`); the new
+  behaviour replaces it.
+- Production clause: met by the binary (md5 `92cced2b…`, Tessera lat/lon
+  symbols), per the user ruling recorded in `## T0`.
+
+Code: `generateLatLonSphere` mirrors `generateIcosphere` with
+`Tessera::buildLatLonSphere( _mesh, n_theta + 1, n_phi )`; all ranks call the
+same collective sequence. The stub (Removes) is gone; the
+`BEATNIK_NOT_IMPLEMENTED` macro stays, used by other stubs. Doc comment and the
+`InitialCondition` case comment are in the present tense. The dev check script
+is the one the task's Do calls for, carries the SPDX header, and its departures
+(`beatnik_exe`, `− 120 s` cap) are logged decisions. No prompt file remains.
+
+Follow-up (not T0's): `src/Beatnik_InitialCondition.hpp:80` and
+`tests/regression_tests/Beatnik_Test_DirectSolve10Steps.cpp:320` still cite
+"T5a" for the other initial-condition stubs; pre-existing, outside this design.
+
+**Affects:** none — T1 may resume its remaining smoke as `## T0` describes.
