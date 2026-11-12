@@ -713,3 +713,35 @@ above (`rb1/{noflip,flip}`, `rb4/{noflip,flip}`,
 exclusive node each, so they may start at different times; wall comparisons use
 each launch log's own epoch stamps, which this does not affect. Nothing found
 that changes T3's plan.
+
+## T3j review
+
+**Verdict:** Passed
+**Reviewed:** `85c3c35^..85c3c35` (design doc and this log only; T3j changes
+nothing in the tree). The job scripts the eight jobs run were last changed by
+`2bd43f8`, and nothing after it touches `scripts/tuolumne/rb_compare_*.flux`
+or `scripts/tuolumne/rb_compare/`.
+**Evidence:** submit task, verified without a verification job (review-task
+§4). `flux jobs` knows all eight IDs on `## T3j`'s **Jobs:** line, each pending
+(`SCHED`) at review, runtime 0 s, with the queues and limits the task names:
+`f3jj5zTNiVDZ`, `f3jj5zi3hNyV` (`pd`) pbatch 5h; `f3jj62JXYaZ5`,
+`f3jj62YjqhEo` (`pt`) pbatch 4h; `f3jj64Cyd5F5`, `f3jj64TLp7cs` (`b1`) and
+`f3jj64iVxmjM`, `f3jj64zQ751q` (`b4`) pdebug 1h. Stage provenance, re-checked:
+`rb_stage/bin/adaptive_mesh_bubble`, the production install `inrvs7n`'s binary
+and `rb_stage/COMMIT` all carry md5 `92cced2b6b146d2827b3a296ae14e96a`; the
+production checkout is still at `4284671`; `COMMIT` records the dev head
+`fc33e8c` (after `2bd43f8` and T0's `bfb802e`) and the reference head
+`ec7d7bf` with its one-line `--source-quadrature` diff. `rb_stage/{noflip,flip}.args`
+`diff` identical to `scripts/tuolumne/rb_compare/`. `rb_compare_beatnik.pdebug-60m.flux`
+and `rb_compare_python.pbatch-300m.flux` `diff` identical to the committed
+scripts; `rb_compare_python.pbatch-240m.flux` differs only in `# flux: -t`.
+Each copy declares `--nodes=1`, `--exclusive`, `-q`, `-t`, `--bank=unm` and the
+`rb_logs/` output. The scripts read only from the stage (the Conventions grep
+for `beatnik_exe|research-bridges|rev-parse` prints nothing) and echo
+`COMMIT` (`rb_compare_beatnik.flux:130-131`, `rb_compare_python.flux:150-151`).
+No build was part of T3j. Whether the jobs succeed is T3's question.
+
+No findings. Removes is nothing; no prompt file remains under `tasks/`.
+
+**Affects:** none — T3 may start once the eight jobs end (it also depends on
+T2, which passed).
