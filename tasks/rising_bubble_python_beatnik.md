@@ -253,11 +253,10 @@ for configuration (a) (`tasks/milestone1.md`, M1-D3: area `1.06e-2`, rise
   n_phi )`; its step-0 mesh equals the Python's (`V = 1514`, `F = 3024`).
 - The scripts `scripts/tuolumne/rb_compare_{beatnik,python}.flux` and the
   arguments files `scripts/tuolumne/rb_compare/{noflip,flip}.args` exist (T1).
-  `/p/lustre5/stewartj/beatnik/` holds `rb_stage/` (its binary, md5
-  `cce91f40…`, is an `inrvs7n` build without T0 and must be restaged by T1),
-  `rb_logs/` and
-  `rb_smoke/{b1,b4,pd,pt}`; the `pd` and `pt` smoke runs are complete, the `b1`
-  and `b4` ones failed on the stub.
+  `/p/lustre5/stewartj/beatnik/` holds `rb_stage/` (its binary is the
+  production install's, md5 `92cced2b…`, which `rb_stage/COMMIT` records),
+  `rb_logs/` and `rb_smoke/{b1,b4,pd,pt}`; all four smoke runs reach
+  `t = 0.01` with `rc=0`, and `rb_smoke/b1` also carries the refusal check (T1).
 - The production install's `adaptive_mesh_bubble` (`inrvs7n`,
   `profiling_level=1`, md5 `92cced2b…`) is built from the production checkout
   at `4284671`, which carries T0. A `spack develop` spec's hash does not depend
@@ -325,11 +324,9 @@ hash (user ruling): the production install is rebuilt from the T0 commit
 `adaptive_mesh_bubble` (md5 `92cced2b…`) carries the Tessera lat/lon generator,
 which the pre-T0 build lacks.
 
-### T1 — scripts, arguments files and stage, proven by a smoke job — **IN PROGRESS**
+### T1 — scripts, arguments files and stage, proven by a smoke job — **DONE**
 
-**Depends on:** T0. The scripts, arguments files and the `pd`/`pt` smoke are
-done (log `## T1 — partial`); what remains is restaging `rb_stage/bin/` and
-`COMMIT`, the `b1`/`b4` smoke and the refusal check (log `## T0`, **Affects:**).
+**Depends on:** T0.
 
 **Fill in:**
 - `scripts/tuolumne/rb_compare/noflip.args`, `scripts/tuolumne/rb_compare/flip.args`:
@@ -371,8 +368,10 @@ provenance), `run_adaptive_mesh_bubble.py:1637-1652` (interrupt path).
    `src/` and `examples/`. If they differ, run `flux jobs` (your active jobs),
    paste it into the log and, only if no production job is live, fast-forward
    the production checkout and run the production `spack install` (HIPCC flags
-   cleared, systems doc §3). If they do not differ, the install (`inrvs7n`)
-   is current; record `spack find -lv beatnik` and stage it.
+   cleared, systems doc §3). Either way, record `spack find -lv beatnik` and
+   the installed `adaptive_mesh_bubble`'s md5, stage it, and write the md5 into
+   `COMMIT`: a `spack develop` spec's hash does not change with its source, so
+   only the md5 identifies the build.
 2. Write the files and the stage.
 3. Smoke: four jobs, each from a `rb_stage/jobs/*.pdebug-15m.flux` copy
    (directives `-q pdebug`, `-t 15m`) with `t_end 0.01`, into
@@ -387,6 +386,17 @@ each launch log's first progress line starts with an epoch stamp and shows
 `interrupted at step=`; **and**
 the resubmitted `b1 flip` job exits non-zero with its refusal naming the
 populated output directory, having launched nothing.
+
+**Met.** `rb_stage/bin/adaptive_mesh_bubble` is the production install's
+(md5 `92cced2b…`, recorded in `COMMIT` and echoed by every Beatnik job). Smoke
+jobs `f3jij2ccE3sD` (`b4` noflip), `f3jij2sY2pSb` (`b1` flip), `f3jhsVt6HSyV`
+(`pd` noflip) and `f3jhsW8atRm1` (`pt` flip) each print `[rb_compare] <tag>
+rc=0 … end=t_end`. Each output directory holds step-0 and step-7 (`t = 0.01`)
+checkpoints. Each launch log begins with an epoch stamp, and its first progress
+line shows `V=1514 F=3024`. Neither Python log contains `interrupted at step=`.
+The refusal job `f3jik27G6dtj` exited 1 with `FAIL:
+/p/lustre5/stewartj/beatnik/rb_smoke/b1 already holds checkpoints …` and
+`end=failure`; `b1.launch.log`'s md5 and the `.h5` set and mtimes are unchanged.
 
 ### T2 — the comparison script — **NOT STARTED**
 

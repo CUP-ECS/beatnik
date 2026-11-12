@@ -306,3 +306,86 @@ Follow-up (not T0's): `src/Beatnik_InitialCondition.hpp:80` and
 "T5a" for the other initial-condition stubs; pre-existing, outside this design.
 
 **Affects:** none — T1 may resume its remaining smoke as `## T0` describes.
+
+## T1
+
+**Commits:** `2bd43f8` (scripts, arguments files, `## T1 — partial`); the docs
+commit carrying T1's DONE.
+
+**Jobs:** all submitted through the loop's wrapper from
+`/p/lustre5/stewartj/beatnik/rb_stage/jobs/rb_compare_{beatnik,python}.pdebug-15m.flux`.
+Job logs are `/p/lustre5/stewartj/beatnik/rb_logs/rb_compare_{beatnik,python}.<id>.log`
+and launch logs `/p/lustre5/stewartj/beatnik/rb_smoke/<tag>/<tag>.launch.log`.
+All outputs are kept.
+- `f3jij2ccE3sD` `b4` noflip → `rb_smoke/b4`: `[rb_compare] b4 rc=0 wall=10.7
+  end=t_end`. Step-0 and step-7 (`t = 0.01`) `.h5`.
+- `f3jij2sY2pSb` `b1` flip → `rb_smoke/b1`: `[rb_compare] b1 rc=0 wall=7.7
+  end=t_end`. Step-0 and step-7 `.h5`.
+- `f3jhsVt6HSyV` `pd` noflip and `f3jhsW8atRm1` `pt` flip (`## T1 — partial`):
+  `pd rc=0 wall=13.1 end=t_end` and `pt rc=0 wall=11.4 end=t_end`. Both have
+  step-0 and step-7 checkpoints, and neither contains `interrupted at step=`.
+- `f3jik27G6dtj` refusal (`b1` flip into the populated `rb_smoke/b1`, no
+  restart path). The job exited 1 after 12.8 s; the launch never started:
+  `[rb_compare] FAIL: /p/lustre5/stewartj/beatnik/rb_smoke/b1 already holds
+  checkpoints (*.h5) and no restart path was given; refusing to mix runs.`, then
+  `[rb_compare] b1 rc=1 wall=0.0 end=failure`. `b1.launch.log` has md5
+  `046a8b65c01b7e0978ad7cd5924c9177` before and after. The `.h5` files are the
+  same two, step 0 and step 7, all at mtime `13:19:42`, before and after.
+
+Each launch log's first line is epoch-stamped
+(`1794518375.146270945 [rb_compare] b4 start=… np=4 nodes=1 args: …`). Step 1,
+identical at both rank counts:
+- `b4`: `1794518385.733631116 step=    1 t=0.0015 dt=1.50e-03 V=1514 F=3024 centroid_z=+2.50000e-01 zmax=+5.00000e-01 volRel=+1.39e-13 max|S|=5.99030e-04 minQ=0.19 minEdge=0.00314 …`
+- `b1`: `1794518382.596298042 step=    1 t=0.0015 dt=1.50e-03 V=1514 F=3024 centroid_z=+2.50000e-01 zmax=+5.00000e-01 volRel=+1.39e-13 max|S|=5.99030e-04 minQ=0.19 minEdge=0.00314 …`
+
+Do 1:
+- Production checkout HEAD `4284671`, dev HEAD `fc33e8c`.
+  `git diff --stat 4284671..HEAD -- src examples` is empty, and `flux jobs`
+  printed only its header. No `spack install`.
+- Production `spack find -lv beatnik`:
+  `inrvs7n beatnik@develop+canopy~cuda+examples~ipo~openmp+profiling+rocm+testing amdgpu_target:=gfx942 build_system=cmake build_type=RelWithDebInfo dev_path=/g/g20/stewartj/spack_envs/tuolumne_beatnik_production/beatnik generator=make profiling_level=1`.
+  The view links to the install path's binary, which has md5 `92cced2b6b146d2827b3a296ae14e96a`.
+
+Restage:
+- `rb_stage/bin/adaptive_mesh_bubble` was copied from
+  `/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt/bin/adaptive_mesh_bubble`.
+  Its md5 went from `cce91f40721c9d179199de54c55f4968` to
+  `92cced2b6b146d2827b3a296ae14e96a`, the same as the source.
+- `COMMIT` diff (the reference lines are unchanged):
+  ```
+  -staged_at 2026-11-12T19:28:58Z
+  -beatnik_dev_head 3922b01… docs(tasks): rising_bubble_python_beatnik submits staged job copies through the loop wrapper
+  -beatnik_production_head de299e2… review(tasks): V1c in large_rollup.md — Passed
+  +staged_at 2026-11-12T21:17:32Z
+  +beatnik_dev_head fc33e8ce657767ea5e16986300330738c4f0028c docs(tasks): T1 heading parses as a task; T0 dependency met
+  +beatnik_production_head 42846719673360b1f59be5a80b4a90e2568a0281 docs(tasks): T0 partial — code committed, installs blocked by the loop guard
+  +bin/adaptive_mesh_bubble md5 92cced2b6b146d2827b3a296ae14e96a
+  ```
+  The diffstat block stays empty, and the `spack find` block holds the same two
+  `inrvs7n` lines. Both Beatnik jobs echo the new `staged_at`, both HEADs and the
+  md5 line.
+- After restaging, `diff` against the committed scripts shows only the `-t` line
+  for the Beatnik job file, and `-q`/`-t` for the Python one. `noflip.args` and
+  `flip.args` are identical to the committed files. No script changed.
+
+Decisions (from the prompt):
+- The `pd`/`pt` runs from `## T1 — partial` stand as the Python half of the
+  exit criterion; they were not rerun.
+- `COMMIT` is in its existing format. The md5 is computed from the staged copy
+  after copying.
+- `rb_smoke/b1` and `rb_smoke/b4` (failed launch logs and `rss.log`, no `.h5`)
+  were deleted before the rerun. `pd`, `pt`, `t0_b1` and `t0_b4` are untouched.
+
+Mine:
+- The design doc was corrected. T1 **Depends on:** is `T0.` alone. Do 1 now
+  records the binary md5 into `COMMIT` in both branches. Current state is in the
+  present tense with the restaged md5 and the smoke results.
+- `flux jobs` showed the Beatnik job `f3jij2ccE3sD` as `C` for a moment. That
+  is CLEANUP (epilog), not cancelled; its eventlog `finish` status is 0, and it
+  ended `CD`.
+
+**Affects:** T3j checks the production binary by confirming
+`rb_stage/COMMIT`'s `bin/adaptive_mesh_bubble md5` line against it, not by its
+`inrvs7n` hash. If production is reinstalled, restage `bin/` and rewrite that
+line. T2 can use `rb_smoke/{b1,b4,pd,pt}` as small inputs for the parser and
+the pairing.
