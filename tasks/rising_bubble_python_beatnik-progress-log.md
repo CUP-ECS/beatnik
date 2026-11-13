@@ -1043,3 +1043,61 @@ recorded under `## T3` **Affects:** and are the user's and the sweep's, not
 findings against T3.
 
 **Affects:** none — every task is DONE; the next step is the sweep.
+
+## Sweep
+
+**Verdict:** Passed
+**Reviewed:** `2bd43f8^..94a4bac` — the code commits are `2bd43f8` (T1: job
+scripts and arguments files), `bfb802e` (T0: `src/Beatnik_MeshInterface.hpp`,
+`src/Beatnik_InitialCondition.hpp`, `scripts/tuolumne/rb_compare-latlon-dev.flux`)
+and `aea2010` (T2: `scripts/tuolumne/rb_compare.py`); every other commit touches
+only `tasks/`.
+**Evidence:** the design adds no test and changes no tier (Out of scope); the
+feature's test evidence is the regression gate, verified from T0's run.
+`f3jich5qGamD` (`scripts/tuolumne/run_regression_minset.flux`, log
+`beatnik_regression_minset.f3jich5qGamD.log`): COMPLETED rc 0, queue wait 0 s,
+run 7.8 min, at HEAD `4284671` on the dev view built from it; 210 `[PASS]`
+lines (5 members × 42, SERIAL and HIP, ranks 1–6) and `[gate] PASS
+(label=regression)`. Provenance holds for the whole feature:
+`git diff --stat 4284671..HEAD -- src examples tests CMakeLists.txt cmake` is
+empty, so every later commit touches only `scripts/tuolumne/` and `tasks/`.
+The failure direction is the gate's own deliberate comparator mismatch in
+`InitialConditions` (logged in `## T0`). The measurement's own evidence — the
+eight runs and `rb_report/` — was verified in `## T3 review`.
+
+Mechanical pass (`review_checks.py` over the range): the only candidates were
+S4 hits for `BEATNIK_NOT_IMPLEMENTED` and `generateLatLonSphere`, both names
+that are meant to remain (the macro serves other stubs; the function is now
+implemented). Dismissed. `grep -L SPDX-License-Identifier` over the new
+scripts and `.args` prints nothing; the staged-only grep
+(`beatnik_exe|research-bridges|rev-parse` over `rb_compare_*.flux`) prints
+nothing. No `SurfaceMesh`/`generateLatLonSphere` `BEATNIK_NOT_IMPLEMENTED`
+remains (T0 Removes). No prompt file `tasks/rising_bubble_python_beatnik_*.md`
+remains.
+
+Cross-task staleness: everything the feature added is used —
+`rb_compare_{beatnik,python}.flux` and the two `.args` by T1–T3j's jobs,
+`rb_compare.py` by T2/T3, `generateLatLonSphere` by
+`src/Beatnik_InitialCondition.hpp:119`. Conventions are applied the same way
+across T1, T2 and T3j (resolver first, stage-only reads, appended-argument set
+matching `rb_compare.py`'s parity strip). The only `src/` change is T0's, a
+Deliberate deviation.
+
+Design doc: Current state describes the eight runs and the report as they
+are. Per `## T3` **Affects:**, Approach "The Python direct run is time-boxed"
+and "Beatnik runs fit pdebug" now state the measured peak `V`, s/step and
+walls beside the estimates, and R1 and R3 state that they did not occur.
+R2 (fired in flip, cut stated) and R4 (unproven, instrumentation proposed)
+stay as written; R5–R8 were read in T3. Status set to COMPLETE.
+
+1. [nit] `scripts/tuolumne/rb_compare-latlon-dev.flux` — T0's one-off dev
+   check, required by T0's Do, has no further use. Project practice keeps
+   such scripts (e.g. `run_v0_smoke.flux`); accepted, the user may delete it.
+2. [follow-up] The two tasks proposed under `## T3` **Affects:**
+   (remesh-pass instrumentation; the flip variant's late instability) are the
+   user's to open as separate designs.
+3. [follow-up] `src/Beatnik_InitialCondition.hpp:80` and
+   `tests/regression_tests/Beatnik_Test_DirectSolve10Steps.cpp:320` cite
+   "T5a" for other stubs (pre-existing, `## T0 review`).
+
+**Affects:** none — the design is COMPLETE.

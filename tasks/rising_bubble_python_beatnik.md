@@ -1,6 +1,6 @@
 # Rising bubble — Beatnik against the Python reference, accuracy and wall time
 
-**Status:** IN PROGRESS
+**Status:** COMPLETE
 
 ## Problem
 
@@ -114,6 +114,13 @@ and is compared up to wherever it stops (`t_pd`). `pt` runs for one 4-hour
 pbatch job and is expected to reach `t = 3.45`. `pd` against `pt` over
 `[0, t_pd]` is the reference's own treecode error, one of the two floors.
 
+Measured (log `## T3`): the runs never approach 6,500 vertices — peak `V` is
+2,544 (`pd` noflip), 1,946 (`pd` flip), 2,554 and 1,879 (`pt`) — so `pd`
+costs 1.04–1.15 s/step and `pt` 0.91–0.99 s/step overall. `pd` noflip reaches
+`t = 3.45` in 2,646 s and `pt` noflip in 2,292 s; both flip Python runs end on
+a `nonfinite` stop near `t = 3.0` (R2). No run reaches its cap, so
+`t_pd` is 3.447 (noflip) and 2.997 (flip).
+
 A Python run is stopped gracefully: the job launches the driver under
 `timeout -s INT <cap>`, with the cap 10 minutes under `flux job timeleft`. The
 driver catches `KeyboardInterrupt` and writes its last finite state as a final
@@ -130,7 +137,9 @@ does not bind. Under 20 minutes, so both Beatnik runs go to **pdebug** with
 `-t 60m`. A Beatnik launch is capped at `flux job timeleft − 600 s` with
 `flux run -t`, as in
 [scripts/tuolumne/large_rollup_segment.flux](../scripts/tuolumne/large_rollup_segment.flux);
-a capped run restarts from its `checkpoint_latest.h5` (R3).
+a capped run restarts from its `checkpoint_latest.h5` (R3). Measured (log
+`## T3`): each Beatnik run takes 2,298 steps and 56–64 s of launch wall
+(0.024–0.028 s/step), well inside the estimate.
 
 ### Production env, staged copy
 
@@ -577,7 +586,8 @@ stop line `t = 3.0987`, last progress `t = 3.0870`, R2 cut 3.0987).
 **R1 — `pd` stops very early.** If `t_pd` is below about 1.0 the `pd`
 comparison sees only the near-spherical rise. Presents as `end=cap` with a
 small `t`. Report it as measured; the `pt` comparison carries the roll-up. Do
-not extend `pd` within this design.
+not extend `pd` within this design. Did not occur: `t_pd` is 3.447 (noflip)
+and 2.997 (flip) (log `## T3`).
 
 **R2 — the sheet-strength spike arrives before `t = 3.45` at `h_min` 0.006.**
 At `h_min` 0.008 `max|S|` stays near 0.65 to 3.45 and reaches 70 by 3.94.
@@ -589,6 +599,7 @@ runs and state it; do not tune parameters within this design.
 **R3 — a Beatnik run exceeds pdebug's 60 minutes.** Presents as
 `end=cap` with a checkpoint. Restart into pbatch (T3 Do 2). If `b1` runs much
 longer than `b4`, the direct sum dominates at this size; record both walls.
+Did not occur: every Beatnik run ends `end=t_end` in about 1 min (log `## T3`).
 
 **R4 — the split cap binds.** Neither code reports it, and progress lines
 (every 0.03 of time, many remesh calls apart) cannot show it. Presents as the
