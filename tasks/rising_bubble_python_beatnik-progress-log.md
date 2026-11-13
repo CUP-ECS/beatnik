@@ -1007,3 +1007,39 @@ Mine:
   `t = 3.02–3.10`, and `b4` flip's `max|S|` reaches 1.73 at 3.447 while
   `b1` flip's is 0.78 — falls inside R2's "do not tune within this design";
   investigating it is a separate design.
+
+## T3 review
+
+**Verdict:** Passed
+**Reviewed:** `cd3fc8c^..cd3fc8c` (design doc and this log only; T3 changes
+nothing in the tree). `rb_compare.py` is unchanged since T2's `aea2010`
+(`git diff --quiet aea2010 -- scripts/tuolumne/rb_compare.py`).
+**Evidence:** no verification job; T3's criterion is a report file plus log
+content, checked directly on the login node by reading. The eight T3j jobs,
+from `flux jobs`: `f3jj64Cyd5F5`, `f3jj64TLp7cs`, `f3jj64iVxmjM`,
+`f3jj64zQ751q` (pdebug) COMPLETED rc 0, queue wait 5.5–9 min, run 1.27–1.41
+min; `f3jj5zTNiVDZ`, `f3jj62JXYaZ5` (pbatch) COMPLETED rc 0 and
+`f3jj5zi3hNyV`, `f3jj62YjqhEo` (pbatch) FAILED rc 1, all started 15:58:11
+(queue wait 1 h 54 min), run 32.0–44.5 min. Each job log in
+`/p/lustre5/stewartj/beatnik/rb_logs/` echoes `staged_at
+2026-11-12T21:17:32Z` and md5 `92cced2b…`, and its summary line equals the
+`## T3` job table (`rc`, `wall`, `end`). Both flip Python launch logs carry the
+`stopping at … nonfinite mesh-RHS state` line at `t = 3.0163` / `3.0987` and
+`saved final finite checkpoint`; no launch log contains `interrupted at step=`.
+`rb_report/rb_compare.md` has the runs table (with both R2 cuts), the six
+pairs `b1–pd b4–pd b1–pt b4–pt pd–pt b1–b4` in each variant, the
+`noflip–flip` section, both wall sections, and no `nan`/`inf`; the run log
+`rb_smoke/t3/rb_report.run.log` ends `16 pairs compared, 0 skipped; 0
+non-finite numbers`. Every speedup the **Met.** paragraph states is the
+report's "largest common" row: noflip `pt/b1` 40.9, `pt/b4` 35.6, `pd/b1` 47.2
+at 3.4470; flip `pt/b1` 45.9 at 3.0870 and `pd/b1` 58.2 at 2.9973; the scalar
+tables in `## T3` match the report's. Both directions: the two non-`t_end`
+runs are named with stop reason and last `t`, and the six others end
+`t_end`.
+
+No findings. Removes is nothing; no prompt file remains under `tasks/`. The
+log's two proposed tasks and the sweep reconciliation of Approach/R1 are
+recorded under `## T3` **Affects:** and are the user's and the sweep's, not
+findings against T3.
+
+**Affects:** none — every task is DONE; the next step is the sweep.
