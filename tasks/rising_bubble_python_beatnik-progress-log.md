@@ -745,3 +745,265 @@ No findings. Removes is nothing; no prompt file remains under `tasks/`.
 
 **Affects:** none — T3 may start once the eight jobs end (it also depends on
 T2, which passed).
+
+## T3
+
+**Commits:** the docs commit carrying this section (design doc and log only;
+nothing in the tree changed).
+
+**Jobs:** the eight T3j jobs, read here; no job was submitted by T3. Job logs
+`/p/lustre5/stewartj/beatnik/rb_logs/rb_compare_{beatnik,python}.<id>.log`,
+launch logs `<out>/<tag>.launch.log`; all kept.
+- `f3jj64Cyd5F5` `b1` noflip → `rb1/noflip`: COMPLETED rc 0; `b1 rc=0 wall=55.9 end=t_end`.
+- `f3jj64TLp7cs` `b1` flip → `rb1/flip`: COMPLETED rc 0; `b1 rc=0 wall=58.0 end=t_end`.
+- `f3jj64iVxmjM` `b4` noflip → `rb4/noflip`: COMPLETED rc 0; `b4 rc=0 wall=64.3 end=t_end`.
+- `f3jj64zQ751q` `b4` flip → `rb4/flip`: COMPLETED rc 0; `b4 rc=0 wall=61.2 end=t_end`.
+- `f3jj5zTNiVDZ` `pd` noflip → `rb_python/noflip/direct`: COMPLETED rc 0; `pd rc=0 wall=2645.7 end=t_end`.
+- `f3jj5zi3hNyV` `pd` flip → `rb_python/flip/direct`: FAILED rc 1; `pd rc=0 wall=2341.1 end=solver_stop`.
+- `f3jj62JXYaZ5` `pt` noflip → `rb_python/noflip/treecode`: COMPLETED rc 0; `pt rc=0 wall=2292.0 end=t_end`.
+- `f3jj62YjqhEo` `pt` flip → `rb_python/flip/treecode`: FAILED rc 1; `pt rc=0 wall=1897.2 end=solver_stop`.
+- Comparison run's log: `/p/lustre5/stewartj/beatnik/rb_smoke/t3/rb_report.run.log`
+  (see Decisions); report `/p/lustre5/stewartj/beatnik/rb_report/rb_compare.{md,json}`.
+
+The four `pdebug` jobs started 5–9 min after submission and ran 1.27–1.41
+min; the four `pbatch` jobs all started at 15:58:11, 1 h 54 min after
+submission, and ran 32.0–44.5 min.
+
+### Audit (Do 1)
+
+Every job log echoes `rb_stage/COMMIT` with `staged_at 2026-11-12T21:17:32Z`,
+`beatnik_dev_head fc33e8c…` and `bin/adaptive_mesh_bubble md5
+92cced2b6b146d2827b3a296ae14e96a`, equal to the file itself. The Python logs
+show `nproc (flux run -N 1 -n 1) = 1`. Each launch log's first line is
+epoch-stamped with the full argument list, no launch log contains
+`interrupted at step=`, and each launch log's last progress line and
+`rss_kb=` line match the job log. The Beatnik launch logs carry two (four for
+`b4`) `libz.so.1: no version information available` lines at start-up, as
+T1's `rb_smoke/b1` does; the runs are unaffected. Each Beatnik directory holds
+232 checkpoint files (116 times); `pd`/`pt` noflip 116, `pd` flip 102, `pt`
+flip 105.
+
+| run | job | rc | wall (s) | end | last step | last `t` | `V` | `F` | `max\|S\|` | peak `rss_kb` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| b1 noflip | `f3jj64Cyd5F5` | 0 | 55.9 | t_end | 2298 | 3.4470 | 2660 | 5316 | 0.919 | 883,908 |
+| b4 noflip | `f3jj64iVxmjM` | 0 | 64.3 | t_end | 2298 | 3.4470 | 2658 | 5312 | 0.919 | 1,072,332 (max of 4 ranks) |
+| pd noflip | `f3jj5zTNiVDZ` | 0 | 2645.7 | t_end | 2298 | 3.4470 | 2544 | 5084 | 0.794 | 192,924 |
+| pt noflip | `f3jj62JXYaZ5` | 0 | 2292.0 | t_end | 2298 | 3.4470 | 2554 | 5104 | 0.789 | 177,392 |
+| b1 flip | `f3jj64TLp7cs` | 0 | 58.0 | t_end | 2298 | 3.4470 | 2651 | 5298 | 0.784 | 885,468 |
+| b4 flip | `f3jj64zQ751q` | 0 | 61.2 | t_end | 2298 | 3.4470 | 2615 | 5226 | 1.725 | 1,072,568 (max of 4 ranks) |
+| pd flip | `f3jj5zi3hNyV` | 0 (job 1) | 2341.1 | solver_stop | 2137 | 2.9973 | 1946 | 3890 | 8.844 | 197,824 |
+| pt flip | `f3jj62YjqhEo` | 0 (job 1) | 1897.2 | solver_stop | 2058 | 3.0870 | 1879 | 3754 | 0.741 | 153,672 |
+
+`rc` is the summary line's (the launch's); the job's own exit status is in
+**Jobs:**. Every run's peak `V` is on its last progress line.
+
+Runs whose `end` is not `t_end`:
+- **`pd` flip** (`f3jj5zi3hNyV`): `stopping at step=2205 t=3.0163: nonfinite
+  mesh-RHS state`, then `saved final finite checkpoint
+  …/checkpoint_t00003p016280_step0002204.npz`. `max|S|` goes 0.686 (`t =
+  2.937`) → 96.5 at `t = 2.967` with `dt` 4.79e-5, `V` 1796 → 1930,
+  `minEdge` 0.0112 → 7.8e-4; then 8.84 at `t = 2.9973` (`dt` 4.12e-4), the last
+  progress line. numpy overflow `RuntimeWarning`s precede the stop line.
+- **`pt` flip** (`f3jj62YjqhEo`): `stopping at step=2078 t=3.0987: nonfinite
+  mesh-RHS state`, then `saved final finite checkpoint
+  …/checkpoint_t00003p098678_step0002077.npz`. Its last progress line
+  (`t = 3.087`, `max|S|` 0.741, `dt` 1.5e-3) shows no spike; the overflow
+  warnings start in `treecode.py:67` (`w ** 3.5`).
+
+The job's exit 1 for both is `rb_compare_python.flux:77-78`'s status for
+`end=solver_stop`; the driver itself exited 0 (`rc=0`).
+
+### Comparison (Do 3)
+
+`/usr/tce/bin/python3 -I scripts/tuolumne/rb_compare.py --stage
+/p/lustre5/stewartj/beatnik/rb_stage` with the eight `--run
+<tag>:<variant>=<dir>` above and `--out /p/lustre5/stewartj/beatnik/rb_report`
+(absent at start), from the repository root on the login node, script
+unchanged at `aea2010` (`git diff --quiet aea2010 -- scripts/tuolumne/rb_compare.py`).
+Started about 08:59:33, report stamped 09:09:27 (about 10 min); final line
+`rb_compare: 16 pairs compared, 0 skipped; 0 non-finite numbers; wrote
+/p/lustre5/stewartj/beatnik/rb_report/rb_compare.{json,md}`. No `nan`/`inf` in
+`rb_compare.md`.
+
+**R2 cuts** (the report's runs table): `pd` flip at **2.9670** (`max|S| 96.5 >
+10 x 0.685 3 lines earlier`); `pt` flip at **3.0987** (`nonfinite stop:
+stopping at step=2078 t=3.0987: nonfinite mesh-RHS state`). No other run is
+cut. So flip pairs with `pd` compare `t` ≤ 2.937 (98 progress times, 99
+checkpoint pairs), flip pairs with `pt` but not `pd` to 3.087 (103, 104), and
+every noflip pair and flip `b1–b4` to 3.447 (115, 116). `b4` flip's final
+`max|S|` 1.725 is 2.4× the value three lines earlier, under the 10× rule, so
+it is not cut.
+
+**`t_pd`:** noflip **3.4470**, flip **2.9973** (each `pd` run's last progress
+time). Flip's `t_pd` lies past its R2 cut; the wall there includes the
+post-spike small-`dt` steps.
+
+Accuracy, noflip, scalars, max |B − A| over `[0.0015, 3.447]`:
+
+| pair | centroid_z | zmax | max\|S\| | V | minQ | minEdge |
+| --- | --- | --- | --- | --- | --- | --- |
+| b1–pd | 2.182e-03 | 2.890e-03 | 1.246e-01 | 291 | 3.303e-01 | 1.044e-02 |
+| b4–pd | 2.185e-03 | 2.890e-03 | 1.246e-01 | 290 | 3.303e-01 | 1.044e-02 |
+| b1–pt | 2.914e-03 | 2.390e-03 | 2.058e-01 | 446 | 3.713e-01 | 1.309e-02 |
+| b4–pt | 2.917e-03 | 2.390e-03 | 2.058e-01 | 445 | 3.713e-01 | 1.309e-02 |
+| pd–pt | 1.460e-03 | 2.540e-03 | 1.950e-01 | 155 | 3.100e-01 | 1.161e-02 |
+| b1–b4 | 3.000e-06 | 0 | 1.300e-05 | 2 | 3.500e-02 | 0 |
+
+Accuracy, flip, scalars (`b1/b4–pd`, `pd–pt` to 2.937; `b1/b4–pt` to 3.087;
+`b1–b4` to 3.447):
+
+| pair | centroid_z | zmax | max\|S\| | V | minQ | minEdge |
+| --- | --- | --- | --- | --- | --- | --- |
+| b1–pd | 4.019e-03 | 3.190e-03 | 1.405e-01 | 67 | 2.030e-01 | 3.700e-03 |
+| b4–pd | 4.019e-03 | 3.190e-03 | 1.405e-01 | 67 | 2.030e-01 | 3.700e-03 |
+| b1–pt | 3.290e-03 | 3.016e-03 | 1.453e-01 | 67 | 1.930e-01 | 8.170e-03 |
+| b4–pt | 3.288e-03 | 3.016e-03 | 1.453e-01 | 74 | 1.930e-01 | 8.170e-03 |
+| pd–pt | 1.232e-03 | 1.841e-03 | 5.199e-02 | 29 | 1.670e-01 | 3.400e-03 |
+| b1–b4 | 3.000e-05 | 3.000e-05 | 9.414e-01 | 125 | 4.660e-01 | 1.220e-03 |
+
+`volRel` differs by at most 4.6e-11 in every pair, `dt` by 0.
+
+Shape, from the JSON (every checkpoint pair); `area_rel` and `rise` at
+`t ≈ 1.2, 2.1, 3.0` and the last pair, and the max |·| over the window:
+
+| variant pair | area_rel 1.2 / 2.1 / 3.0 / last | max \|area_rel\| | max \|rise\| | dr max / rms at last |
+| --- | --- | --- | --- | --- |
+| noflip b1–pd | 3.1e-4 / −2.7e-3 / −9.2e-3 / −1.71e-2 (3.45) | 1.71e-2 | 2.19e-3 | 4.44e-2 / 1.26e-2 |
+| noflip b1–pt | 3.5e-5 / −2.8e-3 / −1.17e-2 / −2.41e-2 (3.45) | 2.41e-2 | 2.92e-3 | 4.03e-2 / 8.9e-3 |
+| noflip pd–pt | −2.7e-4 / −1.3e-4 / −2.5e-3 / −7.2e-3 (3.45) | 7.19e-3 | 1.46e-3 | 4.09e-2 / 1.11e-2 |
+| noflip b1–b4 | ≤ 2e-15 to 3.0 / 1.16e-5 (3.45) | 1.16e-5 | 3.0e-6 | 1.48e-4 / 1.6e-5 |
+| flip b1–pd | 8.3e-4 / 4.9e-5 / — / 1.7e-4 (2.94) | 1.82e-3 | 4.04e-3 | 2.39e-2 / 5.9e-3 |
+| flip b1–pt | 9.4e-4 / 2.6e-3 / 6.2e-4 / 7.1e-4 (3.09) | 3.35e-3 | 3.30e-3 | 3.33e-2 / 7.5e-3 |
+| flip pd–pt | 1.1e-4 / 2.6e-3 / — / 3.1e-4 (2.94) | 2.66e-3 | 1.24e-3 | 1.94e-2 / 5.7e-3 |
+| flip b1–b4 | ≤ 2e-15 to 3.0 / 6.7e-4 (3.45) | 6.81e-4 | 3.17e-5 | 1.91e-3 / 2.4e-4 |
+
+`b4` rows equal `b1` rows to the digits shown wherever `b1–b4` is bitwise.
+`volume_rel` is ≤ 1e-11 throughout. From `t = 2.1` on, 206–240 of the 864
+rays miss one mesh (the rolled-up sheet is no longer star-shaped about the
+centroid), so `dr` covers the rest. Every cross-mesh pair, the `pd–pt` floor
+and the four `noflip–flip` pairs included, has a single `dr max` outlier of
+0.10–0.14 at the checkpoint near `t = 1.741` (`1.711` for `pt` noflip–flip)
+with neighbours at 0.01–0.02; `b1–b4` does not. A ray grazing the sheet there
+explains it; it is not a gap between codes.
+
+Wall (report sections "Wall time"; one MI300A GPU per Beatnik rank against one
+CPU core of the same node type for Python):
+
+| variant | at `t` | `pt/b1` | `pt/b4` | `pd/b1` | `pd/b4` |
+| --- | --- | --- | --- | --- | --- |
+| noflip | 3.4470 (largest common; = `t_pd`) | **40.9** | **35.6** | **47.2** | 41.1 |
+| flip | 3.0870 (largest `pt`–Beatnik common) | **45.9** | **39.0** | — | — |
+| flip | 2.9973 (`t_pd`) | 46.6 | 39.4 | **58.2** | 49.1 |
+
+Walls at the largest common `t` (since the launch-log start stamp): noflip
+`b1` 55.9 s, `b4` 64.2, `pd` 2637.7, `pt` 2285.8; flip `b1` 40.7 at 3.087 and
+38.2 at 2.997, `b4` 47.8 and 45.3, `pd` 2225.2 at 2.997, `pt` 1866.0 at 3.087.
+Overall s/step: `b1` 0.024–0.025, `b4` 0.027–0.028, `pd` 1.15 (noflip) and 1.04
+(flip), `pt` 0.99 and 0.91. The speedup rises from 10–18 at `t = 0.3` (Beatnik
+start-up: `b1` noflip's step-1 line comes 7.9 s after its start stamp, of
+11.7 s at `t = 0.3`) to its plateau by about `t = 2.1`; `b4` is
+slower than `b1` at this size (`V` ≤ 2,660).
+
+### R4/R5 reading
+
+`V` difference (B − A) at the checkpoints nearest `t = 0.03, 0.06, 0.15, 0.3,
+0.6, …, 3.0, 3.15, 3.3, 3.45`:
+```
+noflip b1–pd   -109 -105 -110 -102 -99 -96 -101 -84 -84 -66 -78 -8 -16 -216 -217 -115
+noflip pd–pt     -4   -6   -8   -6  -4  -9   -5 -16 -13 -18   5 -26 -7  -22  -56   31
+noflip b1–b4      0 … 0 (to 3.0)                                       -1   -1   -2
+b1 noflip–flip  -34  -34  -50  -47 -48 -51  -66 -64 -77 -83 -85 -77 -17 -205 -233    2
+flip b1–pd      -67  -66  -61  -58 -56 -54  -52 -37 -35 -22 -10   3   (cut)
+flip pd–pt        0    0    1    1   3   1   10  -6   8  26   8  23   (cut)
+flip b1–b4        0 … 0 (to 3.0)                                        8  101  -30
+```
+- **R4.** Beatnik and Python `V` part at the first checkpoint after `t = 0`
+  (`t = 0.0315`; T2's smoke already showed it by step 7, Beatnik 1510 against
+  Python 1420) by about 110 vertices in noflip and 67 in flip — abruptly, at
+  the first remesh passes, and by more than both the `b1–b4` (0) and
+  `noflip–flip` (34 at that time) differences. The offset then drifts down to
+  under 20 near `t = 2.7–3.0` and opens again to about 216 at `t = 3.15–3.3`,
+  where Beatnik's own `noflip–flip` difference jumps by the same amount
+  (−205, −233): that late burst is Beatnik's remesher adding about 200 vertices
+  between `t = 3.1` and 3.3. The early parting happens while `V` is
+  falling from 1514 in Python (collapses), not rising, so it is a collapse
+  selection difference rather than the split cap binding — but neither code
+  reports per-pass counts, so this is not proven. Recorded; an instrumentation
+  task is proposed under **Affects:**.
+- **R5.** No defect signature. Before the first remesh the codes agree: the
+  step-1 progress lines (`t = 0.0015`, the one progress time before the first
+  checkpoint) of `b1`, `b4`, `pd` and `pt` read identically
+  (`V=1514 F=3024 centroid_z=+2.50000e-01 zmax=+5.00000e-01 volRel=+1.39e-13`) and the `t = 0` shapes agree to 4e-16; by the
+  first checkpoint `V` already differs, so no window exists where the gap could
+  exceed the floors on a shared mesh. `V` and `F` never agree after that (the
+  near-equal counts at `t ≈ 2.7` are a crossing of two different meshes). The
+  noflip gap stays well under the M1-D3 mesh-realisation gap (area 1.06e-2,
+  rise 2.5e-3 at `t = 1.24`) through `t = 1.2` (area 3.1e-4, rise 5.8e-4) and
+  reaches that order only at the end (`b1–pd` area 1.7e-2, rise 2.2e-3 at
+  3.45). It exceeds the `b1–b4` floor (bitwise to `t = 3.1`) everywhere after
+  the first remesh, and the `pd–pt` floor by about 2–3× in area late in the
+  run (1.7e-2 against 7.2e-3 at 3.45) and 1.5× in rise (2.2e-3 against
+  1.5e-3). In flip the area gap (≤ 3.4e-3) is close to `pd–pt` (2.7e-3) and the
+  rise gap (4.0e-3 `b1–pd`, 3.3e-3 `b1–pt`) is about 3× `pd–pt`'s 1.2e-3 and
+  1.6× M1-D3's rise. Beatnik's area is the larger late in noflip (`area_rel`
+  < 0 for `b1–pd`), in step with its 100–200 more vertices.
+- **Floors.** `b1–b4` is bitwise (≤ 1e-14) until the meshes first differ — at
+  the `t = 3.15` checkpoint in noflip (one vertex), at `t = 3.09` in flip (8
+  vertices by 3.15). In flip it
+  then grows to 101 vertices at 3.3 and `max|S|` 0.94 at 3.447 (`b4` flip ends
+  at `max|S|` 1.725, `minQ` 0.184, against `b1` flip's 0.784 and 0.65): the
+  flip decisions amplify reduction-order differences. Measured flip `b1–b4`
+  floor over `[0, 3.447]`: area 6.8e-4, rise 3.2e-5, `dr` 1.9e-3, `max|S|` 0.94,
+  `V` 125. The `pd–pt` floor is in the tables above.
+
+### Measured against the design's estimates
+
+Approach, "The Python direct run is time-boxed", and R1 estimate `pd` at about
+18 s/step at 6,500 vertices and 10–25 h to `t = 3.45`, so `pd` was time-boxed
+to a 5-hour job and expected to stop early. Measured: peak `V` 2,544 (`pd`
+noflip) and 1,946 (`pd` flip), 2,554 and 1,879 for `pt`, 2,615–2,660 for
+Beatnik, never near 6,500; `pd` noflip reached `t = 3.45` in 2,646 s (1.15
+s/step), `pt` noflip in 2,292 s (0.99 s/step). Beatnik took 56–64 s per run,
+against "Beatnik runs fit pdebug"'s 3–15 min. R1 did not fire and no run hit
+its cap. This measurement overtakes the estimate; the design text is left to
+the sweep (**Affects:**).
+
+### Decisions
+
+From the prompt:
+- The exit 1 of `f3jj5zi3hNyV` (`pd` flip) and `f3jj62YjqhEo` (`pt` flip) is
+  the `solver_stop` path working as designed. They are reported as
+  `end=solver_stop` with their last finite `t` (above) and are not rerun.
+- No parameter, tolerance or script change responds to the flip `solver_stop`s
+  or to `b4` flip's `max|S|`; R2's earliest cut is applied and stated. Any
+  defect becomes its own task, proposed under **Affects:**.
+- `rb_compare.py` ran once on all eight directories, unchanged at `aea2010`.
+- No run ended on `cap`, so Do 2's restart was not needed and no job was
+  submitted.
+
+Mine:
+- The comparison run's log is `/p/lustre5/stewartj/beatnik/rb_smoke/t3/rb_report.run.log`,
+  not the prompt's `/p/lustre5/stewartj/beatnik/rb_report.run.log`: the loop's
+  guard refuses writes to `/p/lustre5/stewartj/beatnik/` itself, and
+  `rb_smoke/` is writable, on the parallel filesystem, and outside `rb_report/`,
+  so `--out` was empty at start. The log's first line is the TCE `python3`
+  wrapper's harmless `/proc/1/cmdline: No such file or directory`.
+- Design doc: Current state rewritten in the present tense (the eight runs and
+  their two `solver_stop`s, `rb_report/`); T3 marked DONE with its **Met.**
+  paragraph. Approach and R1 left as they are (prompt).
+
+**Affects:**
+- `sweep` — reconcile Approach "The Python direct run is time-boxed", "Beatnik
+  runs fit pdebug" and R1 with the measured walls and peak `V` above (`pd`
+  reaches `t = 3.45` in 44 min at peak `V` 2,544; Beatnik 1 min).
+- Proposed task (user's call, not started): **remesh-pass instrumentation** —
+  per-pass split and collapse counts, and whether `--remesh-max-splits` /
+  `--remesh-max-collapses` bound, printed by both codes, to tell whether the
+  70–110-vertex `V` offset that opens at the first remesh passes (R4) is a
+  selection difference or a cap. It would also settle Current state's
+  "Neither code reports whether `--remesh-max-splits` bound in a pass".
+- Proposed task (user's call, not started): the flip variant's late
+  instability — `pd` and `pt` flip stop on `nonfinite mesh-RHS state` at
+  `t = 3.02–3.10`, and `b4` flip's `max|S|` reaches 1.73 at 3.447 while
+  `b1` flip's is 0.78 — falls inside R2's "do not tune within this design";
+  investigating it is a separate design.

@@ -269,15 +269,19 @@ for configuration (a) (`tasks/milestone1.md`, M1-D3: area `1.06e-2`, rise
   run and variant, all `t_end 0.01` with `rc=0`, are
   `rb_smoke/{b4,pd}` and `rb_smoke/{b1_noflip,pt_noflip}` (noflip) and
   `rb_smoke/{b1,pt}` and `rb_smoke/{b4_flip,pd_flip}` (flip); its smoke report
-  is `rb_smoke/t2_scratch/report/`. `rb_report/` does not exist yet.
-- The eight runs are submitted (T3j; IDs in log `## T3j`) from
+  is `rb_smoke/t2_scratch/report/`.
+- `/p/lustre5/stewartj/beatnik/rb1/{noflip,flip}`, `rb4/{noflip,flip}` and
+  `rb_python/{noflip,flip}/{direct,treecode}` hold the eight complete runs
+  (T3j; IDs and job logs in log `## T3j` and `## T3`), run from
   `rb_stage/jobs/rb_compare_beatnik.pdebug-60m.flux`,
   `rb_compare_python.pbatch-300m.flux` (`pd`) and
-  `rb_compare_python.pbatch-240m.flux` (`pt`). Their outputs go to
-  `/p/lustre5/stewartj/beatnik/rb1/{noflip,flip}`, `rb4/{noflip,flip}` and
-  `rb_python/{noflip,flip}/{direct,treecode}`, their job logs to `rb_logs/`.
-  No production `spack install` runs while the Beatnik jobs are queued or
-  running (R6).
+  `rb_compare_python.pbatch-240m.flux` (`pt`). Six reach `t = 3.45`
+  (`end=t_end`); the two flip Python runs end on `solver_stop` with a
+  `nonfinite mesh-RHS state` and a final finite checkpoint: `pd` flip at
+  `t = 3.0163`, `pt` flip at `t = 3.0987` (R2). None ended on its cap.
+- `/p/lustre5/stewartj/beatnik/rb_report/rb_compare.{md,json}` is the
+  comparison of the eight runs (T3; its readings are in log `## T3`); the
+  run's own output is `rb_smoke/t3/rb_report.run.log`.
 - The production install's `adaptive_mesh_bubble` (`inrvs7n`,
   `profiling_level=1`, md5 `92cced2b…`) is built from the production checkout
   at `4284671`, which carries T0. A `spack develop` spec's hash does not depend
@@ -528,7 +532,7 @@ differs only in its `-t` line. `flux jobs` lists all eight accepted:
 `f3jj64Cyd5F5` (noflip), `f3jj64TLp7cs` (flip), and `b4` `f3jj64iVxmjM`
 (noflip), `f3jj64zQ751q` (flip), pdebug 1h (log `## T3j`).
 
-### T3 — audit the runs, compare, report — **NOT STARTED**
+### T3 — audit the runs, compare, report — **DONE**
 
 **Depends on:** T3j, T2.
 
@@ -553,6 +557,20 @@ differs only in its `-t` line. `flux jobs` lists all eight accepted:
 variant, the speedup `wall_pt / wall_b1` and `wall_pt / wall_b4` at the largest
 `t` both reached and `wall_pd / wall_b1` at `t_pd`; **and** every run whose
 `end` is not `t_end` is named in the log with its stop reason and last `t`.
+
+**Met.** All eight jobs' logs echo `rb_stage/COMMIT` (`staged_at
+2026-11-12T21:17:32Z`, md5 `92cced2b…`) and end in a summary line that their
+launch logs confirm; none ended on `cap`, so no restart was needed and no job
+was submitted. `rb_compare.py`, unchanged at `aea2010`, ran once on the eight
+directories: `16 pairs compared, 0 skipped; 0 non-finite numbers`, and
+`rb_report/rb_compare.md` carries `b1–pd b4–pd b1–pt b4–pt pd–pt b1–b4` for
+both variants, four `noflip–flip` rows, and both wall-time sections. Speedups
+(log `## T3`): noflip `pt/b1` 40.9 and `pt/b4` 35.6 at `t = 3.447`, `pd/b1`
+47.2 at `t_pd` 3.447; flip `pt/b1` 45.9 and `pt/b4` 39.0 at `t = 3.087`,
+`pd/b1` 58.2 at `t_pd` 2.997. The runs not ending on `t_end` are `pd` flip
+(`solver_stop`, `nonfinite mesh-RHS state`, stop line `t = 3.0163`, last
+progress `t = 2.9973`, R2 cut 2.967) and `pt` flip (`solver_stop`, same reason,
+stop line `t = 3.0987`, last progress `t = 3.0870`, R2 cut 3.0987).
 
 ## Known risks
 
