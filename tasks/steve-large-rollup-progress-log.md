@@ -279,3 +279,149 @@ so every throw is taken by all ranks together before the status
    `rb_compare_beatnik.flux`. Accepted.
 
 **Affects:** none
+
+## T2
+
+**Commits:** `2b237c6` (`sl_run.flux`, `large.args`); the commit that adds
+this entry (design doc **DONE** and Current state, this log).
+
+**Jobs:** all pdebug `-t 15m`, 1 node, from `rb/stage/` (paths under
+`/p/lustre5/stewartj/beatnik/`; restart file `RF` =
+`rb/restart/checkpoint_t00003p000000_step0002001.h5`).
+
+| Job | Script copy | Args | Job log | Launch log | Direction |
+| --- | --- | --- | --- | --- | --- |
+| `f3oSZJo3RFvf` | `stage/jobs/rb_compare_beatnik.pdebug-15m.flux` | `stage/small.args 4 rb/small 3.0 b4` | `rb_logs/rb_compare_beatnik.f3oSZJo3RFvf.log` | `rb/small/b4.launch.log` | pass: `[rb_compare] b4 rc=0 wall=48.7 end=t_end`; final file `t = 3.0`, step 2001 |
+| `f3oSaVdCoKtB` | `stage/jobs/sl_refine.flux` | `stage RF rb/restart/split4 4` | `rb/logs/sl_refine.f3oSaVdCoKtB.log` | `rb/restart/split4/refine.log` | pass: `V=1889->483074 F=3774->966144`, `[sl_refine] rc=0 wall=17.4` |
+| `f3oSaVmqu98j` | `stage/jobs/sl_run.pdebug-15m.flux` | `stage/large.args 4 direct rb/runs/c4 c4 RF` | `rb/logs/sl_run.f3oSaVmqu98j.log` | `rb/runs/c4/c4.launch.log` | pass: `[sl_run] c4 rc=0 wall=11.4 end=steps` |
+| `f3oSaVvFf4rB` | `stage/jobs/sl_run.pdebug-15m.flux` | `stage/large.args 1 direct rb/runs/c1 c1 RF` | `rb/logs/sl_run.f3oSaVvFf4rB.log` | `rb/runs/c1/c1.launch.log` | pass: `[sl_run] c1 rc=0 wall=7.9 end=steps` |
+| `f3oSbkxVrtnT` | `stage/jobs/sl_run.pdebug-15m.flux` | `stage/large.args 4 direct rb/runs/c4 c4 RF` (after `c4` finished) | `rb/logs/sl_run.f3oSbkxVrtnT.log` | none written | refusal: `[sl_run] FAIL: …/rb/runs/c4 already holds checkpoints (*.h5); refusing to mix runs.`, `c4 rc=1 wall=0.0 end=failure`, job exit 1 |
+
+The small run's job log is in `rb_logs/` because the copy keeps
+`rb_compare_beatnik.flux`'s `--output`; the copy differs from the committed
+script only in `-t 60m` → `15m`. The `sl_run` copy is byte-identical to the
+committed script (its directives are already pdebug 15m).
+
+**Decisions taken as given** (from the task prompt, not reopened):
+- The small run keeps `--t-end 3.0` and `small.args` verbatim, and ends at
+  step 2001: step 2000 stops 4.843e-9 short of 3.0 and a clamped step lands on
+  `t = 3.0`. The file obtained, `checkpoint_t00003p000000_step0002001.h5`,
+  matches that exactly (`time = 3.0`, `step = 2001`), so no name was adapted.
+- Both binaries are staged from the production install prefix
+  (`spack location -i beatnik`, prod env), never from the view; the prefix is
+  in `rb/stage/COMMIT`.
+- `refine.log`'s `initial_min_edge` is judged by value against the coarse
+  file's `/beatnik/initial_min_edge`.
+
+**Production install.** `flux jobs` (this user) before the install, with
+`$TASKLOOP_SUBMIT` unset:
+
+```
+$ flux jobs
+       JOBID USER     NAME       ST NTASKS NNODES     TIME INFO
+$ flux jobs -a | head -6
+       JOBID QUEUE    USER     NAME       ST NTASKS NNODES     TIME INFO
+f3oSEncyWPQB pdebug   stewartj rb_compar+ CD      1      1   31.05s tuolumne1042
+f3oSE3sxMJbR pdebug   stewartj sl_refine   F      1      1    32.2s tuolumne1010
+f3oSDHzCGYzK pdebug   stewartj sl_refine   F      1      1   32.47s tuolumne1015
+f3oSDHr4pVNf pdebug   stewartj sl_refine  CD      1      1   31.57s tuolumne1030
+f3oSDHhWAdy9 pdebug   stewartj sl_refine  CD      1      1   34.04s tuolumne1015
+```
+
+The production checkout was clean, on `4284671`, tracking
+`origin/large-rollup`; `git pull --ff-only` fast-forwarded it to `6389360`
+(the pushed dev HEAD at the time). Then, from `~`, with
+`HIPCC_LINK_FLAGS_APPEND` and `HIPCC_COMPILE_FLAGS_APPEND` unset,
+`spack -e ~/spack_envs/tuolumne_beatnik_production install`: rc 0, only beatnik
+rebuilt (`inrvs7n`, 13m54s; the hash is unchanged, as for any develop spec).
+No `spack install` into the production env happened after that, and the dev
+env was not touched.
+
+```
+inrvs7n beatnik@develop+canopy~cuda+examples~ipo~openmp+profiling+rocm+testing amdgpu_target:=gfx942 build_system=cmake build_type=RelWithDebInfo dev_path=/g/g20/stewartj/spack_envs/tuolumne_beatnik_production/beatnik generator=make profiling_level=1
+ppjhykm canopy@develop~cuda~examples~ipo~openmp~openmptarget~profiling+rocm~testing~threads amdgpu_target:=gfx942 build_system=cmake build_type=Release dev_path=/g/g20/stewartj/spack_envs/tuolumne_beatnik_production/canopy generator=make profiling_level=default
+```
+
+Prefix `/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt`:
+
+```
+a9944d9eee823439b66ba192e3912728  bin/adaptive_mesh_bubble
+7dd6d6c80d5ed40e8c77a21b4160faf8  bin/refine_checkpoint
+```
+
+**Stage.** `rb/stage/COMMIT` records dev HEAD `2b237c6` (the commit carrying
+`sl_run.flux` and `large.args`; it was committed after the stage was built and
+the line updated before any job ran), production-checkout HEAD `6389360`, the
+`spack find` above, the prefix, the md5s above (the staged copies equal the
+prefix's), `ldd bin/refine_checkpoint` (every library resolves; only the
+`libz.so.1: no version information available` notice of T1) and `staged_at:
+2026-12-01T14:55:39-08:00`. `small.args` is `noflip.args` and `large.args`
+the committed file, both `cp -p`. Every launch printed only that loader
+notice and the driver's three `accepted for CLI compatibility and ignored`
+warnings (`--stride`, `--no-video`, `--output`). No shared-library failure.
+
+**Small run against `rb4/noflip`.** 100 progress lines, steps 1–1998, all
+present in `rb4/noflip/b4.launch.log`. `V`, `F` and `centroid_z` are equal at
+every one (worst `|Δcentroid_z| = 0` as printed). Of the 18 printed fields,
+only `volRel` ever differs: on 29 lines it flips sign at `±2.22e-16` (first at
+step 162, `-2.22e-16` vs `+2.22e-16`). Same `src/` and rank count; a one-ulp
+difference in the enclosed-volume sum, which feeds nothing else visible. Under
+R5 that is a reproducibility note, not a staging error. Last line: `step= 1998
+t=2.9970 V=1887 F=3770 centroid_z=+8.28191e-01`.
+
+**Restart files.**
+
+```
+1e67d15452e19983bdb659e7c43d7053  checkpoint_t00003p000000_step0002001.h5
+ed1d743881227ea607981f84aaa93ea7  split4/checkpoint_t00003p000000_step0002001.h5
+```
+
+(`rb/restart/MD5SUMS`, `md5sum -c` OK). The coarse file is 762,542 B with
+`V0 = 1889`, `F0 = 3774`, `E = 5661`: step 2001 is a remesh step and adds two
+vertices after step 1998's `V=1887`, as `rb1/noflip`'s step-2001 file (T1's
+input, `V0 = 1889`) also shows. The design's `1,887` and `482,562` are the
+step-1998 count and its refinement; the real restart counts are `1889` and
+`483,074`. Both files' headers: `time = 3.0`, `step = 2001`,
+`initial_volume = 0.06510727506542731`,
+`initial_min_edge = 0.0031389491248951457`, equal in every field.
+
+**Refine at 483,074 vertices**, np 4: launch wall 17.4 s (job 37 s). Inside
+the tool: load 0.21 s, passes 0.21 / 0.16 / 0.78 / 4.24 s (to 7550, 30194,
+120770, 483074), write 1.05 s. Output 190,349,432 B, about 394 B per vertex,
+as T1 projected.
+
+**Coarse controls.** Both restart `at step=2001 t=3.000000 with V=1889
+F=3774` and print a progress line at exactly steps 2002–2051, with `V=1889`,
+`F=3774` and `dt=1.50e-03` at every one, ending `t=3.0750`. Checkpoints at
+2001, 2010, 2020, 2030, 2040, 2050, 2051. Peak `rss_kb` about 1.0 GB per rank
+(`c4`), 0.87 GB (`c1`).
+
+| Run | Launch wall | Setup (start → step 2002 line) | Steps 2002 → 2051 in stamps | s/step bound |
+| --- | --- | --- | --- | --- |
+| `c1` | 7.9 s | 7.51 s | 0.413 s | ≤ 8.4 ms |
+| `c4` | 11.4 s | 10.89 s | 0.484 s | ≤ 9.9 ms |
+
+Those per-step numbers are bounds, not measurements. The progress lines are
+flushed (`std::endl`, `src/Beatnik_Diagnostics.hpp:378`), but the stamp loop
+forks `date` once per line, about 3 ms, and the stamps run 2.6–5.1 ms apart
+with one 0.27 s (`c1`) or 0.32 s (`c4`) gap. So the solver finishes a coarse
+step in less than the stamp loop takes per line, and the stamps measure the
+loop. That is irrelevant at the refined runs' estimated seconds per step.
+
+**Departures from the Do steps.** None in substance. `sl_run.flux` echoes
+the restart file's md5 before its refusals, so the refused `c4` job log
+carries it too. The refusal checks run before `mkdir -p <out>`, the launch
+cap, the RSS sampler and the launch log.
+
+**Affects:** T4j: the stage, `sl_run.flux`'s interface
+(`<args file> <np> <br> <out> <tag> <restart path>`) and the restart file
+names are as it assumes, with the `split4` file at
+`rb/restart/split4/checkpoint_t00003p000000_step0002001.h5`. Its expected
+vertex count is `483,074` (`F = 966,144`), not `482,562`; the cost estimates
+scale by about 1.002. T3: the first launch-log line and the summary line are
+exactly as designed. `c1`/`c4` s/step from stamps is stamp-loop-limited
+(≤ 10 ms/step, above), so the `c1–c4` wall row should not be read as the
+solver's cost. Each launch log also holds a `restarted from … at step=2001 …`
+line before the first progress line, which `rb_compare.py` skips (it keys on
+bodies starting `step=`). T4: the restart `V0` is 1889, so "unrefined (1,887
+vertices)" in the end-state table reads 1,889.

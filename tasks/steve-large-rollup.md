@@ -362,22 +362,32 @@ The report draws no pass/fail line. Its readings are:
 
 ## Current state
 
-- No `rb/` directory exists under `/p/lustre5/stewartj/beatnik/`.
-- Beatnik has no checkpoint-refining tool. Example 02 builds one executable,
-  `adaptive_mesh_bubble`
+- Example 02 builds two executables, `adaptive_mesh_bubble` and
+  `refine_checkpoint`
   ([examples/02_adaptive_mesh_bubble/CMakeLists.txt](../examples/02_adaptive_mesh_bubble/CMakeLists.txt)).
+  `refine_checkpoint` splits every edge of a checkpoint `k` times through
+  `SurfaceMesh::splitEdges` with an all-ones mask.
 - The driver restarts with `--restart-from <h5>` through `RestartReader::load`.
   A failure to load throws before the mesh is read and never falls back to a
   cold start ([src/Beatnik_Restart.hpp:184-198](../src/Beatnik_Restart.hpp#L184-L198)).
-- `SurfaceMesh::splitEdges` bisects every masked owned edge and transfers
-  vertex fields itself; it has never been called with an all-ones mask.
 - FMM (`--br-approximation fmm`) has run at fixed connectivity up to icosphere
   level 6 (40,962 vertices), never above.
 - `scripts/tuolumne/rb_compare_beatnik.flux` and `rb_compare.py` exist and are
   reviewed (`rising_bubble_python_beatnik-progress-log.md`, `## Sweep`).
   `rb_compare.py`'s tag set is fixed to `b1 b4 pd pt`.
-- The production install (`inrvs7n`, binary md5 `92cced2b…`) is built from
-  production checkout `4284671` and has no `refine_checkpoint`.
+- The production install (`inrvs7n`, prefix
+  `beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt`) is built from production
+  checkout `6389360` and holds both executables (`adaptive_mesh_bubble` md5
+  `a9944d9e…`, `refine_checkpoint` md5 `7dd6d6c8…`).
+- `/p/lustre5/stewartj/beatnik/rb/` holds `stage/` (both binaries from that
+  prefix, `COMMIT`, `small.args`, `large.args`, `jobs/`), `logs/`, `small/`
+  (the `t = 0 → 3.0` run), `restart/`, `runs/c1`, `runs/c4`, and T1's
+  `t1_check/`.
+- The restart state is `rb/restart/checkpoint_t00003p000000_step0002001.h5`:
+  `t = 3.0`, step 2001, `V0 = 1889`, `F0 = 3774`. Step 2001 is a remesh step,
+  so `V0` is two more than the step-1998 progress line's `V = 1887`.
+  `rb/restart/split4/` holds its 4-split copy under the same file name,
+  `V = 483,074`, `F = 966,144`, 190 MB. `rb/restart/MD5SUMS` holds both md5s.
 
 ## Progress log
 
@@ -487,7 +497,7 @@ positions, each with a bit-equal `potential`. Run 2c printed
 'checkpoint_t00003p001500_step0002001.h5'`. Neither wrote an `.h5`: `bad0/`
 holds only `refine.log`, and every file in `s1/` keeps the first job's mtime.
 
-### T2 — production install, stage, small run, restart files, coarse controls — **NOT STARTED**
+### T2 — production install, stage, small run, restart files, coarse controls — **DONE**
 
 **Depends on:** T1.
 
@@ -545,6 +555,34 @@ holds only `refine.log`, and every file in `s1/` keeps the first job's mtime.
   every step 2002–2051, `V` constant and `dt = 1.5e-3`.
 - The resubmitted `c4` exits non-zero naming `rb/runs/c4` as populated, having
   launched nothing.
+
+**Met.** Code in `2b237c6`. Production checkout fast-forwarded to `6389360`
+and reinstalled (`inrvs7n`, 13m54s, rc 0) with no job queued or running; both
+binaries staged from its prefix into `rb/stage/` (IDs, paths and md5s in the
+progress log, `## T2`). The small run printed
+`[rb_compare] b4 rc=0 wall=48.7 end=t_end`, and its final checkpoint
+`checkpoint_t00003p000000_step0002001.h5` has `time = 3.0` and `step = 2001`
+exactly. Its 100 progress lines through step 1998 match
+`rb4/noflip/b4.launch.log` at every step in `V` and `F`, and in `centroid_z`
+with worst difference `0` (the printed values are identical); the only field
+that differs anywhere is `volRel`, by sign at the `±2.22e-16` level, on 29
+lines. The restart file has `V0 = 1889`, `F0 = 3774` (step 2001 remeshes; step
+1998 shows `V=1887`). `refine.log` ends
+`… splits=4 V=1889->483074 F=3774->966144 t=3 step=2001 initial_min_edge=0.0031389491248951457`
+(`256·1889 − 510 = 483,074`, `256·3774 = 966,144`), and that
+`initial_min_edge` equals the coarse file's `/beatnik/initial_min_edge`
+(`0.0031389491248951457`) by value; the split file's `time`, `step`,
+`initial_volume` and `initial_min_edge` equal the coarse file's. `c4` printed
+`[sl_run] c4 rc=0 wall=11.4 end=steps` and `c1`
+`[sl_run] c1 rc=0 wall=7.9 end=steps`. Each has a progress line at every step
+2002–2051 and no other, `V = 1889` and `F = 3774` at every step,
+`dt = 1.50e-03` at every step, and ends at `t = 3.0750`, with checkpoints at
+steps 2001, 2010–2050 and 2051. Their 50 steps take at most 0.41 s (`c1`)
+and 0.48 s (`c4`) of stamps, which resolve no finer than the ~3 ms the stamp
+loop spends per line. The resubmitted `c4` exited 1 with
+`[sl_run] FAIL: /p/lustre5/stewartj/beatnik/rb/runs/c4 already holds checkpoints (*.h5); refusing to mix runs.`
+and `[sl_run] c4 rc=1 wall=0.0 end=failure`, wrote no launch-log line, and
+left every file in `rb/runs/c4/` with its original mtime.
 
 ### T3 — the comparison script — **NOT STARTED**
 
