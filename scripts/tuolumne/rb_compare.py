@@ -343,7 +343,9 @@ def describe_difference(a, b):
 
 
 def list_checkpoints(run):
-    ext = "h5" if run["tag"] in BEATNIK_TAGS else "npz"
+    ext = run.get("ext")
+    if ext is None:
+        ext = "h5" if run["tag"] in BEATNIK_TAGS else "npz"
     files = sorted(glob.glob(os.path.join(run["dir"],
                                           f"checkpoint_t*_step*.{ext}")))
     if not files:
