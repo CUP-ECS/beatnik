@@ -1,0 +1,626 @@
+# Large roll-up benchmark — a refined restart of the rising bubble at t = 3.0
+
+**Status:** NOT STARTED
+
+## Problem
+
+The rising-bubble benchmark of
+[rising_bubble_python_beatnik.md](rising_bubble_python_beatnik.md) (`noflip`
+variant: lat/lon sphere of 1,514 vertices, `A = 0.2`, `eps = 0.04`,
+`--remesh-h-min 0.006`, `--remesh-max-splits 800`, direct sum) has only about
+1,900 vertices at `t = 3.0` (b1 noflip, `step 1998 t=2.9970 V=1887`,
+`/p/lustre5/stewartj/beatnik/rb1/noflip/b1.launch.log`). Growing a run to
+200,000+ vertices from `t = 0` is slow, because the adaptive time step scales
+with the shortest edge. An FMM benchmark does not need to start at `t = 0`.
+The plan here is to restart late in the roll-up, from a uniformly refined copy
+of the `t = 3.0` state. With `eps = 0.04` fixed, refinement resolves the same
+problem more finely without changing it. The vertices are already concentrated
+in the skirt, which is the realistic case for an adaptive tree.
+
+**End state.** A report under `/p/lustre5/stewartj/beatnik/rb/report/`, with
+these runs, all restarted from one `t = 3.0` state and each advanced **50
+steps**:
+
+| Run | Mesh at restart | BR | Ranks |
+| --- | --- | --- | --- |
+| `ld4` | refined, 4 splits (about 482,600 vertices) | direct | 4 |
+| `lf4` | refined, 4 splits | Canopy FMM | 4 |
+| `ld1` | refined, 4 splits | direct | 1 |
+| `c4` | unrefined (1,887 vertices) | direct | 4 |
+| `c1` | unrefined | direct | 1 |
+
+The report carries the same metrics as `rb_report/rb_compare.md`:
+progress-line scalars, shape and roll-up observables, wall time and s/step.
+It covers the pairs `ld4–lf4` (the FMM's error), `ld1–ld4` (the rank-count
+floor), `c4–ld4` (what refinement changes) and `c1–c4` (the coarse rank-count
+floor). It also states FMM-over-direct and np4-over-np1 wall ratios.
+
+**Out of scope:**
+
+- Any change to `src/`. The new code is one example executable (T1) and
+  scripts.
+- Remeshing or AMR during the large runs (Approach, "Fixed connectivity").
+- Tuning the FMM. Every FMM run uses `FmmParams`' defaults, written out.
+- Running past 50 steps, or to `t = 3.5`.
+- The Python reference. Nothing here runs it.
+- A Beatnik-side test or any change to a ctest tier or the gate.
+
+## Approach
+
+**One small run, one refine, five 50-step restarts, one comparison.**
+
+1. **Small run (T2).** Run the `noflip` configuration from `t = 0` to
+   `--t-end 3.0`, direct sum, np4. At `dt = 1.5e-3` it lands on step 2000.
+   Its final checkpoint, `checkpoint_t00003p000000_step0002000.h5`, is the
+   restart state.
+2. **Restart directory (T2).** That file is copied into
+   `/p/lustre5/stewartj/beatnik/rb/restart/`. The refine tool (T1) writes the
+   4-split copy into `rb/restart/split4/`. Nothing else writes there, so
+   both files can be reused by any number of restart jobs.
+3. **Five restarts** of 50 steps each, each into its own directory
+   `rb/runs/<tag>/` (T2: `c1`, `c4`; T4j: `ld1`, `ld4`, `lf4`).
+4. **Compare** with `scripts/tuolumne/sl_compare.py` (T3, T4).
+
+### Uniform refinement: the refine tool
+
+Beatnik has no tool that refines a checkpoint, and the reference's Python
+writes `.npz`, which `RestartReader` does not read. So T1 adds a second
+executable to example 02, `refine_checkpoint`. It loads a checkpoint, splits
+every edge `k` times, and writes a checkpoint the driver restarts from.
+
+- **Load.** Exactly as `Solver::setup` does on a restart
+  ([src/Beatnik_Solver.hpp:245-254](../src/Beatnik_Solver.hpp#L245-L254)):
+  build one `CheckpointIO( comm, <output dir>, <prefix> )` and call
+  `RestartReader::load( io, input, mesh, state )`
+  ([src/Beatnik_Restart.hpp:203-237](../src/Beatnik_Restart.hpp#L203-L237)).
+  `SurfaceState` is constructed with the model from `io.readHeader( input )`,
+  because `load` throws on a model mismatch (`:206-214`). The reader does not
+  depend on rank count: Tessera's reader re-partitions on load
+  (`../tessera/src/Tessera_HDF5Reader.hpp:48`, `:65`).
+- **Split.** `k` calls of `SurfaceMesh::splitEdges( mask )` with a mask of all
+  ones, sized `ownedEdgeCount()`
+  ([src/Beatnik_MeshInterface.hpp:1620-1634](../src/Beatnik_MeshInterface.hpp#L1620-L1634)).
+  This is the Remesh-family edit Beatnik already uses. Every face becomes four
+  (`|S| = 3`), and the result is conforming. Vertex user fields (`potential`,
+  material position `u2`) at each midpoint are the linear average of the
+  endpoints, through Tessera's `DefaultRefinePolicy`
+  ([src/Beatnik_MeshInterface.hpp:74-102](../src/Beatnik_MeshInterface.hpp#L74-L102)).
+  Old vertices keep their values. Face user fields are inherited verbatim and
+  then re-based by `AdaptiveMesh::resetReferenceState` when the driver
+  restarts ([src/Beatnik_Solver.hpp:294-306](../src/Beatnik_Solver.hpp#L294-L306)).
+- **Counts.** On a closed genus-0 surface one pass maps `V → 4V − 6`,
+  `F → 4F`. From `V = 1887`, `F = 3770`, four passes give `V = 482,562`,
+  `F = 965,120`. The tool checks each pass against these relations and fails
+  loudly on a mismatch.
+- **Geometry.** Midpoint subdivision of flat triangles leaves the
+  piecewise-flat surface unchanged. So area and enclosed volume are preserved
+  to round-off, and the minimum edge length halves exactly each pass. The new
+  interior edges are midsegments, half of the third side.
+- **Header.** `time`, `step`, `initial_volume` and `initial_min_edge` are
+  copied from the loaded `RestartState`, never recomputed. `initial_min_edge`
+  is the `t = 0` value `h0_min = 3.14e-3` (`minEdge=0.00314` at step 1), and
+  the adaptive `dt` is measured against it
+  ([src/Beatnik_TimeIntegrator.hpp:228-276](../src/Beatnik_TimeIntegrator.hpp#L228-L276)).
+- **Write.** `io.write( header, mesh )`
+  ([src/Beatnik_IOInterface.hpp:778](../src/Beatnik_IOInterface.hpp#L778)),
+  with the header filled as `Solver::writeCheckpoint` fills it
+  ([src/Beatnik_Solver.hpp:1057-1075](../src/Beatnik_Solver.hpp#L1057-L1075)).
+
+Command line:
+
+```
+refine_checkpoint --input <checkpoint.h5> --output-dir <dir> --splits <k> [--prefix <name>]
+```
+
+`--prefix` defaults to `checkpoint`, the driver's own default. The tool exits
+non-zero, with a message naming the problem, in these cases:
+
+- the input file is missing or unreadable;
+- `k < 1`;
+- `--output-dir` already holds a `*.h5`;
+- any pass breaks `V → 4V − 6` or `F → 4F`.
+
+Its last line on rank 0 is
+`[refine_checkpoint] in=<path> out=<path> splits=<k> V=<V0>-><Vk> F=<F0>-><Fk> t=<t> step=<n> initial_min_edge=<h0>`.
+
+### The large runs' arguments, and why they differ from the small run's
+
+`rb/stage/small.args` is `scripts/tuolumne/rb_compare/noflip.args` verbatim.
+`rb/stage/large.args` is the same file with exactly these edits, and no
+others:
+
+| Option | small | large | Reason |
+| --- | --- | --- | --- |
+| `--dt-edge-power` | absent (1) | `2` | Viscosity is explicit. large_rollup P1b found blow-up at `dt·μ/h_min² ≈ 0.5` (`tasks/large_rollup.md` "Level-7 np4 direct cost", line 355). After 4 splits, `minEdge = 0.0115/16 = 7.2e-4`. With power 1, `dt = 1.5e-3 × (7.2e-4/3.14e-3) = 3.4e-4` and `dt·μ/h² ≈ 1.3`. With power 2, `dt = 1.5e-3 × 0.229² ≈ 7.9e-5` and `dt·μ/h² ≈ 0.30`. |
+| `--dynamic-remesh` | on | `--no-dynamic-remesh --refine-every 0` | Fixed connectivity (below). |
+| `--steps` | `1000000` | `50` | 50-step benchmark. |
+| `--progress-time-interval` | `0.03` | `1e-12` | A progress line every step: 50 steps cover only about `4e-3` of physical time. The throttle is `step == 1 ∨ step % (steps/10) == 0 ∨ Δt ≥ interval` ([src/Beatnik_Solver.hpp:1022-1030](../src/Beatnik_Solver.hpp#L1022-L1030)). |
+| `--checkpoint-every-time` | `0.03` | `0` and `--checkpoint-every-steps 10` | Six checkpoints: step 2000 (startup) and steps 2010–2050. |
+
+Physics (`--A --g --eps --kernel-blob-mode --mu --viscosity-mode
+--source-quadrature --dt --min-dt --max-sheet-dt-product`) and every remesh
+option stay identical. The remesh options are inert under
+`--no-dynamic-remesh`. `--isotropic-cleanup` runs only after a remesh
+([src/Beatnik_Solver.hpp:563-572](../src/Beatnik_Solver.hpp#L563-L572)), so it
+is inert as well.
+
+**Fixed connectivity.** With the small run's remesh settings, nearly every
+refined edge falls below the collapse threshold
+`0.15·max(h_target, 0.006) ≥ 9e-4`
+([src/Beatnik_DynamicRemesh.hpp:198-200](../src/Beatnik_DynamicRemesh.hpp#L198-L200)).
+The remesher would then collapse up to 120 edges every 3 steps and undo the
+refinement unevenly. Remeshing also dominates cost at large `V`: 35 s/step at
+136,952 vertices, 97 % of it outside the BR sum (`tasks/large_rollup.md:472-474`).
+FMM with a changing vertex count has never been run
+(`tasks/large_rollup.md:63-69`). Under `--no-dynamic-remesh` the indicator AMR
+runs instead unless `--refine-every 0`
+([src/Beatnik_Solver.hpp:458-461](../src/Beatnik_Solver.hpp#L458-L461)). Its
+default is 5, so `--refine-every 0` is required. The milestone FMM test freezes
+connectivity the same way (`p.dynamic_remesh = false; p.amr.refine_every = 0`,
+`tests/regression_tests/Beatnik_Test_Milestone0Fmm.cpp:1059-1063`).
+
+**The coarse controls `c1`, `c4`** run `large.args` from the unrefined file.
+There `minEdge = 0.0115 > h0_min`, so `dt = 1.5e-3` (the ratio is capped at
+1), and 50 steps reach `t = 3.075`. The refined runs reach about `t = 3.004`.
+Pairs are matched in physical time over the common interval.
+
+**FMM settings.** `lf4` appends
+`--br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3
+--br-treecode-ncrit 64`. These are `FmmParams`' defaults
+([src/Beatnik_Params.hpp:195](../src/Beatnik_Params.hpp#L195), `:230`, `:257`),
+written out so the launch log shows them. At 482,562 vertices the far field is
+live (`N ≫ 6720`,
+[examples/02_adaptive_mesh_bubble/InputFile.hpp:490-494](../examples/02_adaptive_mesh_bubble/InputFile.hpp#L490-L494)).
+
+### Cost estimates
+
+- **Direct sum at about 482,600 vertices.** The only measurement above 41k is
+  an estimate: 0.108 s/step at 40,962 vertices on HIP np1
+  (`tasks/large_rollup.md:256-260`; multi-rank scaling above 41k is
+  unmeasured). Scaled by `(482,562/40,962)² ≈ 139`, that gives about
+  15 s/step on np1. On np4 the ring
+  ([src/Beatnik_BRSolverDirect.hpp:100-106](../src/Beatnik_BRSolverDirect.hpp#L100-L106))
+  gives about 4 s/step if it scales. So `ld1` is about 13 min and `ld4` about
+  4 min, plus restart load and checkpoints.
+- **FMM.** Canopy has measured 15–40× slower than direct per step at levels
+  4–6 (`tasks/large_rollup.md:60-63`). At about 4 s/step direct, `lf4` would
+  take 50–135 min. No measurement exists at this size (R2).
+- **Coarse controls.** Under a minute each (0.024–0.028 s/step at 1,900–2,700
+  vertices, `rising_bubble_python_beatnik.md` "Beatnik runs fit pdebug").
+- **Checkpoints.** About 16.2 MB at 40,962 vertices
+  (`tasks/large_rollup.md:143`), so about 190 MB at 482,562. Six per refined
+  run.
+
+| Job | Queue, `-t` | Why |
+| --- | --- | --- |
+| small run, refine, `c1`, `c4` | pdebug, 15m | minutes each |
+| `ld4` | pdebug, 30m | about 4 min estimated |
+| `ld1` | pdebug, 45m | about 13 min estimated; pdebug allows ≤ 45m on 1–2 nodes (`systems/tuolumne/claude.md`, "Choosing a queue") |
+| `lf4` | pbatch, 240m | 50–135 min estimated, with no measurement at this size |
+
+Every launch is capped at `flux job timeleft − 600 s` with `flux run -t`, as in
+`rb_compare_beatnik.flux`. A run that hits the cap writes its last finite state
+(`Solver::finalize`, [src/Beatnik_Solver.hpp:390-394](../src/Beatnik_Solver.hpp#L390-L394)) and is
+compared up to its last step (R2).
+
+### Production env, staged copy
+
+Every run uses the **production** env (`BEATNIK_USE_PROD=1`:
+`profiling_level=1`, canopy `~profiling`), so walls are not inflated by
+level-2 timers ([systems/tuolumne/claude.md](../systems/tuolumne/claude.md)
+§1). T1's tool must be in the production install, so T2 fast-forwards the
+production checkout `~/spack_envs/tuolumne_beatnik_production/beatnik` and
+runs the production `spack install` (HIPCC flags cleared, systems doc §3).
+This happens only after `flux jobs` shows no production job live, pasted into
+the log. That needs `spack install` authority, which the task loop's policy
+does not grant an agent, so the user runs it or widens the policy.
+
+Everything a job executes or reads is staged into
+`/p/lustre5/stewartj/beatnik/rb/stage/`:
+
+```
+rb/stage/
+  COMMIT        dev HEAD, production-checkout HEAD, `spack find -lv beatnik canopy`
+                (prod env), md5 of each staged binary, staged_at
+  bin/adaptive_mesh_bubble   bin/refine_checkpoint   copied from the production view
+  small.args  large.args
+  jobs/         the job files actually submitted
+```
+
+The rest of `rb/`:
+
+```
+rb/logs/                 job logs ({{name}}.{{jobid}}.log)
+rb/small/                the small run, t 0 → 3.0
+rb/restart/              checkpoint_t00003p000000_step0002000.h5  (copy of the small run's final file)
+                         MD5SUMS
+rb/restart/split4/       refine_checkpoint's output (4 splits) and refine.log
+rb/runs/{c1,c4,ld1,ld4,lf4}/   one 50-step restart each
+rb/report/               sl_compare.{md,json}
+```
+
+`rb/restart/` is written only by T2 and is read-only afterwards. `MD5SUMS`
+holds the md5 of both restart files, and every restart job's log echoes the
+md5 of its `--restart-from` file.
+
+**Scripts.**
+
+- The small run uses the existing
+  [scripts/tuolumne/rb_compare_beatnik.flux](../scripts/tuolumne/rb_compare_beatnik.flux)
+  unchanged: `<rb/stage/small.args> 4 <rb/small> 3.0 b4`. It takes its stage
+  (binary, `COMMIT`) from the args file's directory, so it runs `rb/stage/`'s
+  binary.
+- The refine job is `scripts/tuolumne/sl_refine.flux`:
+  `<stage> <input.h5> <out dir> <k>`.
+- The restarts use `scripts/tuolumne/sl_run.flux`:
+  `<args file> <np> <br: direct|fmm> <out> <tag> <restart path>`. It is
+  `rb_compare_beatnik.flux` with three changes: the BR argument (and the FMM
+  flags above for `fmm`), no `--t-end`, and a required restart path. Its first
+  launch-log line is
+  `<epoch> [sl_run] <tag> start=<epoch> np=<n> nodes=1 br=<br> args: <full argument list>`.
+  Its summary is `[sl_run] <tag> rc=<rc> wall=<s> end=<steps|cap|solver_stop|failure>`.
+
+Jobs go through `"$TASKLOOP_SUBMIT" --purpose "<why>" <job file> -- <args>`.
+That wrapper reads queue and walltime only from `# flux:` directives, so each
+queue/walltime combination is its own copy in `rb/stage/jobs/`, named for them
+(`sl_run.pbatch-240m.flux`), and differs from the committed script only in its
+`-q`/`-t` lines. Submit from the repository root; the scripts find the checkout
+from `PWD`.
+
+### The comparison
+
+`scripts/tuolumne/sl_compare.py` imports `rb_compare.py`'s parsing and
+measurement functions and does not copy them: `split_options`,
+`options_dict`, `parse_progress`, `Checkpoints`, `scalar_pair`, `shape_pair`,
+`raycast`, `centroid`, `face_areas`
+([scripts/tuolumne/rb_compare.py](../scripts/tuolumne/rb_compare.py)). It
+replaces the fixed tag set (`TAGS`, `ACCURACY_PAIRS`, `:86-94`), the
+first-line regex (`FIRST_LINE`, `:121-123`) and the wall section. It is
+invoked as
+
+```
+/usr/tce/bin/python3 -I scripts/tuolumne/sl_compare.py \
+    --stage /p/lustre5/stewartj/beatnik/rb/stage \
+    --run c1=<dir> --run c4=<dir> --run ld1=<dir> --run ld4=<dir> --run lf4=<dir> \
+    --out /p/lustre5/stewartj/beatnik/rb/report
+```
+
+- **Scalars** from the progress lines, parsed by key: `centroid_z`, `zmax`,
+  `volRel`, `max|S|`, `V`, `F`, `minQ`, `minEdge`, `dt`. Interpolated onto the
+  union of both runs' times over the common interval.
+- **Shape and roll-up** from checkpoints paired by nearest time, `|Δt|` beside
+  each row: area, volume, rise, center, the reference's `rollup_observables`,
+  `dr` max/rms, rays missed. These are the same columns as
+  `rb_report/rb_compare.md`.
+- **Pairs:** `ld4–lf4`, `ld1–ld4`, `c4–ld4`, `c1–c4`. A pair with a member
+  absent is skipped and listed.
+- **Wall time.** Every number comes from the epoch stamps.
+  - per run: setup wall (launch start to the step-1 progress line, which
+    includes the restart load, the startup checkpoint and the first step);
+    s/step as the median and the mean of the per-step intervals from step 2
+    on; wall to the last step; steps reached; peak `rss_kb`;
+  - ratios: `lf4/ld4` and `ld1/ld4` of median s/step and of wall to the last
+    common step.
+  - A restart's steps start at 2000, so s/step uses `step − step_0`.
+    `rb_compare.run_wall`'s `wall/step` would be wrong here.
+- **Argument parity**, loud: after removing `--br-approximation`, the three
+  `--br-treecode-*` flags, `--checkpoint-dir`, `--output` and
+  `--restart-from`, every run's argument list must equal `large.args`. Every
+  `ld*`/`lf4` run's `--restart-from` must name the `split4` file, and every
+  `c*` run's the coarse file.
+- **Hardware line:** MI300A, one GPU per rank, one node.
+
+The report draws no pass/fail line. Its readings are:
+
+- `ld4–lf4` against `ld1–ld4`, the FMM error against the rank floor. For
+  context, the milestone FMM claim is `τ_A = 1.5e-3` relative velocity at
+  level 4 (CLAUDE.md, "The FMM members may now FAIL").
+- `c4–ld4` against `c1–c4`, i.e. refinement against the floor (R4).
+
+### Conventions
+
+| Convention | Why | Check |
+| --- | --- | --- |
+| Every new file carries the BSD-3-Clause block with `SPDX-License-Identifier: BSD-3-Clause` in its comment style | Project header rule (CLAUDE.md) | `grep -L SPDX-License-Identifier` over the new files prints nothing |
+| No file under `src/` or `tests/` changes; `examples/` gains only `refine_checkpoint.cpp` and its CMake lines | The tool composes existing API; a defect found is its own task | `git diff --stat` of each task |
+| The refine tool uses `RestartReader::load`, `SurfaceMesh::splitEdges` and `CheckpointIO::write` and reimplements none of them; it names no Tessera function directly | One load/split/write path, shared with the solver | `grep -n 'Tessera::' examples/02_adaptive_mesh_bubble/refine_checkpoint.cpp` prints nothing |
+| The tool copies `time`, `step`, `initial_volume`, `initial_min_edge` from the loaded `RestartState`, never recomputing them | `dt` is measured against `t = 0`'s `h0_min`; volume drift against `t = 0`'s volume | by reading; T1's exit compares headers |
+| Loud failure: missing input, `k < 1`, a populated output dir, or a count mismatch throws with the offending value named, and the tool exits non-zero with every rank agreeing (`MPI_Allreduce` of the status, as in `adaptive_mesh_bubble.cpp:254-258`) | A wrong refined file would yield a plausible run of the wrong thing | T1's exit criterion exercises two of them |
+| Kokkos: the tool's Views live in a scope closed before `Kokkos::finalize()`; MPI init before Kokkos | Same lifetime rule as the driver (`adaptive_mesh_bubble.cpp:173-177`) | by reading |
+| Collectives: every rank calls `load`, each `splitEdges`, the count reductions and `write` the same number of times; no branch on a rank-local count | `splitEdges` and `write` are collective | by reading; T1 runs at np 4 |
+| The new executable is registered and installed like `adaptive_mesh_bubble`: `add_executable`, `target_link_libraries(... Beatnik)`, `install` under `Beatnik_INSTALL_EXAMPLES`, and a `unit`-labelled `--help` ctest | Example CMake convention (`examples/02_adaptive_mesh_bubble/CMakeLists.txt`) | by reading the CMake diff |
+| README's `02_adaptive_mesh_bubble` section documents `refine_checkpoint`'s arguments | An example's accepted arguments live in README (CLAUDE.md) | `grep -n refine_checkpoint README.md` |
+| Each batch script exports `BEATNIK_USE_PROD=1`, then sources `scripts/lib/beatnik_env.sh` before any other work but `beatnik_find_repo` | Resolver-first rule; production env | by reading |
+| Jobs read only from `rb/stage/` and `rb/restart/`: no `beatnik_exe`, no view path, no `git rev-parse` in a job | The checkout and env may move between submission and start | `grep -nE 'beatnik_exe\|rev-parse' scripts/tuolumne/sl_*.flux` prints nothing |
+| Every launch-log line is prefixed with `date +%s.%N` | Wall time comes from the stamps | `head -1` of any `*.launch.log` starts with an epoch |
+| A script refuses an output directory that already holds checkpoints | Never mix two runs' files | T2's refusal check |
+| Solver arguments come only from the args file; `sl_run.flux` appends only BR flags, `--checkpoint-dir`, `--output`, `--restart-from` | Every run sees the same physics | `sl_compare.py`'s parity check |
+| `sl_compare.py` runs as `/usr/tce/bin/python3 -I` and adds only `scripts/tuolumne`, `rb_stage/reference` and `tests/regression_tests` to `sys.path` | `-I` keeps the cwd off the import path; `rollup_observables` lives in the staged reference | by reading |
+| No production `spack install` while any production job is live or any of this design's jobs is queued or running | A reinstall under a live job SIGBUSes it (CLAUDE.md) | `flux jobs` pasted into the log before the install |
+| Formatter never run | CLAUDE.md | the diff shows no reflow of untouched lines |
+
+### Deliberate deviations
+
+- **The large runs do not remesh**, unlike the small run: `--no-dynamic-remesh
+  --refine-every 0` (Approach, "Fixed connectivity").
+- **`--dt-edge-power 2`** in the large runs only. The coarse controls carry it
+  too, where it changes nothing (`dt = 1.5e-3`).
+- **50 steps, not a physical end time.** About `t = 3.0 → 3.004` refined and
+  `3.0 → 3.075` coarse. The benchmark measures cost and FMM error on the
+  refined state, not the roll-up's evolution.
+- **`refine_checkpoint` interpolates positions linearly.** Refined vertices
+  lie on the coarse piecewise-flat surface, not on a smooth reconstruction of
+  it. So the refined run starts from the coarse run's exact geometry (R4).
+
+## Current state
+
+- No `rb/` directory exists under `/p/lustre5/stewartj/beatnik/`.
+- Beatnik has no checkpoint-refining tool. Example 02 builds one executable,
+  `adaptive_mesh_bubble`
+  ([examples/02_adaptive_mesh_bubble/CMakeLists.txt](../examples/02_adaptive_mesh_bubble/CMakeLists.txt)).
+- The driver restarts with `--restart-from <h5>` through `RestartReader::load`.
+  A failure to load throws before the mesh is read and never falls back to a
+  cold start ([src/Beatnik_Restart.hpp:184-198](../src/Beatnik_Restart.hpp#L184-L198)).
+- `SurfaceMesh::splitEdges` bisects every masked owned edge and transfers
+  vertex fields itself; it has never been called with an all-ones mask.
+- FMM (`--br-approximation fmm`) has run at fixed connectivity up to icosphere
+  level 6 (40,962 vertices), never above.
+- `scripts/tuolumne/rb_compare_beatnik.flux` and `rb_compare.py` exist and are
+  reviewed (`rising_bubble_python_beatnik-progress-log.md`, `## Sweep`).
+  `rb_compare.py`'s tag set is fixed to `b1 b4 pd pt`.
+- The production install (`inrvs7n`, binary md5 `92cced2b…`) is built from
+  production checkout `4284671` and has no `refine_checkpoint`.
+
+## Progress log
+
+Consult [steve-large-rollup-progress-log.md](steve-large-rollup-progress-log.md)
+before implementing a task, changing a script's interface, or reopening a
+question this design treats as settled.
+
+> Each task is reviewed with `review-task` before any task that depends on it
+> starts. A task is ready to build on when it is marked **DONE** and the log has
+> a `## <ID> review` section whose verdict is `Passed`. The document's status
+> becomes COMPLETE only when a `review-task` sweep of the whole feature passes.
+
+## Task sequence
+
+### T1 — `refine_checkpoint`, proven on an existing checkpoint — **NOT STARTED**
+
+**Depends on:** none.
+
+**Fill in:**
+- `examples/02_adaptive_mesh_bubble/refine_checkpoint.cpp`: the tool of
+  "Uniform refinement: the refine tool". Types are the solver's
+  (`src/Beatnik_Solver.hpp:174-181`): `SurfaceMesh`, `SurfaceState`,
+  `CheckpointIO`, `RestartReader` on `Kokkos::DefaultExecutionSpace`. Global
+  counts come from `globalVertexCount()` / `globalFaceCount()`
+  ([src/Beatnik_MeshInterface.hpp:1150-1170](../src/Beatnik_MeshInterface.hpp#L1150-L1170)).
+  The file comment states units (lengths in the checkpoint's units), the
+  `V → 4V − 6` relation and its genus-0 assumption, and that positions and
+  fields are linearly interpolated.
+- `examples/02_adaptive_mesh_bubble/CMakeLists.txt`: the target, link,
+  install and a `unit`-labelled `--help` test, mirroring `adaptive_mesh_bubble`.
+- `README.md`, `#### 02_adaptive_mesh_bubble`: the tool's arguments and
+  summary line.
+- `scripts/tuolumne/sl_refine.flux`: arguments `<stage> <input.h5> <out dir>
+  <k>`; it runs `<stage>/bin/refine_checkpoint` under `flux run --ntasks=4
+  --nodes=1 --gpus-per-task=1`, epoch-prefixes its output into
+  `<out dir>/refine.log` and echoes `COMMIT` and the input's md5. Directives:
+  1 node, `-q pdebug`, `-t 15m`, `--bank=unm`,
+  `--output=/p/lustre5/stewartj/beatnik/rb/logs/{{name}}.{{jobid}}.log`. With
+  `BEATNIK_SL_DEV=1` it runs the dev view's binary instead of the stage's, for
+  this task's check only; T2 onward never sets it.
+
+**Removes:** nothing.
+
+**Reference:** `src/Beatnik_Solver.hpp:241-306` (load and re-base),
+`:1057-1075` (header); `src/Beatnik_Restart.hpp:203-237`;
+`src/Beatnik_MeshInterface.hpp:1554-1634`;
+`examples/02_adaptive_mesh_bubble/adaptive_mesh_bubble.cpp:161-262`
+(init/finalize/exit-status shape).
+
+**Do:**
+1. Write the tool, CMake, README, script. Dev `spack install` (spack mode;
+   HIPCC flags cleared).
+2. One dev pdebug job (`BEATNIK_SL_DEV=1`) with input
+   `/p/lustre5/stewartj/beatnik/rb1/noflip/checkpoint_t00003p001500_step0002001.h5`,
+   all outputs under `/p/lustre5/stewartj/beatnik/rb/t1_check/`:
+   a. `--splits 1` into `s1/`, `--splits 2` into `s2/`;
+   b. `--splits 0` into `bad0/`, and `--splits 1` into `s1/` again (populated);
+   c. `adaptive_mesh_bubble` at np 4 restarted from `s2/`'s file with
+      `scripts/tuolumne/rb_compare/noflip.args` plus `--no-dynamic-remesh
+      --refine-every 0 --dt-edge-power 2 --steps 2 --br-approximation direct
+      --checkpoint-dir <t1_check/run_s2> --output <…>/unused.mp4`.
+3. A short `python3 -I` check (inline in the log, not committed) loads the
+   input and `s1`/`s2` files through `tests/regression_tests/compare_output.py`
+   `load_any`.
+
+**Exit criterion:**
+- `s1` and `s2` each print the summary line, with `V` `V0 → 4V0−6` and
+  `16V0−30`, and `F` `F0 → 4F0`, `16F0`.
+- Their headers equal the input's in `time`, `step`, `initial_volume` and
+  `initial_min_edge` exactly.
+- Total area and enclosed volume match the input's to relative `1e-12`.
+- `minEdge(s2) = minEdge(input)/4` to relative `1e-12`.
+- Every input vertex position appears in `s2` with its `potential` bit-equal.
+- Run 2c exits 0 and its step-1 progress line shows `V = 16V0−30`.
+- The failure directions: `--splits 0` exits non-zero naming `--splits`, the
+  repeated `s1` exits non-zero naming the populated directory, and neither
+  writes an `.h5`.
+
+### T2 — production install, stage, small run, restart files, coarse controls — **NOT STARTED**
+
+**Depends on:** T1.
+
+**Fill in:**
+- `scripts/tuolumne/sl_run.flux` per "Production env, staged copy". Directives
+  1 node, `--exclusive`, `-q pdebug`, `-t 15m`, `--bank=unm`, output to
+  `rb/logs/`. Launch:
+  `flux run -t <cap>s --ntasks=<np> --nodes=1 --exclusive --gpus-per-task=1
+  --cores-per-task=24 /usr/bin/time -f rss_kb=%M <stage>/bin/adaptive_mesh_bubble
+  <args> <br flags> --checkpoint-dir <out> --output <out>/unused.mp4
+  --restart-from <path>`, with the RSS sampler and summary of
+  `rb_compare_beatnik.flux`. It refuses a missing restart path and an output
+  directory holding checkpoints.
+- `scripts/tuolumne/steve_large_rollup/large.args` (committed), per "The large
+  runs' arguments".
+
+**Removes:** nothing.
+
+**Do:**
+1. Paste `flux jobs` into the log. With no production job live, fast-forward
+   the production checkout to the dev HEAD that carries T1 and run the
+   production `spack install` (systems doc §3). The user runs this step, or
+   widens the loop policy. Record `spack find -lv beatnik canopy` and the md5
+   of both installed binaries.
+2. Stage `rb/stage/` (binaries, `COMMIT`, `small.args` copied from
+   `scripts/tuolumne/rb_compare/noflip.args`, `large.args` copied from
+   `scripts/tuolumne/steve_large_rollup/large.args`, `jobs/`) and
+   `mkdir -p rb/logs`.
+3. Small run, from `rb/stage/jobs/rb_compare_beatnik.pdebug-15m.flux`
+   with `rb/stage/small.args 4 /p/lustre5/stewartj/beatnik/rb/small 3.0 b4`.
+4. `cp -p rb/small/checkpoint_t00003p000000_step0002000.h5 rb/restart/`. Then
+   `sl_refine.flux` with that file, `rb/restart/split4`, `4`. Write
+   `rb/restart/MD5SUMS`.
+5. `sl_run.flux`: `c4` (np 4) and `c1` (np 1), direct, `large.args`, from the
+   coarse restart file into `rb/runs/c4`, `rb/runs/c1`. Then resubmit `c4`
+   into its populated directory.
+
+**Exit criterion:**
+- The small run prints `[rb_compare] b4 rc=0 … end=t_end`, and its final
+  checkpoint has `time = 3.0` and `step = 2000`.
+- Its progress lines match `rb4/noflip/b4.launch.log` at equal steps in `V` and
+  `F` and in `centroid_z` to `1e-10`, through step 1998. Same binary source and
+  rank count, so any difference is a staging error.
+- `refine.log` ends in the summary line with
+  `V=<V0>-><256·V0 − 510> F=<F0>-><256·F0>` (`V0` from the coarse file; with
+  `V0 = 1887`, `482,562`) and `initial_min_edge=0.00314…`.
+- `c1` and `c4` each print `[sl_run] <tag> rc=0 … end=steps` with a progress line at
+  every step 2001–2050, `V` constant and `dt = 1.5e-3`.
+- The resubmitted `c4` exits non-zero naming `rb/runs/c4` as populated, having
+  launched nothing.
+
+### T3 — the comparison script — **NOT STARTED**
+
+**Depends on:** T2.
+
+**Fill in:** `scripts/tuolumne/sl_compare.py`, per "The comparison". It
+writes `sl_compare.json` and `sl_compare.md`, and it refuses a non-empty
+`--out`.
+
+**Removes:** nothing.
+
+**Reference:** `scripts/tuolumne/rb_compare.py` (whole file);
+`zmodel3d/rollup_observables.py:32` in `rb_stage/reference`.
+
+**Do:** write the script. Run it on `c1` and `c4` alone, then again with
+`rb/runs/c4` copied to a scratch directory under `rb/t3_check/` and its first
+line's `--eps 0.04` edited to `0.05`.
+
+**Exit criterion:**
+- On `c1`, `c4`, it exits 0 and `sl_compare.md` has the `c1–c4` scalar, shape
+  and wall rows with every number finite. The `ld*`/`lf4` pairs are listed as
+  skipped.
+- On the edited copy it exits non-zero with a parity message naming that run
+  and `--eps`, and writes nothing.
+- On a run whose `--restart-from` names the wrong file (the scratch copy with
+  its path edited to `split4`'s), it exits non-zero naming the run and
+  `--restart-from`.
+
+### T4j — submit the three refined runs — **NOT STARTED**
+
+**Depends on:** T2.
+
+**Fill in:** nothing in the tree; the log records the submissions.
+
+**Submits:**
+- `sl_run.flux` from `rb/stage/jobs/` copies, `rb/stage/large.args`, restart
+  from `rb/restart/split4/<file>`:
+  - `ld4`: np 4, direct, pdebug `-t 30m` (`sl_run.pdebug-30m.flux`); expected
+    about 4 min of steps plus load. Estimate in "Cost estimates".
+  - `ld1`: np 1, direct, pdebug `-t 45m`; expected about 13 min.
+  - `lf4`: np 4, fmm, pbatch `-t 240m` (`sl_run.pbatch-240m.flux`); expected
+    50–135 min, extrapolated, no measurement at this size.
+- 1 node each; 5.25 node-h requested in total.
+- Staged directory `rb/stage/`; outputs `rb/runs/{ld4,ld1,lf4}`; job logs
+  `rb/logs/`.
+
+**Removes:** nothing.
+
+**Do:** confirm `rb/stage/COMMIT`'s binary md5 equals the production view's
+and that no production install is pending. Confirm `rb/restart/MD5SUMS`
+matches. Submit all three through `"$TASKLOOP_SUBMIT"` from the repo root.
+
+**Exit criterion:** `flux jobs` lists three accepted jobs with the queues and
+limits above, and the log's `**Jobs:**` line carries each ID with its tag.
+
+### T4 — audit, compare, report — **NOT STARTED**
+
+**Depends on:** T4j, T3.
+
+**Do:**
+1. For each of the five runs, record `rc`, `wall`, `end`, steps reached, last
+   progress line (`t`, `V`, `F`, `max|S|`, `minEdge`, `dt`) and peak `rss_kb`.
+   A run that ended on `cap` or `solver_stop` is reported as is, with its last
+   finite step (R1, R2). It is not resubmitted within this design.
+2. Run `sl_compare.py` on all five into `rb/report/`.
+3. Append `## T4` to the log with:
+   - the run table and the report's tables;
+   - the readings of "The comparison";
+   - the measured direct s/step at 482,562 vertices at np 1 and np 4, set
+     against the estimates of "Cost estimates".
+
+**Removes:** nothing.
+
+**Exit criterion:**
+- `rb/report/sl_compare.md` carries the four pairs, or names each skipped one
+  with its reason.
+- The log's `## T4` gives `lf4/ld4` and `ld1/ld4` median-s/step ratios and the
+  setup wall of each refined run.
+- Every run whose `end` is not `steps` is named with its stop reason and last
+  step.
+
+## Known risks
+
+**R1 — the refined runs are unstable.** At `dt·μ/h² ≈ 0.30` the start is
+under P1b's 0.5. But the edge in question is the global minimum, and
+`--max-sheet-dt-product` does not cover the viscous limit. It presents as a
+`nonfinite` stop in `ld*` and `lf4` within the 50 steps while `c*` finish.
+Report the last finite step. A follow-up may raise the edge power or lower
+`--dt`; this design does not tune it.
+
+**R2 — the FMM does not fit 240 minutes, or runs out of memory, at 482,562
+vertices.** Never measured above 40,962. It presents as `end=cap` with fewer
+than 50 steps, or `rc≠0` with an allocation error. Report steps reached and
+s/step. The comparison runs over the common steps. If setup alone exceeds the
+cap, record the job log and stop: an FMM sizing task is its own design.
+
+**R3 — the direct-sum estimate is off.** Multi-rank direct scaling above 41k
+is unmeasured (`tasks/large_rollup.md:256-260`). If `ld1` exceeds pdebug's
+45 min it presents as `end=cap`. Report its steps and s/step, which is all T4
+needs.
+
+**R4 — the refinement transient.** Refined vertices sit on flat coarse faces,
+so the discrete normals, curvatures and sheet strength at new vertices differ
+from the coarse mesh's at the same point. It presents as `c4–ld4` gaps in
+`max|S|` or `minQ` at the first progress lines that exceed `c1–c4` by orders
+of magnitude, while `centroid_z`, `volRel` and the shape rows (area, volume,
+`dr`) stay near round-off at step 2000. That pattern is the transient, not a
+solver defect. A defect looks like `ld1–ld4` or `ld4–lf4` growing beyond the
+coarse floor with no corresponding `c4–ld4` signal.
+
+**R5 — the restart state is not 1,887 vertices.** The small run is a fresh
+run with a new binary. Its `V` at `t = 3.0` is what it is, and the refined
+count is `256·V0 − 510` from that. T2's match against `rb4/noflip` catches a
+staging error. A difference there with an identical `src/` is a
+reproducibility finding to log, not to fix.
+
+**R6 — a production reinstall during these jobs.** Presents as `rc=135` with
+no solver message. Rerun that job, and do not install while any of these jobs
+is queued or running.
+
+**R7 — the comparison is slow at this size.** `raycast` over 965,120 faces
+times 864 rays, and `rollup_observables` in numpy, are untested above about
+5,300 faces. If `sl_compare.py` takes too long or too much memory on the login
+node, run it inside a batch job. Record the wall. Do not subsample the mesh:
+the shape rows must be from the full checkpoints.
