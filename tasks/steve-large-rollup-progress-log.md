@@ -425,3 +425,111 @@ solver's cost. Each launch log also holds a `restarted from … at step=2001 …
 line before the first progress line, which `rb_compare.py` skips (it keys on
 bodies starting `step=`). T4: the restart `V0` is 1889, so "unrefined (1,887
 vertices)" in the end-state table reads 1,889.
+
+## T3
+
+**Commits:** `e258eec` (`sl_compare.py`, `rb_compare.list_checkpoints`); the
+commit that adds this entry (design doc **DONE**, Current state, this log).
+
+**Checks** (no jobs; all on login node `tuolumne2151` from the checkout root,
+`R=/p/lustre5/stewartj/beatnik/rb`, `T=$R/t3_check`):
+
+| Check | Command | Output | Result |
+| --- | --- | --- | --- |
+| pass | `/usr/tce/bin/python3 -I scripts/tuolumne/sl_compare.py --stage $R/stage --run c1=$R/runs/c1 --run c4=$R/runs/c4 --out $T/pass` | `$T/pass/sl_compare.{json,md}` | rc 0, `1 pairs compared, 3 skipped; 0 non-finite numbers; 7.4 s` |
+| `--eps` | same with `--run c4=$T/c4_eps --out $T/out_c4_eps` | none: `$T/out_c4_eps` does not exist | rc 1, `argument parity: run c4 ($T/c4_eps/c4.launch.log) differs from $R/stage/large.args in --eps: 0.05 vs 0.04 (run's value vs large.args)` |
+| `--restart-from` | same with `--run c4=$T/c4_split4 --out $T/out_c4_split4` | none: `$T/out_c4_split4` does not exist | rc 1, `argument parity: run c4 ($T/c4_split4/c4.launch.log) --restart-from $R/restart/split4/checkpoint_t00003p000000_step0002001.h5, expected $R/restart/checkpoint_t00003p000000_step0002001.h5` |
+
+`$T/c4_eps` and `$T/c4_split4` are `cp -a` copies of `rb/runs/c4` with one
+`sed` on line 1 of `c4.launch.log` each; `diff -rq` against `rb/runs/c4`
+lists only that file, and `diff` only line 1. Also refused, creating nothing:
+`--out $T/pass` again (`refusing to write into non-empty --out`) and
+`--run ld4=$R/runs/ld4` (`run ld4 (…): directory does not exist`).
+`rb/runs/`, `rb/restart/` were not written; `rb/report/` does not exist.
+`py_compile` of both scripts passes. The cut was exercised on scratchpad
+copies (not under `rb/`): `max|S|=nan` at step 2041 cut at `t = 3.06`
+(scalars to 3.0585, shape rows 2001–2040), and a
+`stopping at step=2036 t=3.0525: nonfinite …` line cut just after step 2035
+(scalars to 3.0510, shape rows 2001–2030).
+
+**Decisions taken as given** (from the task prompt, not reopened):
+- `rb_compare.list_checkpoints` takes the extension from `run.get("ext")`
+  when it is not `None`, else from the tag rule; that is the whole
+  `rb_compare.py` diff. `sl_compare.py`'s run dicts set `ext="h5"`, because
+  `Checkpoints` is imported and the tag rule would pick `.npz` for every
+  `sl_*` tag.
+- `--reference` defaults to `/p/lustre5/stewartj/beatnik/rb_stage/reference`
+  (`rb/stage/` has none) and the report records it.
+- Cut only at a non-finite compared progress scalar or a `nonfinite` stop
+  line; no `max|S|`-spike or `--min-dt` cut, since R4's transient could trip
+  the spike rule in `ld*`. A stop line at step `s` cuts just after the last
+  progress line with step `< s`, so that line stays in.
+- Pairs run with the first-named run as A, `shape_pair` tolerance 0; so
+  `c4–ld4` will have only the `t = 3.0` shape row.
+- The two edited copies live under `rb/t3_check/`, one fault each.
+
+**What the script is.** It imports `split_options`, `options_dict`,
+`parse_progress`, `read_args_file`, `describe_difference`, `Checkpoints`,
+`scalar_pair`, `shape_pair`, `directions`, `count_nonfinite`, `g`,
+`md_table` and `Fail` from `rb_compare` (`raycast`, `centroid`, `face_areas`
+are reached through `shape_pair`/`Checkpoints`) and copies none. Its own
+launch-log reader matches the `[sl_run]` first line, checks the tag's `np`
+and `br` (`c1`/`ld1` 1, others 4; `lf4` `fmm`, others `direct`) and that
+`--br-approximation` agrees, takes `step_0` from the `restarted from … at
+step=` line (required), skips that line as a progress line by keying on
+bodies starting `step=`, and takes peak `rss_kb` from the `/usr/bin/time`
+lines. Every parity and `--restart-from` failure is collected and reported
+together, before `Checkpoints` reads any file and before `--out` is created;
+`os.makedirs(out)` is the last step before writing. With Python 3.13, `-I`
+implies `-P`, so the script inserts its own directory into `sys.path`; the
+other two entries are `tests/regression_tests` and `--reference`.
+
+**The `c1–c4` numbers** (`$T/pass/sl_compare.md`):
+- Scalars: 50 common times, `t = 3.0015 → 3.0750`; `max|B − A|` and the
+  last-time `B − A` are `0.000e+00` for all nine keys as printed.
+- Shape: seven rows, steps 2001, 2010, …, 2050, 2051, `|Δt| = 0`, `V` 1889
+  both; the largest entry is `rise = 2.442e-15` at step 2010; `dr max` grows
+  `0 → 8.327e-16`, `dr rms` `0 → 8.228e-17`. Rays missed: 240 of 864 at
+  steps 2001–2020, falling to 229 by 2050. That is geometry (rays from the
+  area-weighted centroid of the rolled-up surface leave through its open
+  side), the same in both runs, so `dr` is over about 625 rays.
+- Wall: `c1` setup 7.513 s, median 2.843e-3 s/step, mean 8.422e-3, wall to
+  step 2051 7.925 s, 50 steps, peak `rss_kb` 868,016; `c4` setup 10.894 s,
+  median 3.404e-3, mean 9.885e-3, 11.379 s, 50 steps, 1,009,120. `c1/c4`:
+  median s/step 0.835, wall to step 2051 0.697. The report marks all three
+  rows "stamp-loop-limited (≤ 10 ms/step bound), not solver cost": the medians
+  are the stamp loop's ~3 ms per line, and the means carry the one 0.27/0.32 s
+  gap T2 noted.
+
+**Login-node wall (R7).** `/usr/bin/time`: 8.08 s wall, 269 MB max RSS; the
+script's own clock 7.4 s, of which checkpoint headers 0.5 s (14 full
+`load_any` reads, since `Checkpoints.meta` loads the whole file) and the
+`c1–c4` shape rows 5.6 s (14 `rollup_observables`, 7 cached A casts and 7 B
+casts at 3,774 faces). An estimate, not a measurement: `raycast` and
+`rollup_observables` scale at least linearly in faces, and the refined runs
+have 256× the faces, so roughly 100 s per refined checkpoint load+cast;
+`ld4–lf4` and `ld1–ld4` need 28 refined casts (`c4–ld4` one more) and 21 refined
+`rollup_observables`, plus three runs × 7 headers of 190 MB each read in
+full — order of an hour. `Checkpoints` also caches `X` and faces for every
+loaded checkpoint, about 35 MB per refined file, ~0.8 GB for 21. `raycast`'s
+batch drops to 2 rays per batch at 966,144 faces (`RAY_BATCH_ENTRIES`
+`2e6`), so its per-batch arrays stay near 50 MB.
+
+**Departures from the Do steps.** None in substance. The `c1/c4` wall ratio
+is reported beside `lf4/ld4` and `ld1/ld4` (the design names only those
+two), marked stamp-loop-limited. The script checks each tag's `np` and `br`
+on the first line, which the design does not list but `rb_compare` does for
+its tags.
+
+**Affects:** T4: invocation as in "The comparison", with `--out
+/p/lustre5/stewartj/beatnik/rb/report` (absent now; the script creates it)
+and `--reference` left at its default (the report records it). Run it in a
+batch job, not on the login node: the R7 estimate above is order of an hour
+and ~1 GB, and the only measurement is at 3,774 faces; record the job's
+wall. The progress line prints `t` with four decimals (`t=%.4f`), and the
+refined runs' `dt` is about 8e-5, so several consecutive steps print the same
+`t`; `series` keeps the later of each repeat (the runs table shows
+`progress lines (N distinct t)`), and scalar pairs are matched on those
+rounded times. Wall rows use every progress line by step and are unaffected;
+shape rows use the checkpoint files' exact `time`. Read the `ld*` scalar rows
+with that in mind. T4j: none.

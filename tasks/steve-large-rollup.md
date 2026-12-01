@@ -397,15 +397,19 @@ The report draws no pass/fail line. Its readings are:
   level 6 (40,962 vertices), never above.
 - `scripts/tuolumne/rb_compare_beatnik.flux` and `rb_compare.py` exist and are
   reviewed (`rising_bubble_python_beatnik-progress-log.md`, `## Sweep`).
-  `rb_compare.py`'s tag set is fixed to `b1 b4 pd pt`.
+  `rb_compare.py`'s tag set is fixed to `b1 b4 pd pt`; its
+  `list_checkpoints` takes the extension from a run dict's `ext` when set.
+- `scripts/tuolumne/sl_compare.py` compares `c1 c4 ld1 ld4 lf4` per "The
+  comparison". It is proven on `c1`/`c4`; the `ld*`/`lf4` pairs have not run.
 - The production install (`inrvs7n`, prefix
   `beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt`) is built from production
   checkout `6389360` and holds both executables (`adaptive_mesh_bubble` md5
   `a9944d9e…`, `refine_checkpoint` md5 `7dd6d6c8…`).
 - `/p/lustre5/stewartj/beatnik/rb/` holds `stage/` (both binaries from that
   prefix, `COMMIT`, `small.args`, `large.args`, `jobs/`), `logs/`, `small/`
-  (the `t = 0 → 3.0` run), `restart/`, `runs/c1`, `runs/c4`, and T1's
-  `t1_check/`.
+  (the `t = 0 → 3.0` run), `restart/`, `runs/c1`, `runs/c4`, T1's
+  `t1_check/` and T3's `t3_check/` (the passing report and the two edited
+  `c4` copies). `rb/report/` does not exist yet.
 - The restart state is `rb/restart/checkpoint_t00003p000000_step0002001.h5`:
   `t = 3.0`, step 2001, `V0 = 1889`, `F0 = 3774`. Step 2001 is a remesh step,
   so `V0` is two more than the step-1998 progress line's `V = 1887`.
@@ -607,7 +611,7 @@ loop spends per line. The resubmitted `c4` exited 1 with
 and `[sl_run] c4 rc=1 wall=0.0 end=failure`, wrote no launch-log line, and
 left every file in `rb/runs/c4/` with its original mtime.
 
-### T3 — the comparison script — **NOT STARTED**
+### T3 — the comparison script — **DONE**
 
 **Depends on:** T2.
 
@@ -635,6 +639,24 @@ line's `--eps 0.04` edited to `0.05`.
 - On a run whose `--restart-from` names the wrong file (the scratch copy with
   its path edited to `split4`'s), it exits non-zero naming the run and
   `--restart-from`.
+
+**Met.** Code in `e258eec`. On `--run c1=rb/runs/c1 --run c4=rb/runs/c4
+--out rb/t3_check/pass` it exits 0 in 8.1 s of login-node wall (269 MB peak
+RSS) and prints `1 pairs compared, 3 skipped; 0 non-finite numbers`.
+`sl_compare.md` has the `c1–c4` scalar rows (50 common times, 3.0015–3.0750,
+every `max|B − A|` printed as `0.000e+00`), seven shape rows (steps
+2001–2051, `|Δt| = 0`, every column at most `2.442e-15`, rays missed
+229–240 of 864), and the `c1`, `c4` and `c1/c4` wall rows, each marked
+stamp-loop-limited; it contains no `nan` or `inf`. `ld4–lf4`, `ld1–ld4` and
+`c4–ld4` are listed as skipped (absent members). On `rb/t3_check/c4_eps`
+(`--eps 0.05` on the first line only) it exits 1 with
+`argument parity: run c4 (…/t3_check/c4_eps/c4.launch.log) differs from …/rb/stage/large.args in --eps: 0.05 vs 0.04`,
+and its `--out` does not exist afterwards. On `rb/t3_check/c4_split4`
+(`--restart-from` edited to the `split4` path only) it exits 1 with
+`argument parity: run c4 (…) --restart-from …/restart/split4/checkpoint_t00003p000000_step0002001.h5, expected …/restart/checkpoint_t00003p000000_step0002001.h5`,
+and its `--out` does not exist either. A non-empty `--out` and a missing run
+directory are refused the same way. `rb_compare.py` compiles, and its diff
+touches only `list_checkpoints`.
 
 ### T4j — submit the three refined runs — **NOT STARTED**
 
