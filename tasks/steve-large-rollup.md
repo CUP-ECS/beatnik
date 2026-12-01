@@ -282,9 +282,22 @@ measurement functions and does not copy them: `split_options`,
 `options_dict`, `parse_progress`, `Checkpoints`, `scalar_pair`, `shape_pair`,
 `raycast`, `centroid`, `face_areas`
 ([scripts/tuolumne/rb_compare.py](../scripts/tuolumne/rb_compare.py)). It
-replaces the fixed tag set (`TAGS`, `ACCURACY_PAIRS`, `:86-94`), the
-first-line regex (`FIRST_LINE`, `:121-123`) and the wall section. It is
-invoked as
+replaces the fixed tag set (`TAGS`, `ACCURACY_PAIRS`, `:86-89`), the
+first-line regex (`FIRST_LINE`, `:119-121`) and the wall section. It has its
+own launch-log reader, because `rb_compare.read_launch_log` (`:191-288`) is
+bound to `FIRST_LINE`, `EXPECTED_RANKS` and `EXPECTED_BR`.
+
+`Checkpoints.__init__` lists files through `list_checkpoints` (`:345-352`),
+which picks `.h5` only for the tags in `BEATNIK_TAGS = ("b1", "b4")` and
+`.npz` otherwise. So `list_checkpoints` takes the extension from
+`run.get("ext")` when the run dict sets it, and from the tag rule otherwise.
+`rb_compare`'s own run dicts set no `ext`, so its behaviour is unchanged.
+`sl_compare.py`'s run dicts set `ext="h5"`.
+
+`--reference <dir>` names the reference checkout that holds
+`zmodel3d/rollup_observables.py` and `zmodel3d/mesh_solver.py`. It defaults to
+`/p/lustre5/stewartj/beatnik/rb_stage/reference`, because `rb/stage/` holds
+no `reference/`. The report records the directory used. It is invoked as
 
 ```
 /usr/tce/bin/python3 -I scripts/tuolumne/sl_compare.py \
@@ -293,20 +306,30 @@ invoked as
     --out /p/lustre5/stewartj/beatnik/rb/report
 ```
 
+- **Cut.** A run is compared up to its last finite step (R1, R2): it is cut
+  at the first progress line with a non-finite scalar, or at a `nonfinite`
+  stop line, whichever is earlier. `rb_compare`'s other cuts (a tenfold rise
+  in `max|S|`, `dt` at `--min-dt`) do not apply.
+
 - **Scalars** from the progress lines, parsed by key: `centroid_z`, `zmax`,
   `volRel`, `max|S|`, `V`, `F`, `minQ`, `minEdge`, `dt`. Interpolated onto the
   union of both runs' times over the common interval.
 - **Shape and roll-up** from checkpoints paired by nearest time, `|Δt|` beside
   each row: area, volume, rise, center, the reference's `rollup_observables`,
   `dr` max/rms, rays missed. These are the same columns as
-  `rb_report/rb_compare.md`.
+  `rb_report/rb_compare.md`. `shape_pair` runs with the pair's first-named
+  run as A and tolerance 0 (`--checkpoint-every-time` is 0 in `large.args`),
+  so only A's checkpoints inside B's time span get a row. `ld4–lf4` and
+  `ld1–ld4` pair all seven checkpoints. `c4–ld4` has only the `t = 3.0` row,
+  because `c4`'s later checkpoints lie past `ld4`'s last time.
 - **Pairs:** `ld4–lf4`, `ld1–ld4`, `c4–ld4`, `c1–c4`. A pair with a member
   absent is skipped and listed.
 - **Wall time.** Every number comes from the epoch stamps.
-  - per run: setup wall (launch start to the step-1 progress line, which
-    includes the restart load, the startup checkpoint and the first step);
-    s/step as the median and the mean of the per-step intervals from step 2
-    on; wall to the last step; steps reached; peak `rss_kb`;
+  - per run: setup wall (launch start to the first progress line, step 2002,
+    which includes the restart load, the startup checkpoint and the first
+    step); s/step as the median and the mean of the per-step intervals from
+    the second progress line on; wall to the last step; steps reached; peak
+    `rss_kb`;
   - ratios: `lf4/ld4` and `ld1/ld4` of median s/step and of wall to the last
     common step.
   - A restart's steps start at 2001, so s/step uses `step − step_0`.
@@ -330,7 +353,7 @@ The report draws no pass/fail line. Its readings are:
 | Convention | Why | Check |
 | --- | --- | --- |
 | Every new file carries the BSD-3-Clause block with `SPDX-License-Identifier: BSD-3-Clause` in its comment style | Project header rule (CLAUDE.md) | `grep -L SPDX-License-Identifier` over the new files prints nothing |
-| No file under `src/` or `tests/` changes; `examples/` gains only `refine_checkpoint.cpp` and its CMake lines | The tool composes existing API; a defect found is its own task | `git diff --stat` of each task |
+| No file under `src/` or `tests/` changes; `examples/` gains only `refine_checkpoint.cpp` and its CMake lines; `rb_compare.py` changes only in `list_checkpoints`' extension choice | The tool composes existing API; a defect found is its own task; `rb_compare.py` is reviewed and keeps its behaviour | `git diff --stat` of each task; `git diff scripts/tuolumne/rb_compare.py` touches only `list_checkpoints` |
 | The refine tool uses `RestartReader::load`, `SurfaceMesh::splitEdges` and `CheckpointIO::write` and reimplements none of them; it names no Tessera function directly | One load/split/write path, shared with the solver | `grep -n 'Tessera::' examples/02_adaptive_mesh_bubble/refine_checkpoint.cpp` prints nothing |
 | The tool copies `time`, `step`, `initial_volume`, `initial_min_edge` from the loaded `RestartState`, never recomputing them | `dt` is measured against `t = 0`'s `h0_min`; volume drift against `t = 0`'s volume | by reading; T1's exit compares headers |
 | Loud failure: missing input, `k < 1`, a populated output dir, or a count mismatch throws with the offending value named, and the tool exits non-zero with every rank agreeing (`MPI_Allreduce` of the status, as in `adaptive_mesh_bubble.cpp:254-258`) | A wrong refined file would yield a plausible run of the wrong thing | T1's exit criterion exercises two of them |
@@ -343,7 +366,7 @@ The report draws no pass/fail line. Its readings are:
 | Every launch-log line is prefixed with `date +%s.%N` | Wall time comes from the stamps | `head -1` of any `*.launch.log` starts with an epoch |
 | A script refuses an output directory that already holds checkpoints | Never mix two runs' files | T2's refusal check |
 | Solver arguments come only from the args file; `sl_run.flux` appends only BR flags, `--checkpoint-dir`, `--output`, `--restart-from` | Every run sees the same physics | `sl_compare.py`'s parity check |
-| `sl_compare.py` runs as `/usr/tce/bin/python3 -I` and adds only `scripts/tuolumne`, `rb_stage/reference` and `tests/regression_tests` to `sys.path` | `-I` keeps the cwd off the import path; `rollup_observables` lives in the staged reference | by reading |
+| `sl_compare.py` runs as `/usr/tce/bin/python3 -I` and adds only `scripts/tuolumne`, the `--reference` directory and `tests/regression_tests` to `sys.path` | `-I` keeps the cwd off the import path; `rollup_observables` lives in the staged reference | by reading |
 | No production `spack install` while any production job is live or any of this design's jobs is queued or running | A reinstall under a live job SIGBUSes it (CLAUDE.md) | `flux jobs` pasted into the log before the install |
 | Formatter never run | CLAUDE.md | the diff shows no reflow of untouched lines |
 
@@ -588,9 +611,11 @@ left every file in `rb/runs/c4/` with its original mtime.
 
 **Depends on:** T2.
 
-**Fill in:** `scripts/tuolumne/sl_compare.py`, per "The comparison". It
-writes `sl_compare.json` and `sl_compare.md`, and it refuses a non-empty
-`--out`.
+**Fill in:**
+- `scripts/tuolumne/sl_compare.py`, per "The comparison". It writes
+  `sl_compare.json` and `sl_compare.md`, and it refuses a non-empty `--out`.
+- `scripts/tuolumne/rb_compare.py`, `list_checkpoints` (`:345-352`): the
+  extension comes from `run.get("ext")` when set, else the tag rule.
 
 **Removes:** nothing.
 
