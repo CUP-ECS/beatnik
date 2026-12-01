@@ -1,6 +1,6 @@
 # Large roll-up benchmark — a refined restart of the rising bubble at t = 3.0
 
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 
 ## Problem
 
@@ -384,7 +384,7 @@ question this design treats as settled.
 
 ## Task sequence
 
-### T1 — `refine_checkpoint`, proven on an existing checkpoint — **NOT STARTED**
+### T1 — `refine_checkpoint`, proven on an existing checkpoint — **DONE**
 
 **Depends on:** none.
 
@@ -457,6 +457,27 @@ question this design treats as settled.
 - The failure directions: `--splits 0` exits non-zero naming `--splits`, the
   repeated `s1` exits non-zero naming the populated directory, and neither
   writes an `.h5`.
+
+**Met.** Code in `8d9fed6`. The input
+(`rb1/noflip/checkpoint_t00003p001500_step0002001.h5`) has `V0 = 1889`,
+`F0 = 3774` (`E = 5661`, `χ = 2`). Six pdebug jobs, each in the expected
+direction (IDs, paths and the Python check are in the progress log, `## T1`):
+`s1` printed `V=1889->7550 F=3774->15096` and `s2`
+`V=1889->30194 F=3774->60384` (`4V0−6`, `16V0−30`, `4F0`, `16F0`), each
+with `t=3.0014999951566921 step=2001 initial_min_edge=0.0031389491248951457`.
+Read back through `compare_output.load_any`, both files' `state_model`, `time`,
+`step`, `initial_volume` and `initial_min_edge` equal the input's exactly.
+Total area matches to relative `1.3e-16` (`s1` and `s2`), enclosed volume to
+`0` (`s1`) and `6.4e-16` (`s2`). The `minEdge` ratio to the input is
+`0.49999999999999706` (`s1`) and `0.24999999999999528` (`s2`, relative error
+`1.9e-14` against `1/4`). All 1889 input vertices appear in `s2` at bit-equal
+positions, each with a bit-equal `potential`. Run 2c printed
+`[rb_compare] s2 rc=0 wall=10.7 end=t_end`, and its first progress line
+(step 2002) shows `V=30194 F=60384`. `--splits 0` exited 1 with
+`refine_checkpoint: error: --splits must be at least 1, got 0`, and the repeated
+`s1` exited 1 with `--output-dir '…/t1_check/s1' already holds
+'checkpoint_t00003p001500_step0002001.h5'`. Neither wrote an `.h5`: `bad0/`
+holds only `refine.log`, and every file in `s1/` keeps the first job's mtime.
 
 ### T2 — production install, stage, small run, restart files, coarse controls — **NOT STARTED**
 
