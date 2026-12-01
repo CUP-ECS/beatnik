@@ -23,10 +23,10 @@ steps**:
 
 | Run | Mesh at restart | BR | Ranks |
 | --- | --- | --- | --- |
-| `ld4` | refined, 4 splits (about 482,600 vertices) | direct | 4 |
+| `ld4` | refined, 4 splits (about 483,100 vertices) | direct | 4 |
 | `lf4` | refined, 4 splits | Canopy FMM | 4 |
 | `ld1` | refined, 4 splits | direct | 1 |
-| `c4` | unrefined (1,887 vertices) | direct | 4 |
+| `c4` | unrefined (1,889 vertices) | direct | 4 |
 | `c1` | unrefined | direct | 1 |
 
 The report carries the same metrics as `rb_report/rb_compare.md`:
@@ -175,7 +175,7 @@ Pairs are matched in physical time over the common interval.
 `--br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3
 --br-treecode-ncrit 64`. These are `FmmParams`' defaults
 ([src/Beatnik_Params.hpp:195](../src/Beatnik_Params.hpp#L195), `:230`, `:257`),
-written out so the launch log shows them. At 482,562 vertices the far field is
+written out so the launch log shows them. At 483,074 vertices the far field is
 live (`N ≫ 6720`,
 [examples/02_adaptive_mesh_bubble/InputFile.hpp:490-494](../examples/02_adaptive_mesh_bubble/InputFile.hpp#L490-L494)).
 
@@ -658,7 +658,7 @@ and its `--out` does not exist either. A non-empty `--out` and a missing run
 directory are refused the same way. `rb_compare.py` compiles, and its diff
 touches only `list_checkpoints`.
 
-### T4j — submit the three refined runs — **NOT STARTED**
+### T4j — submit the three refined runs — **DONE**
 
 **Depends on:** T2.
 
@@ -684,6 +684,18 @@ matches. Submit all three through `"$TASKLOOP_SUBMIT"` from the repo root.
 
 **Exit criterion:** `flux jobs` lists three accepted jobs with the queues and
 limits above, and the log's `**Jobs:**` line carries each ID with its tag.
+
+**Met.** Submitted 2026-12-01 15:18 PST with `flux batch` from the repo root
+(`$TASKLOOP_SUBMIT` unset; no task loop is configured for this design):
+`ld4` `f3oSjRCmtswd` (pdebug, `-t 30m`), `ld1` `f3oSjRSop5ew` (pdebug,
+`-t 45m`), `lf4` `f3oSjRhKu3io` (pbatch, `-t 240m`). `flux jobs` lists all
+three, accepted and pending (`S`), with those queues and limits. The job
+copies in `rb/stage/jobs/` differ from `scripts/tuolumne/sl_run.flux` only in
+their `-q`/`-t` lines. Pre-submit checks: the staged binaries' md5s equal
+`COMMIT`'s and the production prefix `inrvs7n`'s (`a9944d9e…`, `7dd6d6c8…`);
+`md5sum -c MD5SUMS` is OK for both restart files; `flux jobs` showed no job
+of this user live and no production install pending. Nothing was rebuilt or
+restaged. Diffs, checks and queue state are in the log, `## T4j`.
 
 ### T4 — audit, compare, report — **NOT STARTED**
 

@@ -533,3 +533,165 @@ refined runs' `dt` is about 8e-5, so several consecutive steps print the same
 rounded times. Wall rows use every progress line by step and are unaffected;
 shape rows use the checkpoint files' exact `time`. Read the `ld*` scalar rows
 with that in mind. T4j: none.
+
+## T4j
+
+**Commits:** the commit that adds this entry (design doc **DONE** and the
+three stale-count fixes, this log). T4j changes no code.
+
+**Jobs:** submitted 2026-12-01 15:18:04 PST with `flux batch` from the repo
+root, 1 node each. Paths under `/p/lustre5/stewartj/beatnik/`;
+`S` = `rb/restart/split4/checkpoint_t00003p000000_step0002001.h5`.
+
+| Job | Tag | Job copy | Args | Job log | Launch log | Direction |
+| --- | --- | --- | --- | --- | --- | --- |
+| `f3oSjRCmtswd` | `ld4` | `rb/stage/jobs/sl_run.pdebug-30m.flux` (pdebug, `-t 30m`) | `rb/stage/large.args 4 direct rb/runs/ld4 ld4 S` | `rb/logs/sl_run.f3oSjRCmtswd.log` | `rb/runs/ld4/ld4.launch.log` | pending: read by T4 |
+| `f3oSjRSop5ew` | `ld1` | `rb/stage/jobs/sl_run.pdebug-45m.flux` (pdebug, `-t 45m`) | `rb/stage/large.args 1 direct rb/runs/ld1 ld1 S` | `rb/logs/sl_run.f3oSjRSop5ew.log` | `rb/runs/ld1/ld1.launch.log` | pending: read by T4 |
+| `f3oSjRhKu3io` | `lf4` | `rb/stage/jobs/sl_run.pbatch-240m.flux` (pbatch, `-t 240m`) | `rb/stage/large.args 4 fmm rb/runs/lf4 lf4 S` | `rb/logs/sl_run.f3oSjRhKu3io.log` | `rb/runs/lf4/lf4.launch.log` | pending: read by T4 |
+
+The literal submit lines (`R=/p/lustre5/stewartj/beatnik/rb`, `S` as above),
+each followed by its one acceptance query:
+
+```
+$ flux batch $R/stage/jobs/sl_run.pdebug-30m.flux $R/stage/large.args 4 direct $R/runs/ld4 ld4 $S
+f3oSjRCmtswd pdebug   stewartj sl_run      S      1      1      30m
+$ flux batch $R/stage/jobs/sl_run.pdebug-45m.flux $R/stage/large.args 1 direct $R/runs/ld1 ld1 $S
+f3oSjRSop5ew pdebug   stewartj sl_run      S      1      1      45m
+$ flux batch $R/stage/jobs/sl_run.pbatch-240m.flux $R/stage/large.args 4 fmm $R/runs/lf4 lf4 $S
+f3oSjRhKu3io pbatch   stewartj sl_run      S      1      1       4h
+```
+
+`rb/runs/ld4`, `ld1` and `lf4` did not exist before submission (`ls -d`:
+`No such file or directory` for each). `flux jobs` right after:
+
+```
+       JOBID QUEUE    USER     NAME       ST NTASKS NNODES     TIME INFO
+f3oSjRCmtswd pdebug   stewartj sl_run      S      1      1      30m eta:5.294m
+f3oSjRSop5ew pdebug   stewartj sl_run      S      1      1      45m eta:5.294m
+f3oSjRhKu3io pbatch   stewartj sl_run      S      1      1       4h eta:1.061h
+```
+
+**Decisions taken as given** (from the task prompt, not reopened):
+- **How to submit.** `$TASKLOOP_SUBMIT` was unset in the shell, so each job
+  went through `flux batch <job copy> <args>` from the repo root, as T2 did.
+  `.taskloop/` holds `large_rollup`, `milestone1` and
+  `rising_bubble_python_beatnik`, and none of them is a `steve-large-rollup`
+  policy. The job copies' `# flux:` directives carry queue, walltime, node
+  count and bank.
+- **The job copies.** `cp -p scripts/tuolumne/sl_run.flux` to
+  `rb/stage/jobs/sl_run.{pdebug-30m,pdebug-45m,pbatch-240m}.flux`, then a
+  `sed` of the `# flux: -t` and `# flux: -q` lines only. `sl_run.pdebug-15m.flux`
+  is untouched (md5 `6963a48f…`, the same as the committed script).
+- **No rebuild and no restage.** The production install `inrvs7n` (production
+  checkout `6389360`) is current: commits after `2b237c6` touch only
+  `sl_compare.py`, `rb_compare.py` and `tasks/`. No `spack install` ran in
+  either env, and `rb/stage/bin/`, `rb/stage/COMMIT` and `rb/restart/` were
+  not written.
+
+**Job-copy diffs** against the committed script:
+
+```
+$ diff scripts/tuolumne/sl_run.flux rb/stage/jobs/sl_run.pdebug-30m.flux
+5c5
+< # flux: -t 15m
+---
+> # flux: -t 30m
+$ diff scripts/tuolumne/sl_run.flux rb/stage/jobs/sl_run.pdebug-45m.flux
+5c5
+< # flux: -t 15m
+---
+> # flux: -t 45m
+$ diff scripts/tuolumne/sl_run.flux rb/stage/jobs/sl_run.pbatch-240m.flux
+5c5
+< # flux: -t 15m
+---
+> # flux: -t 240m
+7c7
+< # flux: -q pdebug
+---
+> # flux: -q pbatch
+```
+
+The committed script already says `-q pdebug`, so the two pdebug copies differ
+only in `-t`.
+
+**Pre-submit checks** (login node `tuolumne2151`, `R` as above):
+
+1. Staged binaries, `COMMIT` and the production prefix agree:
+
+   ```
+   $ md5sum $R/stage/bin/*
+   a9944d9eee823439b66ba192e3912728  /p/lustre5/stewartj/beatnik/rb/stage/bin/adaptive_mesh_bubble
+   7dd6d6c80d5ed40e8c77a21b4160faf8  /p/lustre5/stewartj/beatnik/rb/stage/bin/refine_checkpoint
+   $ grep -E '[0-9a-f]{32}' $R/stage/COMMIT
+   dev HEAD: 2b237c6ae62d0a4fdc2ca2e6f91afea63f3007fc (/g/g20/stewartj/spack_envs/tuolumne_beatnik/beatnik)
+   production-checkout HEAD: 6389360eadeba6c1193b20455f060c79d22ffdd0 (/g/g20/stewartj/spack_envs/tuolumne_beatnik_production/beatnik)
+     a9944d9eee823439b66ba192e3912728  bin/adaptive_mesh_bubble
+     7dd6d6c80d5ed40e8c77a21b4160faf8  bin/refine_checkpoint
+   $ P=$(spack -e ~/spack_envs/tuolumne_beatnik_production location -i beatnik)
+   /usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt
+   $ md5sum $P/bin/{adaptive_mesh_bubble,refine_checkpoint}
+   a9944d9eee823439b66ba192e3912728  …/beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt/bin/adaptive_mesh_bubble
+   7dd6d6c80d5ed40e8c77a21b4160faf8  …/beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt/bin/refine_checkpoint
+   ```
+
+2. Restart files:
+
+   ```
+   $ (cd $R/restart && md5sum -c MD5SUMS)
+   checkpoint_t00003p000000_step0002001.h5: OK
+   split4/checkpoint_t00003p000000_step0002001.h5: OK
+   ```
+
+3. No production install pending (R6). No job of this user is live, the
+   latest are T2's finished jobs, and `ps -u stewartj` shows no `spack`
+   process:
+
+   ```
+   $ flux jobs
+          JOBID USER     NAME       ST NTASKS NNODES     TIME INFO
+   $ flux jobs -a | head -8
+          JOBID QUEUE    USER     NAME       ST NTASKS NNODES     TIME INFO
+   f3oSbkxVrtnT pdebug   stewartj sl_run      F      1      1   20.38s tuolumne1041
+   f3oSaVvFf4rB pdebug   stewartj sl_run     CD      1      1   28.36s tuolumne1022
+   f3oSaVmqu98j pdebug   stewartj sl_run     CD      1      1   31.42s tuolumne1041
+   f3oSaVdCoKtB pdebug   stewartj sl_refine  CD      1      1   37.07s tuolumne1022
+   f3oSZJo3RFvf pdebug   stewartj rb_compar+ CD      1      1   1.172m tuolumne1022
+   f3oSEncyWPQB pdebug   stewartj rb_compar+ CD      1      1   31.05s tuolumne1042
+   f3oSE3sxMJbR pdebug   stewartj sl_refine   F      1      1    32.2s tuolumne1010
+   ```
+
+**Queue state at submission** (15:17:56 PST):
+
+```
+pdebug: 23 running, 97 pending; 40 nodes, 0 free
+pbatch: 636 running, 9552 pending; 1052 allocated, 42 free, 4 down
+```
+
+**Finish estimate: 200 min from submission, about 18:38 PST.**
+`flux jobs -a -q <q> -o "{t_submit!d} {t_run!d}"` lists only this user's
+jobs. That gives no pbatch sample newer than 2026-11-12 and ten pdebug ones
+(1–2.6 min wait). So the wait figures below are from every user's jobs that
+started in the last 6 h (`flux jobs -A -a -q <q> --since=-6h`), in minutes:
+
+| Queue | 1-node jobs | p50 | p75 | p90 |
+| --- | --- | --- | --- | --- |
+| pdebug | 348 | 2.2 | 16.7 | 59.4 |
+| pbatch | 798 | 2.3 | 48.7 | 374.9 |
+
+The scheduler's own eta at submission was 5.3 min for both pdebug jobs and
+1.06 h for `lf4`. `lf4` dominates: wait about 64 min (the eta, which is above
+the p75) plus 135 min, the top of its 50–135 min estimate, gives 199 min,
+rounded up to 200. Its hard ceiling is the wait plus the 240-min walltime.
+`ld4` (about 4 min plus load) and `ld1` (about 13 min) in pdebug should be done
+well within the first hour.
+
+**Departures from the Do steps.** Submitted with `flux batch`, not
+`"$TASKLOOP_SUBMIT"`, because no task loop is configured for this design.
+The launch provenance line therefore still prints the
+`"$TASKLOOP_SUBMIT" --purpose "..."` template (`sl_run.flux:143`), followed by
+the real arguments. The command used is the one in the table above.
+
+**Affects:** T4: none. All three jobs were accepted as specified, with no
+walltime or queue change. Their start and end times are in the job logs. If
+`lf4` starts later than the 1.06 h eta, the finish time moves with it.
