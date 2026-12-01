@@ -288,6 +288,52 @@ because the same command line has to work for both codes. The same applies to
 `--br-cluster-count`, `--br-near-radius` and `--br-near-factor`, which tune the
 Python's `local`/`clustered` approximations that this port does not have.
 
+##### Refining a checkpoint: `refine_checkpoint`
+
+Example 02 builds a second executable, `refine_checkpoint`, that splits every
+edge of a checkpoint's surface `k` times and writes one checkpoint that
+`--restart-from` accepts:
+
+```
+refine_checkpoint --input <checkpoint.h5> --output-dir <dir> --splits <k> [--prefix <name>]
+refine_checkpoint --help
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `--input <path>` | the checkpoint to refine, written at any rank count |
+| `--output-dir <dir>` | where the refined checkpoint goes; created if absent, and it must hold no `*.h5` |
+| `--splits <k>` | passes, `k >= 1`; each pass bisects every edge |
+| `--prefix <name>` | the output filename prefix; default `checkpoint`, the driver's default |
+
+- **What a pass does.** Every face becomes four, and the result is conforming.
+  On a closed genus-0 surface a pass maps `V -> 4V - 6` and `F -> 4F`, and
+  the tool checks every pass against both. Midpoint positions and vertex
+  fields (`potential`, the sheet vector, the material position) are the linear
+  average of the edge's endpoints, and old vertices keep theirs, so area and
+  enclosed volume are unchanged to round-off and the minimum edge halves each
+  pass.
+- **The header is copied, not recomputed.** `state_model`, `time`, `step`,
+  `initial_volume` and `initial_min_edge` are the input's, so a restart keeps
+  the original run's volume target and adaptive-`dt` scale.
+- **Refusals.** A missing or non-Beatnik input, `--splits` below 1, an
+  `--output-dir` already holding a `*.h5`, or a pass that breaks either count
+  relation exits non-zero with `refine_checkpoint: error:` naming the problem,
+  and writes nothing.
+- **The summary line.** The last line rank 0 prints is
+
+  ```
+  [refine_checkpoint] in=<path> out=<path> splits=<k> V=<V0>-><Vk> F=<F0>-><Fk> t=<t> step=<n> initial_min_edge=<h0>
+  ```
+
+  preceded by one `loaded` line, one `pass i/k` line per pass and one `wrote`
+  line.
+
+Launch it like the driver, at any rank count: it is collective and the reader
+re-partitions the input. On tuolumne,
+[scripts/tuolumne/sl_refine.flux](scripts/tuolumne/sl_refine.flux) runs a
+staged copy at 4 ranks.
+
 ##### Source quadrature: only `vertex` is implemented
 
 `--source-quadrature` accepts all three of the Python's values — `face`,

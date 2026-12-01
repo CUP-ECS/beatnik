@@ -66,7 +66,20 @@ set_tests_properties(Beatnik_Example_02_adaptive_mesh_bubble_help PROPERTIES
   LABELS unit
   PASS_REGULAR_EXPRESSION "Usage: adaptive_mesh_bubble")
 
+# refine_checkpoint: split every edge of a checkpoint k times and write a
+# checkpoint the driver restarts from. Composes RestartReader::load,
+# SurfaceMesh::splitEdges and CheckpointIO::write; see the file comment.
+add_executable(refine_checkpoint refine_checkpoint.cpp)
+target_link_libraries(refine_checkpoint Beatnik)
+
+# Same smoke check as the driver's: `--help` exits 0 and prints the usage.
+add_test(NAME Beatnik_Example_02_refine_checkpoint_help
+  COMMAND refine_checkpoint --help)
+set_tests_properties(Beatnik_Example_02_refine_checkpoint_help PROPERTIES
+  LABELS unit
+  PASS_REGULAR_EXPRESSION "Usage: refine_checkpoint")
+
 if(Beatnik_INSTALL_EXAMPLES)
-  install(TARGETS adaptive_mesh_bubble
+  install(TARGETS adaptive_mesh_bubble refine_checkpoint
           RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
