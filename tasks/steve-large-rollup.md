@@ -331,7 +331,7 @@ The report draws no pass/fail line. Its readings are:
 | The new executable is registered and installed like `adaptive_mesh_bubble`: `add_executable`, `target_link_libraries(... Beatnik)`, `install` under `Beatnik_INSTALL_EXAMPLES`, and a `unit`-labelled `--help` ctest | Example CMake convention (`examples/02_adaptive_mesh_bubble/CMakeLists.txt`) | by reading the CMake diff |
 | README's `02_adaptive_mesh_bubble` section documents `refine_checkpoint`'s arguments | An example's accepted arguments live in README (CLAUDE.md) | `grep -n refine_checkpoint README.md` |
 | Each batch script exports `BEATNIK_USE_PROD=1`, then sources `scripts/lib/beatnik_env.sh` before any other work but `beatnik_find_repo` | Resolver-first rule; production env | by reading |
-| Jobs read only from `rb/stage/` and `rb/restart/`: no `beatnik_exe`, no view path, no `git rev-parse` in a job | The checkout and env may move between submission and start | `grep -nE 'beatnik_exe\|rev-parse' scripts/tuolumne/sl_*.flux` prints nothing |
+| Jobs read only from `rb/stage/` and `rb/restart/` (T1's check jobs read the dev stage `rb/t1_check/stage/`, same layout, in their place): no `beatnik_exe`, no view path, no `git rev-parse` in a job | The checkout and env may move between submission and start | `grep -nE 'beatnik_exe\|rev-parse' scripts/tuolumne/sl_*.flux` prints nothing |
 | Every launch-log line is prefixed with `date +%s.%N` | Wall time comes from the stamps | `head -1` of any `*.launch.log` starts with an epoch |
 | A script refuses an output directory that already holds checkpoints | Never mix two runs' files | T2's refusal check |
 | Solver arguments come only from the args file; `sl_run.flux` appends only BR flags, `--checkpoint-dir`, `--output`, `--restart-from` | Every run sees the same physics | `sl_compare.py`'s parity check |
@@ -407,9 +407,9 @@ question this design treats as settled.
   --nodes=1 --gpus-per-task=1`, epoch-prefixes its output into
   `<out dir>/refine.log` and echoes `COMMIT` and the input's md5. Directives:
   1 node, `-q pdebug`, `-t 15m`, `--bank=unm`,
-  `--output=/p/lustre5/stewartj/beatnik/rb/logs/{{name}}.{{jobid}}.log`. With
-  `BEATNIK_SL_DEV=1` it runs the dev view's binary instead of the stage's, for
-  this task's check only; T2 onward never sets it.
+  `--output=/p/lustre5/stewartj/beatnik/rb/logs/{{name}}.{{jobid}}.log`. It
+  runs `<stage>/bin/refine_checkpoint` and nothing else. It makes no
+  populated-directory or `k` check of its own, so the refusals are the tool's.
 
 **Removes:** nothing.
 
@@ -422,15 +422,24 @@ question this design treats as settled.
 **Do:**
 1. Write the tool, CMake, README, script. Dev `spack install` (spack mode;
    HIPCC flags cleared).
-2. One dev pdebug job (`BEATNIK_SL_DEV=1`) with input
-   `/p/lustre5/stewartj/beatnik/rb1/noflip/checkpoint_t00003p001500_step0002001.h5`,
-   all outputs under `/p/lustre5/stewartj/beatnik/rb/t1_check/`:
-   a. `--splits 1` into `s1/`, `--splits 2` into `s2/`;
-   b. `--splits 0` into `bad0/`, and `--splits 1` into `s1/` again (populated);
-   c. `adaptive_mesh_bubble` at np 4 restarted from `s2/`'s file with
-      `scripts/tuolumne/rb_compare/noflip.args` plus `--no-dynamic-remesh
-      --refine-every 0 --dt-edge-power 2 --steps 2 --br-approximation direct
-      --checkpoint-dir <t1_check/run_s2> --output <…>/unused.mp4`.
+2. Stage the dev view's `adaptive_mesh_bubble` and `refine_checkpoint` into
+   `/p/lustre5/stewartj/beatnik/rb/t1_check/stage/bin/`, beside a `COMMIT`
+   (dev HEAD, `spack find -lv beatnik canopy` for the dev env, md5 of each
+   binary), `t1.args` (`scripts/tuolumne/rb_compare/noflip.args` followed by
+   `--no-dynamic-remesh --refine-every 0 --dt-edge-power 2 --steps 2`) and
+   `jobs/` holding the copies submitted. Then submit six pdebug jobs, each
+   separately, with input
+   `/p/lustre5/stewartj/beatnik/rb1/noflip/checkpoint_t00003p001500_step0002001.h5`
+   and all outputs under `/p/lustre5/stewartj/beatnik/rb/t1_check/`:
+   a. `sl_refine.flux` with `1` into `s1/`, and with `2` into `s2/`;
+   b. `sl_refine.flux` with `0` into `bad0/`, and, once (a) has finished,
+      with `1` into `s1/` again (populated);
+   c. once `s2/` holds its file, `rb_compare_beatnik.flux` (unchanged) from
+      a pdebug-15m copy in `t1_check/stage/jobs/`, with arguments
+      `t1_check/stage/t1.args 4 t1_check/run_s2 4.0 s2 <s2's .h5>`. The
+      script appends `--br-approximation direct --checkpoint-dir <out>
+      --output <out>/unused.mp4 --t-end 4.0 --restart-from <s2's .h5>`;
+      `--steps 2` ends the run before `t_end`.
 3. A short `python3 -I` check (inline in the log, not committed) loads the
    input and `s1`/`s2` files through `tests/regression_tests/compare_output.py`
    `load_any`.
@@ -443,7 +452,8 @@ question this design treats as settled.
 - Total area and enclosed volume match the input's to relative `1e-12`.
 - `minEdge(s2) = minEdge(input)/4` to relative `1e-12`.
 - Every input vertex position appears in `s2` with its `potential` bit-equal.
-- Run 2c exits 0 and its step-1 progress line shows `V = 16V0−30`.
+- Run 2c prints `[rb_compare] s2 rc=0 … end=t_end` (the launch exited 0),
+  and its step-1 progress line shows `V = 16V0−30`.
 - The failure directions: `--splits 0` exits non-zero naming `--splits`, the
   repeated `s1` exits non-zero naming the populated directory, and neither
   writes an `.h5`.
