@@ -229,3 +229,53 @@ prints `%.17g`, `initial_min_edge=0.0031389491248951457`, which does not begin
 with the characters `0.00314`. The arguments and the summary line's shape are
 as T2 assumes, and the refine wall (about 11 s at 30k vertices, dominated by
 start-up) fits its pdebug 15m.
+
+## T1 review
+
+**Verdict:** Passed
+**Reviewed:** `8d9fed6^..8d9fed6`
+**Evidence:** implementing session's jobs, output read. All five ran the dev
+stage `rb/t1_check/stage/`, whose `COMMIT` names `8d9fed6` (the only later
+commit, `92a08e4`, touches only `tasks/`); staged md5s `872f2ff7…`
+(`refine_checkpoint`) and `e01e7459…` (`adaptive_mesh_bubble`). Scheduler
+record (`flux jobs -a`), queue wait / run time:
+
+| Job | Status, rc | Queue wait | Run | Showed |
+| --- | --- | --- | --- | --- |
+| `f3oSDHhWAdy9` (`s1`, k 1) | COMPLETED 0 | 57 s | 34.0 s | `V=1889->7550 F=3774->15096`, summary line last |
+| `f3oSDHr4pVNf` (`s2`, k 2) | COMPLETED 0 | 2 min 5 s | 31.6 s | `V=1889->30194 F=3774->60384` |
+| `f3oSDHzCGYzK` (`bad0`, k 0) | FAILED 1 | 2 min 37 s | 32.5 s | `refine_checkpoint: error: --splits must be at least 1, got 0`; `bad0/` holds only `refine.log` |
+| `f3oSE3sxMJbR` (`s1` again) | FAILED 1 | 1 min 11 s | 32.2 s | `--output-dir '…/t1_check/s1' already holds 'checkpoint_t00003p001500_step0002001.h5'`; `s1/` `.h5` mtime 14:13, the first job's |
+| `f3oSEncyWPQB` (run 2c) | COMPLETED 0 | 12 s | 31.1 s | `[rb_compare] s2 rc=0 wall=10.7 end=t_end`; restart line `V=30194 F=60384`, step 2002 `V=30194 F=60384` |
+
+Both directions are present: the two refines and the restart pass, and the
+two refusals fail for their stated reasons without writing an `.h5`. The
+step-3 Python check in `## T1` was re-run unchanged by the reviewer
+(`/usr/tce/bin/python3 -I`, login node, read-only) and reproduced its output
+line for line, ending `ALL CHECKS PASS`: counts, header fields bit-equal,
+area and volume to ≤ `6.4e-16`, `minEdge` ratio `1/4` to `1.9e-14`, all 1889
+input vertices bit-equal in position and `potential` in `s2`.
+
+Code read against the Conventions table: no `src/`/`tests/` change; no
+`Tessera::` in the tool; SPDX in both new files; `beatnik_exe`/`rev-parse`
+grep over `sl_*.flux` empty; README documents the tool; CMake mirrors the
+driver (target, link, install, `unit` `--help` test). Collectives are
+uniform: argument errors are identical on every rank, the populated-directory
+check broadcasts rank 0's finding, and the count check compares global counts,
+so every throw is taken by all ranks together before the status
+`MPI_Allreduce`. The mechanical pass gave two candidates, both dismissed
+(a wrapped comment line; the `--help` test, which mirrors the driver's).
+
+1. [nit] `scripts/tuolumne/sl_refine.flux:143` — the job log echoes
+   `grep … refine.log | tail -n 40` from an appended launch log, so a refused
+   second launch's job log (`f3oSE3sxMJbR`) repeats the first launch's success
+   summary line above its own error. The `rc=` line is correct, but a reader
+   grepping a job log for `[refine_checkpoint] in=` gets a stale match.
+   Harmless in T2, whose `split4/` is fresh. Accepted.
+2. [nit] `scripts/tuolumne/sl_refine.flux:103` — `spack find -lv beatnik`
+   prints the production env's spec (`inrvs7n`), which is not the source of
+   the staged binary in a dev-stage run. `COMMIT` is the authoritative
+   provenance and is echoed right below it. The same block is in the reviewed
+   `rb_compare_beatnik.flux`. Accepted.
+
+**Affects:** none
