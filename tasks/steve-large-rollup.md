@@ -50,9 +50,16 @@ floor). It also states FMM-over-direct and np4-over-np1 wall ratios.
 **One small run, one refine, five 50-step restarts, one comparison.**
 
 1. **Small run (T2).** Run the `noflip` configuration from `t = 0` to
-   `--t-end 3.0`, direct sum, np4. At `dt = 1.5e-3` it lands on step 2000.
-   Its final checkpoint, `checkpoint_t00003p000000_step0002000.h5`, is the
-   restart state.
+   `--t-end 3.0`, direct sum, np4. Its time runs `4.843e-9` behind
+   `step × 1.5e-3` from step 1941 on (`rb1/noflip`, `rb4/noflip` checkpoints:
+   step 2001 is at `t = 3.001499995156692`), so step 2000 ends at
+   `t ≈ 2.99999999516`, short of the stop test `t ≥ t_end − 1e-14`
+   ([src/Beatnik_Solver.hpp:359-360](../src/Beatnik_Solver.hpp#L359-L360)).
+   Step 2001 then takes `dt` clamped to `t_end − t ≈ 4.8e-9`
+   ([:436-437](../src/Beatnik_Solver.hpp#L436-L437)) and lands on
+   `t = 3.0`. Step 2001 is also a remesh step (`2001 % 3 = 0`). Its final
+   checkpoint, `checkpoint_t00003p000000_step0002001.h5`, is the restart
+   state, at step 2001.
 2. **Restart directory (T2).** That file is copied into
    `/p/lustre5/stewartj/beatnik/rb/restart/`. The refine tool (T1) writes the
    4-split copy into `rb/restart/split4/`. Nothing else writes there, so
@@ -135,7 +142,7 @@ others:
 | `--dynamic-remesh` | on | `--no-dynamic-remesh --refine-every 0` | Fixed connectivity (below). |
 | `--steps` | `1000000` | `50` | 50-step benchmark. |
 | `--progress-time-interval` | `0.03` | `1e-12` | A progress line every step: 50 steps cover only about `4e-3` of physical time. The throttle is `step == 1 ∨ step % (steps/10) == 0 ∨ Δt ≥ interval` ([src/Beatnik_Solver.hpp:1022-1030](../src/Beatnik_Solver.hpp#L1022-L1030)). |
-| `--checkpoint-every-time` | `0.03` | `0` and `--checkpoint-every-steps 10` | Six checkpoints: step 2000 (startup) and steps 2010–2050. |
+| `--checkpoint-every-time` | `0.03` | `0` and `--checkpoint-every-steps 10` | Checkpoints fall at `step % 10 == 0` ([src/Beatnik_Solver.hpp:672-683](../src/Beatnik_Solver.hpp#L672-L683)). From the step-2001 restart that is seven: step 2001 (startup), steps 2010–2050, and step 2051 (final). |
 
 Physics (`--A --g --eps --kernel-blob-mode --mu --viscosity-mode
 --source-quadrature --dt --min-dt --max-sheet-dt-product`) and every remesh
@@ -188,7 +195,7 @@ live (`N ≫ 6720`,
 - **Coarse controls.** Under a minute each (0.024–0.028 s/step at 1,900–2,700
   vertices, `rising_bubble_python_beatnik.md` "Beatnik runs fit pdebug").
 - **Checkpoints.** About 16.2 MB at 40,962 vertices
-  (`tasks/large_rollup.md:143`), so about 190 MB at 482,562. Six per refined
+  (`tasks/large_rollup.md:143`), so about 190 MB at 482,562. Seven per refined
   run.
 
 | Job | Queue, `-t` | Why |
@@ -222,7 +229,8 @@ Everything a job executes or reads is staged into
 rb/stage/
   COMMIT        dev HEAD, production-checkout HEAD, `spack find -lv beatnik canopy`
                 (prod env), md5 of each staged binary, staged_at
-  bin/adaptive_mesh_bubble   bin/refine_checkpoint   copied from the production view
+  bin/adaptive_mesh_bubble   bin/refine_checkpoint   copied from the production install prefix,
+                `spack location -i beatnik` in the prod env (recorded in COMMIT)
   small.args  large.args
   jobs/         the job files actually submitted
 ```
@@ -232,7 +240,7 @@ The rest of `rb/`:
 ```
 rb/logs/                 job logs ({{name}}.{{jobid}}.log)
 rb/small/                the small run, t 0 → 3.0
-rb/restart/              checkpoint_t00003p000000_step0002000.h5  (copy of the small run's final file)
+rb/restart/              checkpoint_t00003p000000_step0002001.h5  (copy of the small run's final file)
                          MD5SUMS
 rb/restart/split4/       refine_checkpoint's output (4 splits) and refine.log
 rb/runs/{c1,c4,ld1,ld4,lf4}/   one 50-step restart each
@@ -301,7 +309,7 @@ invoked as
     on; wall to the last step; steps reached; peak `rss_kb`;
   - ratios: `lf4/ld4` and `ld1/ld4` of median s/step and of wall to the last
     common step.
-  - A restart's steps start at 2000, so s/step uses `step − step_0`.
+  - A restart's steps start at 2001, so s/step uses `step − step_0`.
     `rb_compare.run_wall`'s `wall/step` would be wrong here.
 - **Argument parity**, loud: after removing `--br-approximation`, the three
   `--br-treecode-*` flags, `--checkpoint-dir`, `--output` and
@@ -507,10 +515,15 @@ holds only `refine.log`, and every file in `s1/` keeps the first job's mtime.
 2. Stage `rb/stage/` (binaries, `COMMIT`, `small.args` copied from
    `scripts/tuolumne/rb_compare/noflip.args`, `large.args` copied from
    `scripts/tuolumne/steve_large_rollup/large.args`, `jobs/`) and
-   `mkdir -p rb/logs`.
+   `mkdir -p rb/logs`. Copy both binaries from `<prefix>/bin`, where
+   `<prefix>` is `spack location -i beatnik` in the production env, after
+   checking that `<prefix>/bin/refine_checkpoint` exists, and record
+   `<prefix>` in `COMMIT`. The production view is not the source: a develop
+   spec keeps its hash when its source moves, so a reinstall adds no view link
+   for a new binary, and `spack env view regenerate` does nothing (log, `## T1`).
 3. Small run, from `rb/stage/jobs/rb_compare_beatnik.pdebug-15m.flux`
    with `rb/stage/small.args 4 /p/lustre5/stewartj/beatnik/rb/small 3.0 b4`.
-4. `cp -p rb/small/checkpoint_t00003p000000_step0002000.h5 rb/restart/`. Then
+4. `cp -p rb/small/checkpoint_t00003p000000_step0002001.h5 rb/restart/`. Then
    `sl_refine.flux` with that file, `rb/restart/split4`, `4`. Write
    `rb/restart/MD5SUMS`.
 5. `sl_run.flux`: `c4` (np 4) and `c1` (np 1), direct, `large.args`, from the
@@ -519,15 +532,17 @@ holds only `refine.log`, and every file in `s1/` keeps the first job's mtime.
 
 **Exit criterion:**
 - The small run prints `[rb_compare] b4 rc=0 … end=t_end`, and its final
-  checkpoint has `time = 3.0` and `step = 2000`.
+  checkpoint has `time = 3.0` and `step = 2001`.
 - Its progress lines match `rb4/noflip/b4.launch.log` at equal steps in `V` and
   `F` and in `centroid_z` to `1e-10`, through step 1998. Same binary source and
   rank count, so any difference is a staging error.
 - `refine.log` ends in the summary line with
   `V=<V0>-><256·V0 − 510> F=<F0>-><256·F0>` (`V0` from the coarse file; with
-  `V0 = 1887`, `482,562`) and `initial_min_edge=0.00314…`.
+  `V0 = 1887`, `482,562`), and its `initial_min_edge` equals the coarse
+  restart file's `/beatnik/initial_min_edge` (`0.0031389491248951457` in
+  `rb4/noflip`; the tool prints it with `%.17g`).
 - `c1` and `c4` each print `[sl_run] <tag> rc=0 … end=steps` with a progress line at
-  every step 2001–2050, `V` constant and `dt = 1.5e-3`.
+  every step 2002–2051, `V` constant and `dt = 1.5e-3`.
 - The resubmitted `c4` exits non-zero naming `rb/runs/c4` as populated, having
   launched nothing.
 
@@ -578,8 +593,8 @@ line's `--eps 0.04` edited to `0.05`.
 
 **Removes:** nothing.
 
-**Do:** confirm `rb/stage/COMMIT`'s binary md5 equals the production view's
-and that no production install is pending. Confirm `rb/restart/MD5SUMS`
+**Do:** confirm `rb/stage/COMMIT`'s binary md5s equal those in the production
+install prefix's `bin/` (`spack location -i beatnik`, prod env) and that no production install is pending. Confirm `rb/restart/MD5SUMS`
 matches. Submit all three through `"$TASKLOOP_SUBMIT"` from the repo root.
 
 **Exit criterion:** `flux jobs` lists three accepted jobs with the queues and
@@ -636,7 +651,7 @@ so the discrete normals, curvatures and sheet strength at new vertices differ
 from the coarse mesh's at the same point. It presents as `c4–ld4` gaps in
 `max|S|` or `minQ` at the first progress lines that exceed `c1–c4` by orders
 of magnitude, while `centroid_z`, `volRel` and the shape rows (area, volume,
-`dr`) stay near round-off at step 2000. That pattern is the transient, not a
+`dr`) stay near round-off at step 2001. That pattern is the transient, not a
 solver defect. A defect looks like `ld1–ld4` or `ld4–lf4` growing beyond the
 coarse floor with no corresponding `c4–ld4` signal.
 
