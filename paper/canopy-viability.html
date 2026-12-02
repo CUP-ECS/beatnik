@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<!--
+  Copyright (c) 2026 by the Beatnik authors
+  All rights reserved.
+
+  This file is part of the Beatnik library. Beatnik is distributed under a
+  BSD 3-clause license. For the licensing terms see the LICENSE file in the
+  top-level directory.
+
+  SPDX-License-Identifier: BSD-3-Clause
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canopy vs GROMACS FMM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a frank feasibility memo for the Canopy/Beatnik team: finding first, evidence, then plan.
+   IDEA: a scientific plate: one large figure contrasting the paper's uniform inputs with the rolled-up bubble.
+   PICTURE: two panels: a uniform octree over a water box, and an adaptive octree hugging a rolled-up bubble sheet.
+   COLOUR and TYPE: white ground, ink, carmine for Canopy/bubble, prussian for the paper; Literata throughout.
+   LAYOUT: verdict and figure first, then comparison tables, evidence, benchmark plan, gaps, paper outline. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8e9ec);--mut:light-dark(#4a5060,#a3a9b6);
+--line:light-dark(#d9dce2,#2b313c);--soft:light-dark(#f4f5f7,#171b22);--car:light-dark(#c1121f,#ff5a63);--pru:light-dark(#0b4f8a,#6fb0ee)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Literata,Georgia,serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.08;font-weight:700;margin:0 0 14px;text-wrap:balance}
+h2{font-size:clamp(24px,2.6vw,32px);line-height:1.15;font-weight:600;margin:0 0 12px;text-wrap:balance}
+h3{font-size:19px;margin:22px 0 6px;font-weight:600}
+p,li{max-width:72ch}
+.lede{font-size:19px;color:var(--mut);max-width:70ch}
+.meta{font-size:14px;color:var(--mut)}
+nav.scroll{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-block:1px solid var(--line);font-size:15px;background:var(--bg)}
+nav.scroll a{flex:none;color:var(--pru);text-decoration:none}nav.scroll a:hover{text-decoration:underline}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2}}
+html{scroll-padding-top:72px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}}
+.verdict{border-left:4px solid var(--car);padding:4px 0 4px 18px;margin:18px 0}
+.verdict b{color:var(--car)}
+.fig{position:relative;min-height:360px;background:var(--soft);border-radius:6px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.cap{font-size:14px;color:var(--mut);margin-top:8px}
+.key{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;margin-top:6px}.key i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0 6px}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{font-weight:600;background:var(--soft)}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:28px}
+.bars .row{display:grid;grid-template-columns:5.5em minmax(0,1fr) 5em;gap:10px;align-items:center;margin:7px 0;font-size:15px}
+.bars .t{height:20px;background:var(--soft);border-radius:3px;overflow:hidden}
+.bars .t span{display:block;height:100%}
+.bars .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tag{display:inline-block;font-size:13px;padding:1px 8px;border-radius:10px;border:1px solid currentColor;white-space:nowrap}
+.ok{color:light-dark(#1d6b3a,#6fd39a)}.no{color:var(--car)}.mid{color:light-dark(#8a5a00,#f0b44a)}
+.src{font-size:13px;color:var(--mut)}
+code{font-size:.9em;overflow-wrap:anywhere;background:var(--soft);padding:0 4px;border-radius:3px}
+.dark{background:light-dark(#10131a,#0a0c10);color:#e8e9ec}.dark h2{color:#fff}.dark .lede,.dark .meta{color:#b5bac5}
+.dark td,.dark th{border-color:#2b313c}.dark th{background:#171b22}
+ol.claims li{margin:8px 0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){.bars .t span{transition:width .8s ease}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+
+<header class="band"><div class="wrap hero">
+<div>
+<p class="meta">Feasibility study · Canopy FMM / Beatnik · 2 December 2026</p>
+<h1>The rising bubble can show what the GROMACS FMM paper did not test, but Canopy is not yet ready to compete head-on</h1>
+<p class="lede">Huang et al. (SC26) beat GROMACS PME with a CUDA-only FMM on uniform-density systems. The rolled-up rising bubble is the opposite case: its sources lie on a sheet that folds into a spiral, and the hot spot moves every step. That makes it a strong showcase for Canopy's adaptive tree and repartitioning. To claim <em>comparable performance</em>, though, Canopy needs a CUDA build, a work-weighted balancer and better scaling past 64 GPUs first.</p>
+<div class="verdict"><b>Verdict: viable, conditional.</b> The paper's benchmarks are open (Zenodo, GPL-3.0). A fair comparison is a kernel-level one, standalone ExaFMM against Canopy's Laplace solver on the same NVIDIA GPU, using uniform <em>and</em> non-uniform particle sets. The rising bubble then carries the adaptivity and portability story inside a real application. Section <a href="#gaps">Gaps</a> lists the seven items to close first.</div>
+</div>
+<div>
+<div class="fig" id="hero"><svg id="heroSvg" role="img" aria-label="Left: uniform octree over uniformly scattered atoms. Right: adaptive octree refining around a rolled-up bubble sheet."></svg></div>
+<div class="key"><span><i style="background:var(--pru)"></i>Paper's inputs: uniform density, uniform tree</span><span><i style="background:var(--car)"></i>Rising bubble: sources on a rolling sheet, adaptive tree</span></div>
+<p class="cap">Schematic, not data. In the bubble, most of the bounding box is empty and leaf depth grows where the rim rolls up. On the level-4 run, occupied depth reaches 7 by step 700.</p>
+</div>
+</div></header>
+
+<nav class="scroll" aria-label="Sections"><a href="#paper">The paper</a><a href="#compare">Canopy vs paper</a><a href="#bubble">Why the bubble</a><a href="#evidence">Evidence today</a><a href="#bench">Benchmark plan</a><a href="#nvidia">NVIDIA systems</a><a href="#gaps">Gaps</a><a href="#outline">Paper outline</a></nav>
+
+<section class="band" id="paper"><div class="wrap">
+<h2>What the paper did, and what it left untested</h2>
+<p>Huang, Sadiq, Keller, Thaler, Hess and Yokota build GPU-resident ExaFMM on the Cornerstone octree and couple it into GROMACS for long-range Coulomb forces. The far field uses Cornerstone, while GROMACS's NBNxM kernels handle the near field. M2L runs as batched GEMM, optionally on Tensor Cores. Communication is point-to-point halos plus an <code>MPI_Allgather</code> of 1–4 cells per rank. The tree is rebuilt only every <code>nstlist</code> = 100 steps.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Benchmark</th><th>System</th><th>Distribution</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Random atoms</td><td>24,000 points, standalone ExaFMM</td><td>Uniform random</td><td>L2 force error against order p (FP64, FP32, FP32-TC)</td></tr>
+<tr><td>Pure Coulomb water</td><td>24,000 atoms</td><td>Uniform liquid</td><td>FMM against PME force error</td></tr>
+<tr><td>Grappa 768k</td><td>Ethanol–water</td><td>Mildly clustered, near-uniform density</td><td>FMM ahead of PME at 2–16 nodes; energy drift matches PME at p ≥ 5</td></tr>
+<tr><td>Waterbox 44M</td><td>61,440-atom box replicated 9×9×9</td><td>Uniform liquid</td><td>FMM ahead of PME from 4 nodes; up to 3.52× at 128 nodes (512 GH200)</td></tr>
+</tbody></table></div>
+<p><b>The open flank.</b> Every case is a space-filling, near-uniform liquid. A tree that is regular inside each subdomain, rebuilt every 100 steps, with ranks split along GROMACS's fixed <code>-dd 4 4 4</code> grid, never faces a moving density spike. The paper itself says GPU atom updates were disabled and coordinates pass through the host. The SC26 reproducibility report gave it <i>Available</i> and <i>Functional</i> but not <i>Replicated</i>. The FP64 accuracy curve did not reproduce, and the GROMACS integration (artifact A2) would not build outside the authors' cluster, ALPS.</p>
+<p class="src">Source: paper/From PME to FMM…pdf, sections V–VI and the AD/AE and reproducibility appendices.</p>
+</div></section>
+
+<section class="band" id="compare" style="background:var(--soft)"><div class="wrap">
+<h2>Canopy against the paper's FMM, feature by feature</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Aspect</th><th>Paper (ExaFMM + Cornerstone)</th><th>Canopy today</th><th>Edge</th></tr></thead>
+<tbody>
+<tr><td>GPU targets</td><td>CUDA only; tuned for GH200</td><td>Kokkos single source: HIP (MI300A) and SERIAL/OpenMP validated; CUDA declared, not yet benchmarked</td><td><span class="tag mid">Canopy, once CUDA is shown</span></td></tr>
+<tr><td>Tree</td><td>Cornerstone distributed octree; LET per rank; regular inside the subdomain</td><td>Adaptive Morton octree refined by <code>ncrit</code>, globally replicated on every rank, with a dual-tree traversal and MAC</td><td><span class="tag mid">Split: Canopy more adaptive, paper more scalable</span></td></tr>
+<tr><td>Load balance</td><td>Inherited from GROMACS domain decomposition</td><td>ParMETIS multi-constraint graph partition of cells (particle count plus per-depth cell bands), adaptive repartition with migration control</td><td><span class="tag ok">Canopy</span></td></tr>
+<tr><td>Tree maintenance</td><td>Rebuild every <code>nstlist</code> steps</td><td><code>auto_maintain</code> picks migrate, rebalance or rebuild each call by diffing cell keys</td><td><span class="tag ok">Canopy</span></td></tr>
+<tr><td>M2L</td><td>Batched GEMM, Tensor Cores optional</td><td>Cached dense operator table and a fused Kokkos team mat-vec; no vendor BLAS</td><td><span class="tag no">Paper</span></td></tr>
+<tr><td>Kernels and bases</td><td>Laplace, spherical; periodic images</td><td>Laplace solid harmonics (any P, multi-component) and Plummer-softened Cartesian Taylor; open boundaries</td><td><span class="tag mid">Different targets</span></td></tr>
+<tr><td>Communication</td><td>Persistent P2P halos plus Allgather</td><td>Coalesced P2P for M2M/L2L/M2L/P2P; Allreduce of replicated top cells; Allgatherv of ownership</td><td><span class="tag mid">Comparable below 64 ranks</span></td></tr>
+<tr><td>Largest run shown</td><td>44M atoms, 512 GPUs</td><td>32M uniform points on 64 MI300A; 483k-vertex bubble on 16 MI300A</td><td><span class="tag no">Paper</span></td></tr>
+</tbody></table></div>
+<p class="src">Sources: canopy/README.md, canopy/docs/design.md, canopy/src/Canopy_TreePartitioner.hpp (ParMETIS_V3_PartKway / AdaptiveRepart), canopy/src/Canopy_DownwardSweep.hpp, canopy/figures/README.md.</p>
+</div></section>
+
+<section class="band" id="bubble"><div class="wrap">
+<h2>Why the rising bubble is the right stress test</h2>
+<div class="two">
+<div>
+<p>Beatnik's live example, <code>examples/02_adaptive_mesh_bubble</code>, evolves a closed triangulated vortex sheet with the 3D Z-model. Each step makes three Birkhoff-Rott evaluations (TVD-RK3), each one Canopy <code>solve()</code> with three charge components and the gradient. As the bubble rises, its rim rolls into a vortex-ring spiral. Curvature- and proximity-driven remeshing then piles vertices into the spiral.</p>
+<ul>
+<li><b>Codimension-1 sources.</b> Points lie on a 2D surface in 3D, so a uniform octree wastes most of its cells. Adaptive refinement is essential, not cosmetic.</li>
+<li><b>A moving hot spot.</b> Beatnik's own comment: a partition balanced at t = 0 becomes "badly imbalanced after a few hundred steps, with one rank holding most of the refined spiral".</li>
+<li><b>Rebalance at almost every evaluation.</b> <code>auto_maintain</code> chose rebalance on 77–98% of evaluations, about 3 per step in the 483k run. That exercises exactly the machinery the paper amortises away with <code>nstlist</code>.</li>
+<li><b>A Python reference.</b> The <code>zmodel3d-amr</code> treecode gives an independent check. Beatnik's worst FMM error over the roll-up is 1.256e-3, against the treecode's own 1.499e-3.</li>
+</ul>
+</div>
+<div>
+<h3>The case against using it alone</h3>
+<ul>
+<li>Its kernel is the regularised Rosenhead/Birkhoff-Rott kernel built from three Laplace-like components. It is not Coulomb, so it cannot be run head-to-head against ExaFMM-in-GROMACS.</li>
+<li>Beatnik's mesh redistribution (<code>Comm::redistribute</code>, task T5d) is unimplemented. With dynamic remeshing on, about 97% of a 200k-vertex step is spent outside the BR sum. FMM timings must come from frozen-mesh restarts (<code>profile_bubble</code>), or the remesher hides them.</li>
+<li>At 483k vertices on 4 GPUs, FMM has not yet clearly beaten the O(N²) direct sum on matched builds (see <a href="#evidence">Evidence</a>).</li>
+</ul>
+<p><b>Resolution:</b> use the bubble for the adaptivity and imbalance story, and <em>export its point clouds</em> as a non-uniform Laplace benchmark that both codes can run.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="evidence" style="background:var(--soft)"><div class="wrap">
+<h2>Evidence today: balanced vertex counts, unbalanced work</h2>
+<p>The 483,074-vertex roll-up (restart at t = 3.0, frozen mesh, Cartesian Taylor order 3, θ = 0.3, M2L cap 262,144) on Tuolumne MI300A. Owned vertices stay within 3–13% across ranks, yet near-field work diverges as ranks are added. That is the signature of a partitioner that balances particles, not cost.</p>
+<div class="two">
+<div class="bars" id="speed"><h3>Median seconds per step (lower is better)</h3></div>
+<div class="bars" id="imb"><h3>P2P time, slowest rank ÷ mean rank</h3></div>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Ranks (MI300A)</th><th class="n">s/step</th><th class="n">Speed-up</th><th class="n">Efficiency</th><th class="n">Owned verts/rank</th><th class="n"><code>ff_solve</code> min/mean/max (s)</th><th class="n"><code>ff_maintain</code> (s)</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="n">4.306</td><td class="n">1.00×</td><td class="n">—</td><td class="n">483,074</td><td class="n">2.089</td><td class="n">1.945</td></tr>
+<tr><td>4</td><td class="n">2.139</td><td class="n">2.01×</td><td class="n">50%</td><td class="n">118,767–122,355</td><td class="n">0.768 / 0.935 / 1.304</td><td class="n">0.74</td></tr>
+<tr><td>16</td><td class="n">1.445</td><td class="n">2.98×</td><td class="n">19%</td><td class="n">28,117–32,121</td><td class="n">0.404 / 0.529 / 1.078</td><td class="n">0.35</td></tr>
+</tbody></table></div>
+<p>For reference, the direct sum takes 9.230 s/step on 1 GPU and 2.841 s/step on 4 (production build). The FMM rows come from a fenced level-2 profiling build, so a matched-build comparison is still owed. Runs at np 32 and 64 were still queued when this was written.</p>
+<p><b>Canopy on uniform inputs</b> (canopy/figures, 500k–32M random points, θ = 0.5). Strong scaling from 1 to 64 MI300A cuts a Laplace P6 solve from 4.60 s to 0.37 s. About half of a cold solve is host-side interaction-list classification: about 2.4 s at np 1, about 115 ms at np 64. GPU kernels take tens of ms. Weak scaling at np 64 degrades (15.9 s against 4.9 s at np 16), driven by Allreduce of replicated cells and host copies.</p>
+<p class="src">Sources: reports/steve_large_rollup.md; tasks/steve-profiling-progress-log.md; run directories under /p/lustre5/stewartj/beatnik/sp/runs/strong_np*; canopy/figures/README.md.</p>
+</div></section>
+
+<section class="band" id="bench"><div class="wrap">
+<h2>Getting the authors' benchmarks, and a fair comparison plan</h2>
+<p><b>Access is not the obstacle.</b> Zenodo record <a href="https://zenodo.org/records/21535460">10.5281/zenodo.21535460</a> (v2, GPL-3.0-or-later, open) holds <code>stand-alone-exafmm.tar.bz2</code> (65.8 MB), <code>gromacs-exafmm.tar.bz2</code> (104 MB), <code>water-sc26.tar.bz2</code> (547 MB) and <code>grappa-sc26.zip</code> (28.5 MB). Version 1, <a href="https://zenodo.org/records/19709676">19709676</a>, holds the Cornerstone LET build. We should still email the corresponding authors. They know which build flags gave Fig. 4 (the reproducibility report could not match it), and a joint comparison is more credible than a hostile one.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Track</th><th>What runs</th><th>Inputs</th><th>Metric</th><th>Hardware</th></tr></thead>
+<tbody>
+<tr><td>A. Kernel parity</td><td>Standalone ExaFMM (<code>rtfmm</code>) against <code>Canopy::Solver</code> with <code>LaplaceKernel</code>, FP64 and FP32</td><td>The paper's 24k uniform set, scaled to 1M–44M; periodic images off (<code>-i 0</code>, to verify), since Canopy has open boundaries</td><td>Time to solution at matched relative L2 force error (1e-4, 1e-6), plus a per-phase breakdown</td><td>Same NVIDIA GPU model, 1 → 64 GPUs</td></tr>
+<tr><td>B. Non-uniform</td><td>Same two codes</td><td>Plummer sphere; point clouds dumped from Beatnik checkpoints (sphere at t = 0, roll-up at t = 3.0 and later)</td><td>Same metrics, plus per-rank imbalance (max/mean of solve time)</td><td>NVIDIA</td></tr>
+<tr><td>C. Evolving imbalance</td><td>Repeated solves with particles advected by the bubble velocity; ExaFMM rebuild every k steps against Canopy <code>auto_maintain</code></td><td>Beatnik trajectory replay (<code>examples/04_nan_replay</code>-style driver)</td><td>Cumulative time over N steps; rebuild and rebalance share</td><td>NVIDIA</td></tr>
+<tr><td>D. Portability</td><td>Canopy only, one source tree</td><td>Tracks A–C inputs and full Beatnik bubble runs</td><td>Time, energy if available, fraction of peak; error identical across backends</td><td>MI300A (Tuolumne), H100 or GH200 (NVIDIA), Sapphire Rapids CPU (Dane)</td></tr>
+<tr><td>E. Application, cite only</td><td>GROMACS waterbox 44M ns/day</td><td>water-sc26</td><td>Reproduce the paper's FMM numbers on GH200 if A2 builds, as context; Canopy has no GROMACS coupling</td><td>GH200</td></tr>
+</tbody></table></div>
+<p>Track A must win or tie on uniform data, or the paper reads as "slower but portable". Tracks B and C are where Canopy should pull ahead: Cornerstone's regular-in-subdomain LET and static GROMACS decomposition are not built for a moving spiral. ExaFMM itself is CUDA-only, so every head-to-head runs on NVIDIA. On MI300A the only comparison is Canopy against itself and against Beatnik's direct sum.</p>
+</div></section>
+
+<section class="band dark" id="nvidia"><div class="wrap">
+<h2>Where to run on NVIDIA</h2>
+<p class="lede">Matching the paper's GH200 hardware matters. Its coherent CPU–GPU memory behaves more like MI300A's unified memory than a discrete H100 does, which bears on Canopy's host-side phases.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>System</th><th>GPU</th><th>Route to access</th><th>Fit</th></tr></thead>
+<tbody>
+<tr><td>LLNL Matrix (CZ)</td><td>4× H100 per node, Slurm, about 30–35 nodes</td><td>Livermore Computing, like Tuolumne and Dane; request Matrix access through LC</td><td>Fastest to start; discrete memory, so host copies show up</td></tr>
+<tr><td>TACC Vista</td><td>GH200</td><td>NSF ACCESS allocation (Explore/Discover tiers)</td><td>Closest match to the paper's ALPS nodes</td></tr>
+<tr><td>NCSA DeltaAI</td><td>GH200</td><td>NSF ACCESS allocation</td><td>Same chip; good for scaling to tens of nodes</td></tr>
+<tr><td>NERSC Perlmutter</td><td>4× A100 per node</td><td>DOE ERCAP or a Director's Reserve request</td><td>Large-scale A100 runs; older Tensor Cores</td></tr>
+<tr><td>ALCF Polaris</td><td>4× A100 per node</td><td>ALCF Director's Discretionary allocation</td><td>Backup A100 platform</td></tr>
+<tr><td>CSCS ALPS / JSC Jupiter</td><td>GH200</td><td>Collaboration with the paper's authors (CSCS co-authors)</td><td>Identical to the paper; only through a joint study</td></tr>
+</tbody></table></div>
+<p class="meta">Node counts and allocation programs change; confirm with each centre. Matrix figures are from hpc.llnl.gov.</p>
+</div></section>
+
+<section class="band" id="gaps"><div class="wrap">
+<h2>Seven gaps to close before a head-to-head</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>#</th><th>Gap</th><th>Why it blocks the claim</th><th>Work</th><th>Size</th></tr></thead>
+<tbody>
+<tr><td>G1</td><td>CUDA build and validation</td><td>No NVIDIA performance data exists. One RTX workstation check is all there is, and a nested extended-lambda restriction is on record.</td><td>Build on Matrix, run the ctest gate on CUDA, add <code>systems/matrix</code>; restore Newton's-third-law P2P for discrete GPUs (about 2× fewer FLOPs)</td><td class="n">3–5 wk</td></tr>
+<tr><td>G2</td><td>Work-weighted partitioning</td><td>Balanced vertex counts still give 3.4× P2P imbalance at np 16. "Load balancing" is the headline claim.</td><td>Feed measured or modelled P2P and M2L pair counts into the ParMETIS vertex weights; repartition on a cost trigger, not on every key change</td><td class="n">4–6 wk</td></tr>
+<tr><td>G3</td><td>Host-side interaction-list build</td><td>About 2.4 s of a 4.6 s solve at np 1. On discrete GPUs it adds PCIe traffic.</td><td>Move pair classification to the device; reuse lists across <code>migrate</code> steps</td><td class="n">4–8 wk</td></tr>
+<tr><td>G4</td><td>Scaling past 64 GPUs</td><td>The tree is replicated with Allreduce of top cells, and weak scaling falls off at np 64. The paper shows 512 GPUs.</td><td>Sparse top-cell exchange or a LET; NBX in place of the migration Alltoall</td><td class="n">2–3 mo</td></tr>
+<tr><td>G5</td><td>M2L throughput</td><td>The paper's batched GEMM and Tensor Core path is its strongest kernel result.</td><td>Batched GEMM through KokkosBatched or vendor BLAS (cuBLAS/rocBLAS), grouped by operator key</td><td class="n">3–4 wk</td></tr>
+<tr><td>G6</td><td>Correctness debts</td><td>FP32 fails at 2+ ranks (gradient error 0.28–0.34); <code>SingleSolve</code> fails at np 4; the P2P test does not compile.</td><td>Fix before quoting FP32 numbers or the paper's FP32 comparison</td><td class="n">2–3 wk</td></tr>
+<tr><td>G7</td><td>Beatnik harness</td><td>Mesh redistribution (T5d) is unimplemented, and remeshing dominates dynamic runs.</td><td>Frozen-mesh and trajectory-replay drivers for timing; point-cloud export for Tracks B and C</td><td class="n">2 wk</td></tr>
+</tbody></table></div>
+<p>G1, G2, G6 and G7 are the minimum for a credible submission, about 3 months of work. G3–G5 decide whether Track A is a tie or a loss.</p>
+</div></section>
+
+<section class="band" id="outline" style="background:var(--soft)"><div class="wrap">
+<h2>Outline of the potential paper</h2>
+<p><b>Working title:</b> <i>Canopy: A Performance-Portable, Self-Balancing Fast Multipole Method for Evolving, Non-Uniform Sources on AMD and NVIDIA GPUs.</i> Targets: SC27, PASC or IPDPS for the systems contribution, or JCP or SISC with more numerical analysis.</p>
+<h3>What is novel</h3>
+<ol class="claims">
+<li><b>One source tree, both GPU vendors, at FMM scale.</b> Published distributed GPU FMMs and tree codes (ExaFMM/Cornerstone, the GROMACS FMM of Kohnke et al., the Bonsai treecode) are CUDA-specific. Canopy is Kokkos/Cabana single source, measured on AMD MI300A APUs and NVIDIA H100/GH200, with matched accuracy.</li>
+<li><b>Cost-aware graph repartitioning of the octree for moving hot spots.</b> A multi-constraint ParMETIS partition, weighted by near- and far-field work and adaptively repartitioned, replaces the static SFC or domain-grid splits that assume uniform density.</li>
+<li><b>Self-selecting tree maintenance.</b> Each solve chooses migrate, rebalance or rebuild from a key diff, so there is no hand-tuned rebuild interval such as GROMACS's <code>nstlist</code>.</li>
+<li><b>Codimension-1 workload.</b> The first distributed GPU FMM evaluation on a rolling vortex sheet: sources on a deforming surface, with resolution concentrated by adaptive remeshing.</li>
+</ol>
+<h3>How we would exceed the state of the art</h3>
+<ul>
+<li>Match ExaFMM's time to solution at equal force error on the paper's own uniform inputs, on the same NVIDIA GPU (Track A). This is the bar for "comparable".</li>
+<li>Beat it on non-uniform and evolving inputs (Tracks B and C), reporting the per-rank imbalance ExaFMM incurs and Canopy removes.</li>
+<li>Run the same source on MI300A, where ExaFMM cannot run, with identical error. Report the FMM against direct-sum crossover in a real application (Beatnik).</li>
+</ul>
+<h3>How we tested the library</h3>
+<ul>
+<li><b>Accuracy:</b> against O(N²) direct sums, using Canopy unit and regression tests (MPI np 1–6, HIP np 1–4) and order-convergence curves. The Beatnik roll-up is checked against the independent Python treecode, within the 1.5e-3 bound. Cross-backend agreement (HIP non-reproducibility from 6e-12 to 2e-4 is documented).</li>
+<li><b>Application regression:</b> Beatnik's gate (five <code>regression</code> members, SERIAL and HIP, ranks 1–6) and multi-thousand-step <code>milestone</code> gold sets.</li>
+<li><b>Performance:</b> strong and weak scaling on uniform data (to 64 MI300A today), the 483k-vertex roll-up strong-scaling series, and per-phase breakdowns from Canopy's profiling build.</li>
+</ul>
+<h3>Proposed section plan</h3>
+<ol>
+<li>Introduction: uniform-density FMM results (the SC26 GROMACS paper) against evolving, clustered workloads.</li>
+<li>Related work: ExaFMM/Cornerstone, PVFMM, ScalFMM, Bonsai, ChaNGa, 2HOT, MSM, ANKH, and GPU FMMs for vortex methods.</li>
+<li>Canopy design: Kokkos/Cabana layout, adaptive Morton tree, dual-tree traversal, operator-table M2L, communication plan.</li>
+<li>Load balancing and tree maintenance: the cost model, ParMETIS weights and migrate/rebalance/rebuild selection.</li>
+<li>Portability: HIP on APUs against CUDA on discrete GPUs and GH200; what changes (P2P symmetry, host phases).</li>
+<li>Evaluation: Tracks A–D, plus the rising bubble in Beatnik.</li>
+<li>Discussion: when the replicated tree stops scaling; the path to a LET.</li>
+</ol>
+</div></section>
+
+<footer class="band"><div class="wrap meta">
+<p>Prepared from a reading of the SC26 paper and its reproducibility appendices, the Canopy repository (branch profiling-canopy) and the Beatnik repository (branch large-rollup). All Canopy and Beatnik numbers are from Tuolumne (AMD MI300A) runs recorded in those repositories. No new runs were made for this study.</p>
+</div></footer>
+
+<script>{
+const speed=[["1 GPU",4.306],["4 GPUs",2.139],["16 GPUs",1.445]],imb=[["1 GPU",1.0],["4 GPUs",1.9],["16 GPUs",3.4]];
+const bars=(id,d,max,col,fmt)=>{document.getElementById(id).insertAdjacentHTML('beforeend',d.map(([l,v])=>`<div class="row"><span>${l}</span><div class="t"><span style="width:0;background:${col}" data-w="${(v/max*100).toFixed(1)}%"></span></div><span class="v">${fmt(v)}</span></div>`).join(''))};
+bars('speed',speed,4.5,'var(--car)',v=>v.toFixed(2)+' s');
+bars('imb',imb,3.6,'var(--pru)',v=>v.toFixed(1)+'×');
+requestAnimationFrame(()=>document.querySelectorAll('.bars .t span').forEach(s=>s.style.width=s.dataset.w));
+const s=document.getElementById('heroSvg');
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const draw=()=>{const W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;const g=10,pw=(W-3*g)/2,ph=H-2*g,sz=Math.min(pw,ph);
+const x0=g+(pw-sz)/2,x1=2*g+pw+(pw-sz)/2,y0=g+(ph-sz)/2;seed=7;let o='';
+const cs=getComputedStyle(document.documentElement),pru=cs.getPropertyValue('--pru'),car=cs.getPropertyValue('--car'),ln=cs.getPropertyValue('--line'),ink=cs.getPropertyValue('--mut');
+const n=8;for(let i=0;i<=n;i++){const t=sz*i/n;o+=`<line x1="${x0+t}" y1="${y0}" x2="${x0+t}" y2="${y0+sz}" stroke="${ln}"/><line x1="${x0}" y1="${y0+t}" x2="${x0+sz}" y2="${y0+t}" stroke="${ln}"/>`}
+for(let i=0;i<320;i++)o+=`<circle cx="${x0+rnd()*sz}" cy="${y0+rnd()*sz}" r="1.6" fill="${pru}"/>`;
+const pts=[];for(let k=0;k<900;k++){const u=k/900;let px,py;
+if(u<0.55){const a=Math.PI*(0.15+1.7*u/0.55);px=0.5+0.28*Math.cos(a+Math.PI/2)*1.0;py=0.36-0.2*Math.sin(a+Math.PI/2)}
+else{const side=u<0.775?-1:1,v=((u<0.775?u-0.55:u-0.775)/0.225),th=v*3.2*Math.PI,r=0.1*(1-v*0.85);px=0.5+side*(0.27+r*Math.cos(th));py=0.62+r*Math.sin(th)}
+pts.push([px,py])}
+const cell=(x,y,w,d)=>{const c=pts.filter(p=>p[0]>=x&&p[0]<x+w&&p[1]>=y&&p[1]<y+w).length;if(c===0)return;
+o+=`<rect x="${x1+x*sz}" y="${y0+y*sz}" width="${w*sz}" height="${w*sz}" fill="none" stroke="${ln}"/>`;if(c>18&&d<6){const h=w/2;cell(x,y,h,d+1);cell(x+h,y,h,d+1);cell(x,y+h,h,d+1);cell(x+h,y+h,h,d+1)}};
+cell(0,0,1,0);
+o+=`<rect x="${x1}" y="${y0}" width="${sz}" height="${sz}" fill="none" stroke="${ink}"/><rect x="${x0}" y="${y0}" width="${sz}" height="${sz}" fill="none" stroke="${ink}"/>`;
+pts.forEach(([px,py])=>o+=`<circle cx="${x1+px*sz}" cy="${y0+py*sz}" r="1.4" fill="${car}"/>`);
+s.innerHTML=o};
+const ro=new ResizeObserver(draw);ro.observe(s);
+}</script>
+</body>
+</html>
