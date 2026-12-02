@@ -488,7 +488,21 @@ the README rows (`README.md:452`, `:464`, `:502`);
 `grep -n 'Tessera::\|Canopy::Solver' profile_bubble.cpp` printed nothing. No
 binary was run; behaviour is T2's.
 
-### T2 — profiling env, stage, smoke and refusals — **NOT STARTED**
+### T2 — profiling env, stage, smoke and refusals — **DONE**
+
+**Met.** The profiling env (`~/spack_envs/tuolumne_beatnik_profiling`, beatnik
+clone at `fe26605`) installed at prefix `beatnik-develop-4425v4b…`, distinct
+from the dev and production prefixes; its `spack.yaml` differs from
+production's in the two spec lines only. At np 4 in pdebug: `help` rc=0 with
+`Usage: profile_bubble` and `--br-fmm-m2l-op-count-cap`; `smoke` `rc=0 …
+end=done` with one `config` line carrying all five required fields, two `end`
+lines with `evals=3`, the six required `PROFILE_TIMER` keys, `demanded_max`
+46967 and 46962, the overflow warning and `fb_count_cap` ≈ 1.83e6, its step
+2002 line equal to `lf4`'s in all five fields, and four distinct GPUs bound;
+`bad_br` and `bad_cap` refuse naming their options, `bad_br` with no `begin`;
+the repeated `smoke` refuses naming the populated launch log and leaves it
+unchanged. `sp_run.flux`'s header comment was reworded so `flux batch`
+accepts it (user's ruling). Jobs and outputs: progress log `## T2`.
 
 **Depends on:** T1.
 

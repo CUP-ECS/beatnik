@@ -8,13 +8,25 @@ design prose belongs in [docs/design.md](../../docs/design.md), not here.
 
 ## 1. Environment
 
-Tuolumne has two spack environments for this project:
+Tuolumne has three spack environments for this project:
 
 - **Development** (`~/spack_envs/tuolumne_beatnik`) — builds and iterative
   work. Rebuilt frequently as code changes.
 - **Production** (`~/spack_envs/tuolumne_beatnik_production`) — large-scale runs
   that may sit in the queue for hours. Pinning queued jobs here means ongoing
   development rebuilds cannot break a job that is already queued or running.
+- **Profiling** (`~/spack_envs/tuolumne_beatnik_profiling`) — the FMM phase
+  profiling runs of `tasks/steve-profiling.md`. It is production's `spack.yaml`
+  with the measurement build switched on: `canopy@develop +profiling
+  profiling_level=2` and `beatnik@develop … profiling_level=2`, the dev env's
+  two values. It is its own env so that its queued jobs are safe from dev
+  rebuilds and the production binary stays free of the level-2 fences, and it
+  has its own clones of `beatnik`, `canopy`, `tessera` and `cabana`, so its
+  install prefix differs from both other envs'. Its jobs select it by exporting
+  `BEATNIK_SPACK_PROD_ENV=${HOME}/spack_envs/tuolumne_beatnik_profiling` and
+  `BEATNIK_USE_PROD=1` before sourcing the resolver. Install it as production
+  is installed (section 3), and never while one of its jobs is queued or
+  running.
 
 No pre-activation `module load` is required; the default module set is enough.
 
@@ -47,6 +59,10 @@ change that alters them:
 | --- | --- |
 | [spack.yaml](spack.yaml) | `~/spack_envs/tuolumne_beatnik` |
 | [spack-production.yaml](spack-production.yaml) | `~/spack_envs/tuolumne_beatnik_production` |
+| [spack-profiling.yaml](spack-profiling.yaml) | `~/spack_envs/tuolumne_beatnik_profiling` |
+
+The profiling snapshot differs from the production one in exactly the two spec
+lines named above, and its canopy and beatnik specs equal the dev ones.
 
 The two differ in exactly two places, in different packages:
 `beatnik`'s `profiling_level` (dev 2, prod 1), and `canopy`'s

@@ -22,7 +22,7 @@
 #
 # Usage (submit a copy in <stage>/jobs/ from the repository root; a copy,
 # named sp_run.n<nodes>.<queue>-<t>m.flux, differs from this file only in its
-# `# flux: --nodes`, `# flux: -q` and `# flux: -t` lines):
+# --nodes, -q and -t directive lines):
 #   "$TASKLOOP_SUBMIT" --purpose "..." <stage>/jobs/sp_run.n<m>.<q>-<t>m.flux -- \
 #       <stage>/profile.args <np> <out> <tag> <restart path>
 #

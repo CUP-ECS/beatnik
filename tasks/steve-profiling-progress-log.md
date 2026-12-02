@@ -188,3 +188,239 @@ empty; no stale "no CLI option" claim about the count cap remains.
 **Affects:** T2 — its args files must live where `sp_run.flux` finds
 `bin/profile_bubble` and `COMMIT` (finding 1); T3 — the same for the
 demand-run args files.
+
+## T2
+
+**Commits:** the one commit carrying this section: `systems/tuolumne/spack-profiling.yaml`,
+`systems/tuolumne/claude.md` §1, the `sp_run.flux` comment fix, T2's
+**DONE** and this section. The code under test is `8f146f9` (T1), built from
+the profiling clone at `fe26605`.
+
+**Jobs:** all from `/p/lustre5/stewartj/beatnik/sp/stage/jobs/sp_run.n1.pdebug-15m.flux`
+(np 4, 1 node, `-q pdebug`, `-t 15m`: within the queue rule), args
+`sp/stage/t2_<variant>.args`, launch logs `sp/t2_check/<tag>.launch.log`, job
+logs `sp/logs/sp_run.<jobid>.log`, restart
+`rb/restart/split4/checkpoint_t00003p000000_step0002001.h5`.
+
+| tag | jobid | summary line | direction |
+| --- | --- | --- | --- |
+| `help` | `f3ocgbqxRMcK` | `[sp_run] help rc=0 wall=11.4 end=done` | succeeds |
+| `smoke` | `f3ocgcAbCL3h` | `[sp_run] smoke rc=0 wall=26.4 end=done` | succeeds |
+| `bad_br` | `f3ocgcRxCtQw` | `[sp_run] bad_br rc=1 wall=11.1 end=failure` | refuses |
+| `bad_cap` | `f3ocgcgbhntX` | `[sp_run] bad_cap rc=1 wall=10.8 end=failure` | refuses |
+| `smoke` (repeat) | `f3och5g1jTLT` | `[sp_run] smoke rc=1 wall=0.0 end=failure` | refuses |
+
+Decisions, made before the session and recorded here as instructed:
+
+- **Check args files live in the stage**, as `sp/stage/t2_<variant>.args`
+  (`t2_help`, `t2_smoke`, `t2_bad_br`, `t2_bad_cap`), because `sp_run.flux`
+  takes the stage to be the args file's directory (`sp_run.flux:117-126`);
+  anywhere else is refused with `staged file missing`. Job outputs stay under
+  `sp/t2_check/`. `sp_run.flux` is unchanged. T3's args files follow the same
+  rule (`sp/stage/t3_<variant>.args`).
+- **`t2_smoke.args`** is `large.args` with `--steps 2` for `--steps 50`,
+  `--checkpoint-every-steps 0` for `10`, and the appended line
+  `--br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64`
+  with no cap option (`profile.args` is T3's). `t2_bad_br.args` replaces
+  `fmm` with `direct`; `t2_bad_cap.args` appends
+  `--br-fmm-m2l-op-count-cap -1`; `t2_help.args` holds `--help`.
+- **Pins.** Canopy `9cb0682` (`profiling-canopy`), tessera `308885b`
+  (`develop`), cabana `a62b012` (`aosoa-for-kokkos5`), production's HEADs.
+  Beatnik: the user's ruling, given when the T1 commits were not yet on
+  GitHub, was "push the local commits, and pin the clone off the head of
+  large-rollup". The loop's guard refuses agent pushes, so the user pushed
+  `large-rollup` themselves; `origin/large-rollup` = `fe26605`, and the clone
+  is the head of `large-rollup` at `fe26605` (T1 code `8f146f9` plus
+  `tasks/`-only commits).
+
+Do 1, as done:
+
+- `~/spack_envs/tuolumne_beatnik_profiling/` holds `spack.yaml` and four
+  clones, each from its production clone's `origin` URL:
+  - `beatnik`: `https://github.com/CUP-ECS/beatnik.git`, `git clone -b
+    large-rollup`, HEAD `fe26605f20676631fb1cebc97308703e225389ed` on
+    `large-rollup`.
+  - `canopy`: `https://github.com/JStewart28/Canopy.git`, `-b
+    profiling-canopy`, HEAD `9cb068254a42a68a238bf4271025c14c93dfabd2` (the
+    branch head is the pin, so no checkout was needed).
+  - `tessera`: `https://github.com/JStewart28/Tessera.git`, `-b develop`,
+    HEAD `308885beaddbd820b041f00392f37a8ad625be0a`.
+  - `cabana`: `git@github.com:CUP-ECS/Cabana.git`. **Found by running:** the
+    branch `aosoa-for-kokkos5` no longer exists on that remote (`git clone -b
+    aosoa-for-kokkos5` → `Remote branch aosoa-for-kokkos5 not found in
+    upstream origin`). `a62b012` is reachable as `refs/pull/47/head`, so the
+    clone is `git clone --revision=refs/pull/47/head`, a detached HEAD at
+    `a62b01249864122317b0dc14d9e36619ffecbdd3`. Production's clone holds the
+    same commit on its local `aosoa-for-kokkos5` branch. Spack develop builds
+    the working tree, so the branch name does not matter to the build.
+- **`spack.yaml`** is production's copy with the two spec lines changed.
+  Production's `develop:` entries carry no `path:`, so spack resolves each to
+  `<env>/<pkg>`: the new clones are picked up with no `develop:` edit, and the
+  diff shows nothing else:
+
+  ```
+  16,17c16,17
+  <   - canopy@develop amdgpu_target=gfx942 ldflags="-L/opt/cray/pe/mpich/9.0.1/gtl/lib" ldlibs="-lmpi_gtl_hsa" %cce
+  <   - beatnik@develop +testing +canopy +examples +profiling profiling_level=1 +rocm amdgpu_target=gfx942 build_type=RelWithDebInfo %cce
+  ---
+  >   - canopy@develop +profiling profiling_level=2 amdgpu_target=gfx942 ldflags="-L/opt/cray/pe/mpich/9.0.1/gtl/lib" ldlibs="-lmpi_gtl_hsa" %cce
+  >   - beatnik@develop +testing +canopy +examples +profiling profiling_level=2 +rocm amdgpu_target=gfx942 build_type=RelWithDebInfo %cce
+  ```
+
+  `systems/tuolumne/spack-profiling.yaml` is a byte-identical copy (`cmp`).
+  It carries no SPDX header, as the other two snapshots
+  (`spack.yaml`, `spack-production.yaml`) do not: a header would put a third
+  difference into the diff against production that this task forbids.
+- **`systems/tuolumne/claude.md` §1** lists three envs, the profiling env's
+  purpose, its two spec differences, how jobs select it, and the snapshot row.
+- **`docs/environment-and-build.md`** does not enumerate the envs: `:26-27`
+  is the dev-env quickstart, and `:124-127` are resolver knobs
+  (`BEATNIK_SPACK_ENV`, `BEATNIK_SPACK_PROD_ENV`, `BEATNIK_USE_PROD`). It is
+  unchanged.
+
+`flux jobs` before the install (2026-12-02T11:21:53-08:00), empty:
+
+```
+       JOBID USER     NAME       ST NTASKS NNODES     TIME INFO
+```
+
+Do 2, first attempt: the user reported the install as failed and pasted
+`~/spack_envs/tuolumne_beatnik_profiling install`, i.e. the second command run
+without its `spack -e` prefix. `concretize -f` had succeeded (`spack.lock`
+written 11:24): the lock's `beatnik` (`4425v4b`) and `canopy` (`tmlhwf3`) have
+`profiling=True profiling_level=2`, and all four develop specs have `dev_path`
+under `~/spack_envs/tuolumne_beatnik_profiling/`. Nothing was installed
+(`spack find` matches no beatnik or canopy). The install was asked for again.
+
+Do 2, second attempt: the user's paste was `bash:
+/g/g20/stewartj/spack_envs/tuolumne_beatnik_profiling: Is a directory`, the
+same missing-`spack -e` failure; still nothing installed, `flux jobs` empty.
+The commands were put in `sp/stage/install_profiling_env.sh` (lustre, not the
+repo: unset HIPCC flags, refuse if any flux job is active, `concretize -f`,
+`install`, then `find -lv` and `location -i`), so the user runs one short
+line: `bash /p/lustre5/stewartj/beatnik/sp/stage/install_profiling_env.sh`.
+
+Do 2 done: the user ran the install (finished 12:17; how the paste problem
+was resolved is not recorded beyond the installed result).
+`spack -e ~/spack_envs/tuolumne_beatnik_profiling find -Ilv beatnik canopy`
+shows `[+] 4425v4b beatnik@develop … profiling_level=2 dev_path=<profiling>/beatnik`
+and `[+] tmlhwf3 canopy@develop … +profiling … profiling_level=2
+dev_path=<profiling>/canopy`. Prefixes (`location -i beatnik`):
+
+- profiling `/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-4425v4bigozj2xlxcx7tsu4oyl72zjmj`
+- dev `…/beatnik-develop-ckhvawfcsuwhhgyltu2jhd3w7qh5zqfg`
+- production `…/beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt`
+
+All three differ.
+
+Do 3: `sp/stage/bin/{profile_bubble,adaptive_mesh_bubble}` copied from the
+prefix's `bin/` (md5 `4d453207ced8a24c9e00e634c125c26d` and
+`8ac33962d618953a08640d19c9c35e85`, equal to the prefix's), `sp/stage/COMMIT`
+written (dev HEAD and the four clone HEADs, `find -lv`, prefix, md5s),
+`sp/{logs,t2_check,stage/jobs}` created, the four `t2_*.args` staged (each
+with the SPDX header), and `sp/stage/jobs/sp_run.n1.pdebug-15m.flux` a
+byte-identical copy of the committed script. Restart md5: `md5sum -c` against
+`rb/restart/MD5SUMS` → `split4/checkpoint_t00003p000000_step0002001.h5: OK`.
+
+**Found by running: `sp_run.flux` cannot be submitted.** All four Do 4
+submissions (`help`, `smoke`, `bad_br`, `bad_cap`) were refused by
+`flux batch` (wrapper exit 5):
+
+```
+flux-batch: ERROR: /p/lustre5/stewartj/beatnik/sp/stage/jobs/sp_run.n1.pdebug-15m.flux: line 25: sentinel changed from '# flux:' to '# `# flux:'
+
+All directives in a file must use the same sentinel.
+```
+
+The usage comment at `sp_run.flux:24-25` quotes the directive prefix
+(`` `# flux: --nodes`, `# flux: -q` and `# flux: -t` lines ``), and
+`flux batch` parses any `# flux:` in the header as a directive. T1 checked the
+script with `bash -n` only, which cannot see this. The prompt forbids changing
+`sp_run.flux` in T2, so the fix was put to the user.
+
+**The `sp_run.flux` fix (user's ruling).** Asked whether to fix the comment,
+the user answered "Yes: reword the comment in sp_run.flux, recopy, and run the
+T2 jobs". `sp_run.flux:24-25` now says the copy "differs from this file only
+in its --nodes, -q and -t directive lines", with no literal `# flux:`. `grep -n
+'flux:'` on the script then lists only the seven directive lines `:2-8`.
+`bash -n` passes. The stage copy was recopied and is byte-identical (`cmp`).
+
+Results against the exit criterion:
+
+- **`help`**: `rc=0`. The launch log has `Usage: profile_bubble` (1 line) and
+  `--br-fmm-m2l-op-count-cap` (1 line). **Found by running:** its summary
+  reads `end=done`, not the `end=failure` the prompt predicted. `--help`
+  prints the record grammar, including the line `### BEATNIK_PROFILE done np=
+  N= steps=` (`help.launch.log:270`), and `sp_run.flux:207`'s unanchored
+  `grep -q '### BEATNIK_PROFILE done'` matches it. It is harmless for the
+  criterion (rc=0 is the launch's rc) and for real runs, which never print
+  usage. A run that printed usage would be classified as done, though. A
+  stricter test, such as `'### BEATNIK_PROFILE done np=[0-9]'`, would close
+  this; it is recorded, not changed, as T2 forbids further `sp_run.flux`
+  edits.
+- **`smoke`**: `[sp_run] smoke rc=0 wall=26.4 end=done`.
+  - One `config` line: `N=483074 … quantize_root=1 m2l_op_count_cap=32768 …
+    canopy_profiling_level=2 beatnik_profiling_level=2`.
+  - Two `end` lines, both `evals=3`:
+
+    ```
+    ### BEATNIK_PROFILE end np=4 N=483074 state=first sample=1 step=2002 evals=3 maint_setup=1 maint_migrate=0 maint_rebalance=2 maint_rebuild=0 keys_built_max=98304 op_cache_size_max=32768 op_cap_min=32768 demanded_max=46967 demand_saturated=0 width_changes_max=0 overflow_clears_max=2 fb_range_guard=90248 fb_count_cap=1834924 fb_dropped=0 m2l_pairs=8021396 m2l_fallback=1925172 p2p_frac=1.270866956e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=5.142933902e+00
+    ### BEATNIK_PROFILE end np=4 N=483074 state=steady sample=2 step=2003 evals=3 maint_setup=0 maint_migrate=0 maint_rebalance=3 maint_rebuild=0 keys_built_max=98304 op_cache_size_max=32768 op_cap_min=32768 demanded_max=46962 demand_saturated=0 width_changes_max=0 overflow_clears_max=3 fb_range_guard=90192 fb_count_cap=1836200 fb_dropped=0 m2l_pairs=8026338 m2l_fallback=1926392 p2p_frac=1.268267129e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=3.981389862e+00
+    ```
+
+  - `PROFILE_TIMER` has `dn_build_ilist`, `ilist_s3_classify_pairs`,
+    `ilist_s4_op_table_build`, `m2l_kernel`, `p2p_total`, `ff_evaluate_total`
+    and `drv_step_wall`, each twice (one per sample).
+  - `demanded_max` is 46967 and 46962 (≥ 0). The overflow warning (`[Canopy]
+    M2L op count exceeded cap 32768 …`) prints 24 times, and `fb_count_cap` is
+    1834924 and 1836200 (> 0).
+  - Step 2002, smoke then `lf4.launch.log:49`, equal in `centroid_z`,
+    `zmax`, `max|S|`, `minQ` and `minEdge` (`volRel`, roundoff, is not
+    compared):
+
+    ```
+    step= 2002 t=3.0001 dt=7.86e-05 V=483074 F=966144 centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-4.00e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+    step= 2002 t=3.0001 dt=7.86e-05 V=483074 F=966144 centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-3.89e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+    ```
+
+  - Timing: setup wall (launch-log start stamp to the first `begin`) is
+    16.8 s, with `restarted from` at 16.8 s. `step_wall_max_s` is 5.143 s
+    (first) and 3.981 s (steady). `lf4`'s median is 4.137 s/step, with the cap
+    fallback in both, and two samples say nothing more yet (T3 measures).
+    Peak RSS is about 2.0 GB per rank.
+  - `mpibind`: tasks 0–3 bound to GPUs 0, 1, 2 and 3, four distinct devices,
+    24 cpus each.
+  - Provenance (job log): `spack_env =
+    /g/g20/stewartj/spack_envs/tuolumne_beatnik_profiling`, and the exe md5
+    `4d453207ced8a24c9e00e634c125c26d` equals `COMMIT`'s. R3 did not present:
+    the restart with an empty `--checkpoint-dir` read the checkpoint, and no
+    file was written outside `sp/t2_check/`.
+- **`bad_br`**: `profile_bubble: error: --br-approximation must be fmm (got
+  direct): profile_bubble profiles the FMM path`, rc=1, and no `BEATNIK_PROFILE
+  begin` in its launch log.
+- **`bad_cap`**: `profile_bubble: error: while parsing
+  '--br-fmm-m2l-op-count-cap': --br-fmm-m2l-op-count-cap must be >= 0, got -1`,
+  rc=1, and no `begin`.
+- **Repeated `smoke`**: `[sp_run] FAIL:
+  /p/lustre5/stewartj/beatnik/sp/t2_check/smoke.launch.log exists; refusing to
+  mix runs.` and `end=failure`. The launch log is the same 301 lines, with md5
+  `a289d82d499bef32d6626dfaeef543a0` before and after.
+
+Implementation choices (mine): the install was handed over as
+`sp/stage/install_profiling_env.sh`. It stays on lustre as a convenience for
+the next reinstall, but it is not committed and nothing in the design depends
+on it. `sp/stage/COMMIT` also lists the prefix's md5s next to the staged ones.
+No job was cancelled or left running.
+
+**Affects:** T3 — its args files go in the stage as
+`sp/stage/t3_<variant>.args` (and `profile.args` in `sp/stage/`); the
+profiling prefix is
+`/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-4425v4bigozj2xlxcx7tsu4oyl72zjmj`,
+with staged `profile_bubble` md5 `4d453207ced8a24c9e00e634c125c26d`; at the
+default cap np 4 already demands about 47k keys per rank (`demanded_max`
+46967), so `C` must exceed that, and T3's measurement should start from it.
+T4/T5 — `sp_run.flux`'s `end=done` test also matches the usage text's
+grammar line (above); a `done` line with an empty `np=` is not a real record.
+Any reinstall of the profiling env: the cabana clone is a
+detached HEAD at `refs/pull/47/head` (`a62b012`), since `aosoa-for-kokkos5`
+is gone from the remote.
