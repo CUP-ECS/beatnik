@@ -231,27 +231,29 @@ PROFILE_TIMER <ctx> key=<k> min_s=<> max_s=<> mean_s=<>
 
 ### Cost estimates and queues
 
-From `lf4` (np 4, 50 steps, `rb/report/sl_compare.md`): median 4.137 s/step,
-mean 4.218 s/step, setup 24.285 s. `ld1/ld4` = 3.248 is the only measured
-np1-over-np4 ratio at this size.
+T3 measured the profiling build at cap 262,144 (log `## T3`, Do 4): np 1
+setup 42.1 s and 4.585 s/step, np 4 setup 17.0 s and 2.157 s/step (steady
+median of `drv_step_wall` max). `lf4`'s production figure, with the cap
+fallback, is a 4.137 s/step median at np 4 (`rb/report/sl_compare.md`).
 
-| run | estimate for 200 steps | source |
-| --- | --- | --- |
-| np 4 | 24 + 200 × 4.218 ≈ 868 s ≈ 14.5 min | `lf4` |
-| np 1 | about 60 + 200 × 13.7 ≈ 2800 s ≈ 47 min | `lf4` × 3.248; `ld1` setup was 51 s |
-| np 16, 32, 64 | at most the np 4 figure | strong scaling |
+`sp_run.flux` caps the launch at `flux job timeleft − 600 s` and counts a
+launch wall within 60 s of that cap as a cap kill
+([scripts/tuolumne/sp_run.flux:155-163](../scripts/tuolumne/sp_run.flux#L155-L163)).
+So each job's limit is
 
-Two effects move these numbers, by amounts not known at design time. Removing
-the cap fallback makes each step faster. The level-2 fences and the step
-snapshot make it slower. T3 measures s/step at np 1 and np 4 in the profiling
-build. T5j then sets each job's limit to
-`-t = ceil(1.5 × (setup + 200 × median s/step))` minutes, at least 15. It
-uses the np 1 figure for np 1 and the np 4 figure for np 4, 16, 32 and 64.
+`-t = ceil((1.5 × (setup + 200 × s/step) + 600 s) / 60)` minutes, at least 15,
+
+using the np 1 figure for np 1 and the np 4 figure for np 4, 16, 32 and 64:
+
+| run | launch estimate | `-t` | queue |
+| --- | --- | --- | --- |
+| np 1 | 42.1 + 200 × 4.585 ≈ 959 s | ceil((1438.7 + 600) / 60) = 34m | pdebug |
+| np 4, np 16 | 17.0 + 200 × 2.157 ≈ 448 s | ceil((672.6 + 600) / 60) = 22m | pdebug |
+| np 32, np 64 | at most the np 4 figure | 22m | pbatch |
 
 **Queue rule for this design:** a job with `-t ≤ 45m` and **at most 16
 ranks** (4 nodes) goes to `pdebug`. Every other job goes to `pbatch`. So
-np 32 and np 64 always go to pbatch, and np 1 goes to pbatch whenever its
-limit exceeds 45 min, which the estimate says it will.
+np 32 and np 64 always go to pbatch.
 
 ### Analysis tooling
 
@@ -692,13 +694,14 @@ scratch directory under `sp/t4_check/`. Then run it on a copy of
   restart from the `split4` file, tags `strong_np01` … `strong_np64`, outputs
   `sp/runs/<tag>/`.
 - np 1, 4, 16, 32, 64 on 1, 1, 4, 8, 16 nodes.
-- Limits from Approach, "Cost estimates and queues", computed from T3's
-  measured np 1 and np 4 s/step and setup.
-- Queue by the design's rule. As estimated (np 1 ≈ 47 min → `-t` ≈ 75m;
-  np 4 ≈ 15 min → `-t` ≈ 25m): np 1 pbatch, np 4 and np 16 pdebug, np 32 and
-  np 64 pbatch.
-- Expected run time over 20 minutes for np 1, which is why this is a submit
-  task.
+- Limits and queues from Approach, "Cost estimates and queues": np 1
+  `sp_run.n1.pdebug-34m.flux`; np 4 `sp_run.n1.pdebug-22m.flux`; np 16
+  `sp_run.n4.pdebug-22m.flux`; np 32 `sp_run.n8.pbatch-22m.flux`; np 64
+  `sp_run.n16.pbatch-22m.flux`.
+- Expected run time about 16 min for np 1 and under 8 min for the others
+  (T3's measurements). np 32 and np 64 queue in pbatch for an unknown time
+  (R8), so the five jobs together outlast a session, which is why this is a
+  submit task.
 - Staged directory `sp/stage/`; job logs `sp/logs/`.
 
 **Removes:** nothing.
@@ -812,5 +815,5 @@ are develop specs with their own clones, so the first install builds them.
 This presents as a long install, or the HIPCC `--hip-link .` link error
 (systems doc §3). Clear the flags and re-concretize.
 
-**R8 — pbatch queue wait.** np 1, 32 and 64 may queue for hours. T5j does not
+**R8 — pbatch queue wait.** np 32 and 64 may queue for hours. T5j does not
 wait for them. T5 starts when all five have finished or failed.
