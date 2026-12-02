@@ -140,3 +140,51 @@ option (the cap's negative-value message comes wrapped as `while parsing
 each staged `sp_run` copy needs its `# flux: --nodes` directive set to
 `ceil(np/4)`. T4 — `parse_profile.py` should expect `step=` to be the
 post-step solver step and the `end` field order given in the README.
+
+## T1 review
+
+**Verdict:** Passed
+**Reviewed:** `8f146f9^..8f146f9` (code); `a24361a` touches only `tasks/`.
+**Evidence:** no job — the exit criterion is a build plus login-node checks,
+re-run by the reviewer. The dev install
+`/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-ckhvawfcsuwhhgyltu2jhd3w7qh5zqfg`
+holds `bin/profile_bubble` (built 10:57; every T1 source file's mtime
+precedes it and the working tree is clean against `8f146f9`, so the install
+is of that commit's sources). Its `.spack/spack-build-out.txt.gz` compiles
+`profile_bubble.cpp` with `BEATNIK_PROFILING_LEVEL=2` and
+`CANOPY_PROFILING_LEVEL=2`, and
+`grep -nE 'profile_bubble.cpp|InputFile.hpp' | grep -i warning` on it prints
+nothing. `bash -n scripts/tuolumne/sp_run.flux` exits 0. The SPDX,
+`src/`-comment-only (`git diff -U0 8f146f9^ 8f146f9 -- src/` changes only
+`///`/` *` lines), README-sync, `beatnik_exe|rev-parse|/view` and
+`Tessera::|Canopy::Solver` checks print what the Conventions require. No
+binary was run; behaviour is T2's criterion, as the task states.
+
+Read and confirmed by the reviewer: every in-loop check is on a globally
+identical quantity (`advanceOneStep`'s finite verdict, global entity counts,
+the gathered key sets), so every rank throws together; each step makes the
+same `Allgather`/`Allgatherv`/`Gather`/three `Reduce` calls on every rank;
+the `fb_*`/`m2l_*` fields are already reduced by `FarFieldSolver`'s
+per-evaluation `MPI_Allreduce` (`src/Beatnik_FarFieldInterface.hpp:1835`)
+before they are printed from rank 0; `set_reporting` exists as a no-op without
+`CANOPY_ENABLE_PROFILING` and `BEATNIK_PROFILING_LEVEL` always has a value
+(`src/Profiling.hpp:38-44`), so the production env's `~profiling` /
+level-1 build still compiles the target. The `end`-line indices into the
+reduced vector match the grammar's field order. The mechanical pass's six M3
+candidates are `std::vector` host buffers (dismissed); its B2 candidate is the
+`unit` `--help` test, registered as `refine_checkpoint`'s is. Removes is
+empty; no stale "no CLI option" claim about the count cap remains.
+
+1. [follow-up] `scripts/tuolumne/sp_run.flux:117-121` — the script takes the
+   stage as the args file's directory (as the design's "Job script" section
+   says), but T2 Do 3 writes its args files to `sp/t2_check/*.args` and T3
+   Do 1 derives its demand-run args from those. Launched as written, every T2
+   and T3 job would refuse with `staged file missing:
+   sp/t2_check/bin/profile_bubble`. Not a T1 defect — the code follows the
+   design — but T2 must reconcile it before submitting: put the check args
+   files under `sp/stage/` (e.g. `sp/stage/t2_*.args`), or give the
+   check-args directories `bin/` and `COMMIT`.
+
+**Affects:** T2 — its args files must live where `sp_run.flux` finds
+`bin/profile_bubble` and `COMMIT` (finding 1); T3 — the same for the
+demand-run args files.
