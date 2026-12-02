@@ -424,3 +424,52 @@ grammar line (above); a `done` line with an empty `np=` is not a real record.
 Any reinstall of the profiling env: the cabana clone is a
 detached HEAD at `refs/pull/47/head` (`a62b012`), since `aosoa-for-kokkos5`
 is gone from the remote.
+
+## T2 review
+
+**Verdict:** Passed
+**Reviewed:** `82a26f3^..82a26f3` (the only commit touching code or config:
+`systems/tuolumne/spack-profiling.yaml`, `systems/tuolumne/claude.md` §1, the
+`sp_run.flux` header comment); `fe26605` touches only `tasks/`.
+**Evidence:** implementing session's jobs, output read — all from
+`sp/stage/jobs/sp_run.n1.pdebug-15m.flux` (byte-identical to the committed
+`sp_run.flux` at `82a26f3`, `cmp`), np 4, pdebug. Scheduler: `f3ocgbqxRMcK`
+(help) COMPLETED rc 0, 45.8 s; `f3ocgcAbCL3h` (smoke) COMPLETED rc 0, 49.6 s;
+`f3ocgcRxCtQw` (bad_br) FAILED rc 1, 45.2 s; `f3ocgcgbhntX` (bad_cap) FAILED
+rc 1, 33.4 s; `f3och5g1jTLT` (repeat smoke) FAILED rc 1, 29.9 s; queue wait
+≤ 1 s for each. Provenance: every job log shows `spack_env =
+…/tuolumne_beatnik_profiling`, exe md5 `4d453207…` equal to the profiling
+prefix's `bin/profile_bubble`, and `COMMIT` naming the profiling clone at
+`fe26605` (T1 code `8f146f9` plus `tasks/`-only commits). Re-read by the
+reviewer from `sp/t2_check/*.launch.log`: help has `Usage: profile_bubble`
+and `--br-fmm-m2l-op-count-cap`; smoke has one `config` line with
+`N=483074 quantize_root=1 m2l_op_count_cap=32768 canopy_profiling_level=2
+beatnik_profiling_level=2`, two `end` lines with `evals=3`, each of the six
+required `PROFILE_TIMER` keys twice, `demanded_max` 46967/46962,
+`fb_count_cap` 1834924/1836200, 24 overflow warnings, a real `done np=4
+N=483074 steps=2` line, and a step-2002 line equal to `lf4.launch.log`'s in
+`centroid_z`, `zmax`, `max|S|`, `minQ`, `minEdge`. Failure direction:
+`bad_br` and `bad_cap` print `profile_bubble: error:` naming their options
+with no `begin`; the repeat smoke prints `[sp_run] FAIL: …smoke.launch.log
+exists` and `end=failure`, and the launch log is still 301 lines with mtime
+before the repeat. Env checks re-run: `diff` production vs profiling
+`spack.yaml` shows only lines 16-17; the snapshot `cmp`s equal to the live
+file; its canopy and beatnik lines equal the dev snapshot's; staged binary
+md5s equal the prefix's. Mechanical pass: no candidates.
+
+1. [nit] `systems/tuolumne/spack-profiling.yaml:1` — no SPDX header, against
+   the Conventions' header row. The log records why (the snapshot must stay
+   byte-identical to the live env, which may differ from production in two
+   spec lines only, and the other two snapshots carry none); accepted.
+2. [nit] `systems/tuolumne/claude.md:66` — "The two differ in exactly two
+   places" now follows the new profiling paragraph and a three-row table, so
+   "the two" no longer has an obvious referent; "The dev and production
+   snapshots differ…" would say it. Accepted; fold into any later edit of §1.
+3. [follow-up] `scripts/tuolumne/sp_run.flux:207` — the unanchored `grep -q
+   '### BEATNIK_PROFILE done'` matches the usage text's grammar line, so a
+   run that printed usage is classed `end=done` (as `help` was). T1 code,
+   recorded by T2; anchoring it (`done np=[0-9]`) is a candidate change before
+   T5j, and T4's parser must likewise ignore a `done` line with empty fields.
+
+**Affects:** none beyond what `## T2` already states (T3 args files in
+`sp/stage/`; T4/T5 and the `done` match, finding 3).
