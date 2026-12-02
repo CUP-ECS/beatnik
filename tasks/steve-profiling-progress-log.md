@@ -688,3 +688,50 @@ counter non-negative; `demand_np01` has `v_owned_min = v_owned_max`). T5j —
 rule the np 1 job therefore goes to `pdebug`, not `pbatch` as "Cost estimates
 and queues" expects. T5 — R2 margin: about 22k keys of accumulation expected
 over 200 steps against C − D ≈ 205k.
+
+## T3 review
+
+**Verdict:** Passed
+**Reviewed:** `4672128^..4672128` (the single T3 commit; its only file outside
+`tasks/` is `scripts/tuolumne/steve_profiling/profile.args`, which is T3's
+whole **Fill in**).
+**Evidence:** implementing session's jobs, output read — all from
+`sp/stage/jobs/sp_run.n1.pdebug-15m.flux` (`cmp`-equal to the committed
+`scripts/tuolumne/sp_run.flux`), pdebug, 1 node. Scheduler: `f3ocjQBYp93d`
+(`demand_np01`) COMPLETED rc 0, queue wait < 1 s, run 1.83 min;
+`f3ocjQT6CcPH` (`demand_np04`) COMPLETED rc 0, wait 1 s, run 1.29 min;
+`f3ockWnUf1Ls` (`verify_np04`) COMPLETED rc 0, wait 1 s, run 49.5 s.
+Provenance: every job log shows `spack_env = …/tuolumne_beatnik_profiling`,
+`beatnik 4425v4b … profiling_level=2`, `canopy tmlhwf3 +profiling
+profiling_level=2`, and exe md5 `4d453207…`, equal to the staged
+`bin/profile_bubble` today; T3 changes no code, so the binary under test is
+T2's reviewed one. Re-read by the reviewer from `sp/t3_cap/*/<tag>.launch.log`:
+each ends with a real `done np=<n> N=483074 steps=3` line and its job log with
+`rc=0 … end=done`; every `end` line of both demand runs has
+`demand_saturated=0` and `demanded_max` 57572/57626/57600 (np 1) and
+46967/46962/47086 (np 4), so `D` = 57,626 and `C` = 262,144 = 2¹⁸ is the
+smallest power of two ≥ 4D = 230,504 and ≤ 671,088. `verify_np04`: `config`
+shows `m2l_op_count_cap=262144`, zero `M2L op count exceeded` lines, and
+`fb_count_cap=0 overflow_clears_max=0 fb_dropped=0 width_changes_max=0` on all
+three `end` lines. Failure direction, `sp/t2_check/smoke.launch.log` (same
+binary, cap 32768): 24 warnings, `fb_count_cap` 1834924/1836200. The step-2002
+lines of `verify_np04` and `smoke` are equal in `centroid_z`, `zmax`,
+`max|S|`, `minQ` and `minEdge`. The `step_wall_max_s` and stamp values in
+`## T3`'s tables match the logs. Data checks: non-comment `diff` of
+`large.args` against `profile.args` is exactly the three edits of Approach,
+"Runs"; `sp/stage/profile.args` `cmp`s equal to the committed file;
+`t3_demand.args` and `t3_verify.args` differ from their sources only in the
+edits `## T3` states. `profile.args` carries the SPDX block. Mechanical pass:
+no candidates.
+
+1. [nit] `tasks/steve-profiling.md:251-254` and `:678-679` (Approach, "Cost
+   estimates and queues", and T5j's **Submits**) still predict np 1 at about
+   47 min in `pbatch` and `-t` ≈ 75m. T3's measurements give `-t` 24 min for
+   np 1, which the unchanged queue rule sends to `pdebug`. The rule is
+   followed, not changed, and `## T3`'s **Affects:** already tells T5j; the
+   stale estimate text is for `write-prompt`'s reconciliation of T5j.
+2. [nit] `## T3`'s **Commits:** line describes its commit rather than naming
+   it (the section is in that commit); the SHA is `4672128`.
+
+**Affects:** none beyond what `## T3` already states (T5j uses T3's s/step and
+setup, so np 1 goes to `pdebug` with `-t` 24 min; finding 1).
