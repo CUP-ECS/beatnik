@@ -284,7 +284,8 @@ Figures, CSVs, `check_profile.txt` and the findings `README.md` go to
 
 ```
 /p/lustre5/stewartj/beatnik/sp/
-  stage/      COMMIT, bin/profile_bubble, bin/adaptive_mesh_bubble, profile.args, jobs/
+  stage/      COMMIT, bin/profile_bubble, bin/adaptive_mesh_bubble, profile.args,
+              t2_<variant>.args, t3_<variant>.args, jobs/
   logs/       job logs ({{name}}.{{jobid}}.log)
   t2_check/   T2's smoke and refusal runs
   t3_cap/     T3's cap measurement runs
@@ -513,15 +514,20 @@ binary was run; behaviour is T2's.
    the prefix differs from `spack -e ~/spack_envs/tuolumne_beatnik location -i beatnik`
    and from the production prefix.
 3. Stage `sp/stage/` (`COMMIT`, both binaries from `<prefix>/bin`, `jobs/`)
-   and `mkdir -p sp/logs`. Write `sp/t2_check/*.args`: `profile.args`'s
-   content with `--steps 2` and no cap option (default 32768), plus the
-   variants below.
+   and `mkdir -p sp/logs`. Write the check args files into the stage itself,
+   as `sp/stage/t2_<variant>.args`, because `sp_run.flux` takes the stage to
+   be the args file's directory
+   ([scripts/tuolumne/sp_run.flux:117-126](../scripts/tuolumne/sp_run.flux#L117-L126)).
+   `t2_smoke.args` is `profile.args`'s content with `--steps 2` and no cap
+   option (default 32768); the other variants are below.
 4. Submit, each from a `sp_run.n1.pdebug-15m.flux` copy at np 4, with
    outputs under `sp/t2_check/`:
-   1. `help`: args `--help`.
-   2. `smoke`: the 2-step args.
-   3. `bad_br`: the 2-step args with `--br-approximation direct`.
-   4. `bad_cap`: the 2-step args plus `--br-fmm-m2l-op-count-cap -1`.
+   1. `help`: `t2_help.args`, holding `--help`.
+   2. `smoke`: `t2_smoke.args`.
+   3. `bad_br`: `t2_bad_br.args`, the 2-step args with
+      `--br-approximation direct`.
+   4. `bad_cap`: `t2_bad_cap.args`, the 2-step args plus
+      `--br-fmm-m2l-op-count-cap -1`.
    5. `smoke` again into its populated directory, once (2) has finished.
 
 **Exit criterion:**
@@ -558,9 +564,9 @@ binary was run; behaviour is T2's.
 
 **Do:**
 
-1. Two jobs with the 2-step args extended to `--steps 3` and
-   `--br-fmm-m2l-op-count-cap 671088`: np 1 and np 4, pdebug 15m, into
-   `sp/t3_cap/demand_np01`, `demand_np04`.
+1. Two jobs with `sp/stage/t3_demand.args`, which is `t2_smoke.args` with
+   `--steps 3` and `--br-fmm-m2l-op-count-cap 671088`: np 1 and np 4,
+   pdebug 15m, into `sp/t3_cap/demand_np01`, `demand_np04`.
 2. `D` = the largest `demanded_max` over both runs and all steps. If
    `demand_saturated=1` anywhere, stop: the demand exceeds 2²⁰ keys, and the
    design's sizing does not hold (R1). Set `C` = the smallest power of two
