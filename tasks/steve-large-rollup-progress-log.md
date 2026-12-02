@@ -949,3 +949,105 @@ would not have given it.
 **Affects:** none: T4 is the last task. The design's status stays IN
 PROGRESS until a `review-task` sweep. The T3 review should see the
 `(login node)` label above, and the T4 review the `jobid = unknown` line.
+
+## T2 review
+
+**Verdict:** Passed
+**Reviewed:** `2b237c6^..2b237c6`
+**Evidence:** implementing session's jobs, output read. Every job ran
+`rb/stage/`, whose `COMMIT` (echoed in each job log) names dev `2b237c6`,
+production checkout `6389360` and the prefix `inrvs7n` md5s `a9944d9e…`
+(`adaptive_mesh_bubble`), `7dd6d6c8…` (`refine_checkpoint`). Scheduler record
+(`flux jobs -a`), queue wait / run time:
+
+| Job | Status, rc | Queue wait | Run | Showed |
+| --- | --- | --- | --- | --- |
+| `f3oSZJo3RFvf` (small run) | COMPLETED 0 | 61 s | 1.17 min | `[rb_compare] b4 rc=0 wall=48.7 end=t_end` |
+| `f3oSaVdCoKtB` (refine, k 4) | COMPLETED 0 | 41 s | 37.1 s | last line `… splits=4 V=1889->483074 F=3774->966144 t=3 step=2001 initial_min_edge=0.0031389491248951457` |
+| `f3oSaVmqu98j` (`c4`) | COMPLETED 0 | 2 min 1 s | 31.4 s | `[sl_run] c4 rc=0 wall=11.4 end=steps` |
+| `f3oSaVvFf4rB` (`c1`) | COMPLETED 0 | 2 min 23 s | 28.4 s | `[sl_run] c1 rc=0 wall=7.9 end=steps` |
+| `f3oSbkxVrtnT` (`c4` again) | FAILED 1 | 52 s | 20.4 s | `[sl_run] FAIL: …/rb/runs/c4 already holds checkpoints (*.h5); refusing to mix runs.`, `end=failure`, no launch |
+
+Both directions are present. Re-checked by the reviewer, read-only on the
+login node: all 100 small-run progress lines through step 1998 equal
+`rb4/noflip/b4.launch.log` in `V`, `F` and `centroid_z` as printed; `c1` and
+`c4` each print exactly steps 2002–2051 with `V = 1889` and `dt = 1.50e-03`
+on every line; `rb/runs/c4/` holds the seven checkpoints 2001, 2010–2050,
+2051. `sl_run.flux` differs from the reviewed `rb_compare_beatnik.flux` only
+in the BR argument, the required restart path, the dropped `--t-end`, the
+refusal order (both refusals before `mkdir`) and the names; `large.args`
+differs from `noflip.args` in exactly the five rows of "The large runs'
+arguments". SPDX present, `bash -n` passes, the `beatnik_exe|rev-parse` grep
+is empty. No findings.
+
+**Affects:** none
+
+## T3 review
+
+**Verdict:** Passed
+**Reviewed:** `e258eec^..e258eec`
+**Evidence:** login-node checks re-run by the reviewer (no job; the criterion
+needs none), `/usr/tce/bin/python3 -I scripts/tuolumne/sl_compare.py --stage
+rb/stage --run c1=rb/runs/c1 --run c4=<dir>` into a scratch `--out`:
+`c4=rb/runs/c4` exits 0, `1 pairs compared, 3 skipped; 0 non-finite numbers`,
+5.6 s, 270 MB; `c4=rb/t3_check/c4_eps` exits 1 with `argument parity: run c4
+(…/c4_eps/c4.launch.log) differs from …/large.args in --eps: 0.05 vs 0.04`
+and creates no `--out`; `c4=rb/t3_check/c4_split4` exits 1 naming
+`--restart-from …/split4/…, expected …/restart/…` and creates no `--out`.
+The `rb_compare.py` diff is the three-line `list_checkpoints` change only;
+`sl_compare.py` imports `rb_compare`'s functions and copies none. The T4 job
+later ran this file unchanged (md5 `4de36209…` echoed in its log).
+
+1. [nit] `scripts/tuolumne/sl_compare.py:14`, `:334` — the docstring says the
+   script "runs on the login node" and the report header hard-codes
+   `(login node)`. T4 ran it in pbatch, so `rb/report/sl_compare.md` (and its
+   copy in `reports/steve_large_rollup/`) says `in 1649.2 s (login node)`,
+   which is false. Rule: code and its output describe what is true
+   (CLAUDE.md). No number depends on it. Accepted; dropping the parenthesis
+   (or printing the hostname) is a one-line follow-up.
+
+**Affects:** none
+
+## T4j review
+
+**Verdict:** Passed
+**Reviewed:** no code (`6c73b2b` touches only `tasks/`)
+**Evidence:** submit task, verified without a job. The scheduler knows all
+three IDs, each COMPLETED with rc 0: `ld4` `f3oSjRCmtswd` (pdebug, wait 34 s,
+run 3.10 min), `ld1` `f3oSjRSop5ew` (pdebug, wait 65 s, run 8.91 min), `lf4`
+`f3oSjRhKu3io` (pbatch, wait 99 s, run 4.23 min). The staged `COMMIT` names
+`2b237c6`, the last commit that touched anything these jobs read (the later
+`e258eec` touches only the comparison scripts); each job log echoes it and the
+`split4` md5 `ed1d7438…`, which `MD5SUMS` confirms. The three job copies
+differ from `sl_run.flux` only in their `-q`/`-t` lines, and the script reads
+only from the stage and the restart path. No rebuild happened. The
+`flux batch` in place of `$TASKLOOP_SUBMIT` is recorded in the log with its
+reason. No findings.
+
+**Affects:** none
+
+## T4 review
+
+**Verdict:** Passed
+**Reviewed:** `54587e6^..54587e6`
+**Evidence:** implementing session's job, output read. `f3oSrwEkBbuH`,
+`scripts/tuolumne/sl_compare.flux`, pbatch, queue wait 28 s, run 27.9 min,
+COMPLETED 0; job log `rb/logs/sl_compare.f3oSrwEkBbuH.log` echoes the md5s of
+`sl_compare.py` (`4de36209…`), `rb_compare.py` (`2ec48d38…`) and
+`compare_output.py` (`dfe9536b…`), equal to those files at `54587e6` and at
+HEAD, and `COMMIT` (`2b237c6`). It ends `4 pairs compared, 0 skipped; 0
+non-finite numbers`, `/usr/bin/time` `Exit status: 0`, 27:29.70, 1,475,100 kB.
+The three audited runs end `rc=0 … end=steps` in their job logs (read by the
+reviewer), so no run needs a stop reason. `rb/report/sl_compare.md` carries
+all four pairs, and the log's `## T4` gives the `lf4/ld4` (1.456) and
+`ld1/ld4` (3.248) median ratios and the three setup walls. The report copy in
+`reports/steve_large_rollup/` is byte-identical to `rb/report/`. SPDX present,
+`bash -n` passes, the `beatnik_exe|rev-parse` grep is empty.
+
+1. [nit] `scripts/tuolumne/sl_compare.flux:90` — echoes `${FLUX_JOB_ID:-unknown}`,
+   which is unset in a batch shell, so the job log says `jobid = unknown`.
+   `sl_run.flux:142` uses `flux getattr jobid`, which works (its logs print
+   the ID). The ID is in the log file name, and the log records the departure.
+   Accepted.
+
+**Affects:** none
