@@ -1051,3 +1051,34 @@ all four pairs, and the log's `## T4` gives the `lf4/ld4` (1.456) and
    Accepted.
 
 **Affects:** none
+
+## Sweep
+
+**Verdict:** Passed
+**Reviewed:** `8d9fed6^..54587e6`
+**Evidence:** the feature adds no `regression` or `milestone` member (only the
+`unit`-tier `Beatnik_Example_02_refine_checkpoint_help`), so its end-to-end
+evidence is the five restarts and the comparison: `ld4` `f3oSjRCmtswd`, `ld1`
+`f3oSjRSop5ew`, `lf4` `f3oSjRhKu3io` (each `rc=0 … end=steps`, staged
+`COMMIT` `2b237c6`, the last code commit any of them read) and `sl_compare`
+`f3oSrwEkBbuH` (exit 0, `4 pairs compared, 0 skipped`, scripts at `54587e6`
+by md5), read as recorded in the `## T2`–`## T4` reviews. Cross-task checks:
+`git diff --stat 8d9fed6^ 54587e6 -- src tests` is empty; no task has a
+**Removes:**; everything added is used (`refine_checkpoint` by
+`sl_refine.flux`, `sl_refine.flux` and `sl_run.flux` by T2/T4j, `large.args`
+by every restart, `list_checkpoints`' `ext` by `sl_compare.py`,
+`sl_compare.py` by `sl_compare.flux`); SPDX in every new file; `bash -n` of
+each `sl_*.flux` passes; the `beatnik_exe|rev-parse` grep over them is empty;
+no `tasks/steve-large-rollup_*.md` prompt file remains. The mechanical pass
+over the whole range gave only the two candidates the T1 review dismissed.
+Conventions are applied alike across tasks: every batch script exports
+`BEATNIK_USE_PROD=1` and sources the resolver first, and every job echoes
+`COMMIT`. `sl_compare.flux` runs the comparison scripts from the checkout,
+with their md5s echoed, as T4's **Fill in** specifies. The design's Current
+state matches the code; its Known risks still read as open, so their
+outcomes (from T4's **Met.**) are recorded there with the status change.
+
+The T3 and T4 review nits (`(login node)` label, `jobid = unknown`) stand as
+accepted.
+
+**Affects:** none

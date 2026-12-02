@@ -1,6 +1,6 @@
 # Large roll-up benchmark — a refined restart of the rising bubble at t = 3.0
 
-**Status:** IN PROGRESS
+**Status:** COMPLETE
 
 ## Problem
 
@@ -768,17 +768,24 @@ under P1b's 0.5. But the edge in question is the global minimum, and
 `nonfinite` stop in `ld*` and `lf4` within the 50 steps while `c*` finish.
 Report the last finite step. A follow-up may raise the edge power or lower
 `--dt`; this design does not tune it.
+**Outcome:** did not occur. `ld1`, `ld4` and `lf4` end `end=steps` after 50
+steps, at `dt·μ/h² ≈ 0.30`.
 
 **R2 — the FMM does not fit 240 minutes, or runs out of memory, at 483,074
 vertices.** Never measured above 40,962. It presents as `end=cap` with fewer
 than 50 steps, or `rc≠0` with an allocation error. Report steps reached and
 s/step. The comparison runs over the common steps. If setup alone exceeds the
 cap, record the job log and stop: an FMM sizing task is its own design.
+**Outcome:** did not occur. `lf4` finishes 50 steps in 231.7 s (4.137 s/step
+median), with 2.04 GB peak RSS per rank. Canopy's M2L operator table fills its
+32,768-key cap, and the remaining pairs take the per-pair fallback path.
 
 **R3 — the direct-sum estimate is off.** Multi-rank direct scaling above 41k
 is unmeasured (`tasks/large_rollup.md:256-260`). If `ld1` exceeds pdebug's
 45 min it presents as `end=cap`. Report its steps and s/step, which is all T4
 needs.
+**Outcome:** did not occur. `ld1` reaches its last step in 512.8 s, at
+9.230 s/step median.
 
 **R4 — the refinement transient.** Refined vertices sit on flat coarse faces,
 so the discrete normals, curvatures and sheet strength at new vertices differ
@@ -788,19 +795,29 @@ of magnitude, while `centroid_z`, `volRel` and the shape rows (area, volume,
 `dr`) stay near round-off at step 2001. That pattern is the transient, not a
 solver defect. A defect looks like `ld1–ld4` or `ld4–lf4` growing beyond the
 coarse floor with no corresponding `c4–ld4` signal.
+**Outcome:** occurs as described. At step 2001 the `c4–ld4` shape rows are at
+round-off. The `max|S|` gap reaches `1.485e-3` and `total_circ_rel` is
+`1.721e-2`. There is no `minQ` gap, and `ld1–ld4` stays at round-off.
 
 **R5 — the restart state is not 1,887 vertices.** The small run is a fresh
 run with a new binary. Its `V` at `t = 3.0` is what it is, and the refined
 count is `256·V0 − 510` from that. T2's match against `rb4/noflip` catches a
 staging error. A difference there with an identical `src/` is a
 reproducibility finding to log, not to fix.
+**Outcome:** occurs in the count only. The restart has `V0 = 1889`, because
+step 2001 remeshes, so the refined count is 483,074. This is not a staging
+error: the small run matches `rb4/noflip`.
 
 **R6 — a production reinstall during these jobs.** Presents as `rc=135` with
 no solver message. Rerun that job, and do not install while any of these jobs
 is queued or running.
+**Outcome:** did not occur. No install runs while these jobs are queued or
+running.
 
 **R7 — the comparison is slow at this size.** `raycast` over 966,144 faces
 times 864 rays, and `rollup_observables` in numpy, are untested above about
 5,300 faces. If `sl_compare.py` takes too long or too much memory on the login
 node, run it inside a batch job. Record the wall. Do not subsample the mesh:
 the shape rows must be from the full checkpoints.
+**Outcome:** handled by `sl_compare.flux`, which runs the comparison in
+pbatch: 27.5 min and 1.48 GB peak RSS, on the full checkpoints.
