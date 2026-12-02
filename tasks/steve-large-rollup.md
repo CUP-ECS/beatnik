@@ -181,10 +181,10 @@ live (`N ≫ 6720`,
 
 ### Cost estimates
 
-- **Direct sum at about 482,600 vertices.** The only measurement above 41k is
+- **Direct sum at 483,074 vertices.** The only measurement above 41k is
   an estimate: 0.108 s/step at 40,962 vertices on HIP np1
   (`tasks/large_rollup.md:256-260`; multi-rank scaling above 41k is
-  unmeasured). Scaled by `(482,562/40,962)² ≈ 139`, that gives about
+  unmeasured). Scaled by `(483,074/40,962)² ≈ 139`, that gives about
   15 s/step on np1. On np4 the ring
   ([src/Beatnik_BRSolverDirect.hpp:100-106](../src/Beatnik_BRSolverDirect.hpp#L100-L106))
   gives about 4 s/step if it scales. So `ld1` is about 13 min and `ld4` about
@@ -195,7 +195,7 @@ live (`N ≫ 6720`,
 - **Coarse controls.** Under a minute each (0.024–0.028 s/step at 1,900–2,700
   vertices, `rising_bubble_python_beatnik.md` "Beatnik runs fit pdebug").
 - **Checkpoints.** About 16.2 MB at 40,962 vertices
-  (`tasks/large_rollup.md:143`), so about 190 MB at 482,562. Seven per refined
+  (`tasks/large_rollup.md:143`), so about 190 MB at 483,074. Seven per refined
   run.
 
 | Job | Queue, `-t` | Why |
@@ -319,8 +319,10 @@ no `reference/`. The report records the directory used. It is invoked as
   `dr` max/rms, rays missed. These are the same columns as
   `rb_report/rb_compare.md`. `shape_pair` runs with the pair's first-named
   run as A and tolerance 0 (`--checkpoint-every-time` is 0 in `large.args`),
-  so only A's checkpoints inside B's time span get a row. `ld4–lf4` and
-  `ld1–ld4` pair all seven checkpoints. `c4–ld4` has only the `t = 3.0` row,
+  so only A's checkpoints inside B's time span get a row. `ld1–ld4` pairs
+  all seven checkpoints. `ld4–lf4` pairs six: `lf4`'s step-2051 file
+  (`t = 3.003934`) ends before `ld4`'s (`3.003935`), so `ld4`'s step 2051 has
+  no row. `c4–ld4` has only the `t = 3.0` row,
   because `c4`'s later checkpoints lie past `ld4`'s last time.
 - **Pairs:** `ld4–lf4`, `ld1–ld4`, `c4–ld4`, `c1–c4`. A pair with a member
   absent is skipped and listed.
@@ -393,23 +395,30 @@ The report draws no pass/fail line. Its readings are:
 - The driver restarts with `--restart-from <h5>` through `RestartReader::load`.
   A failure to load throws before the mesh is read and never falls back to a
   cold start ([src/Beatnik_Restart.hpp:184-198](../src/Beatnik_Restart.hpp#L184-L198)).
-- FMM (`--br-approximation fmm`) has run at fixed connectivity up to icosphere
-  level 6 (40,962 vertices), never above.
+- FMM (`--br-approximation fmm`) has run at fixed connectivity at 483,074
+  vertices (`lf4`): 50 steps at 4.137 s/step median on np 4, 1.456× the
+  direct sum (`ld4`, 2.841 s/step). At that size Canopy's M2L operator table
+  fills its 32,768-key cap and the remaining pairs take the per-pair fallback
+  path; the launch log warns once per rank per BR evaluation.
 - `scripts/tuolumne/rb_compare_beatnik.flux` and `rb_compare.py` exist and are
   reviewed (`rising_bubble_python_beatnik-progress-log.md`, `## Sweep`).
   `rb_compare.py`'s tag set is fixed to `b1 b4 pd pt`; its
   `list_checkpoints` takes the extension from a run dict's `ext` when set.
 - `scripts/tuolumne/sl_compare.py` compares `c1 c4 ld1 ld4 lf4` per "The
-  comparison". It is proven on `c1`/`c4`; the `ld*`/`lf4` pairs have not run.
+  comparison". `scripts/tuolumne/sl_compare.flux` runs it on all five in a
+  pbatch job (about 27.5 min, 1.48 GB peak RSS).
 - The production install (`inrvs7n`, prefix
   `beatnik-develop-inrvs7nioprdxmrpgnpmsxjr7bfkn4dt`) is built from production
   checkout `6389360` and holds both executables (`adaptive_mesh_bubble` md5
   `a9944d9e…`, `refine_checkpoint` md5 `7dd6d6c8…`).
 - `/p/lustre5/stewartj/beatnik/rb/` holds `stage/` (both binaries from that
   prefix, `COMMIT`, `small.args`, `large.args`, `jobs/`), `logs/`, `small/`
-  (the `t = 0 → 3.0` run), `restart/`, `runs/c1`, `runs/c4`, T1's
-  `t1_check/` and T3's `t3_check/` (the passing report and the two edited
-  `c4` copies). `rb/report/` does not exist yet.
+  (the `t = 0 → 3.0` run), `restart/`, `runs/{c1,c4,ld1,ld4,lf4}` (each
+  50 steps, `end=steps`), `report/` (`sl_compare.{md,json}`, all four pairs),
+  T1's `t1_check/` and T3's `t3_check/` (the passing report and the two
+  edited `c4` copies). The summary for Steve and the team is
+  `reports/steve_large_rollup.md` (untracked), with copies of the report in
+  `reports/steve_large_rollup/`.
 - The restart state is `rb/restart/checkpoint_t00003p000000_step0002001.h5`:
   `t = 3.0`, step 2001, `V0 = 1889`, `F0 = 3774`. Step 2001 is a remesh step,
   so `V0` is two more than the step-1998 progress line's `V = 1887`.
@@ -697,9 +706,17 @@ their `-q`/`-t` lines. Pre-submit checks: the staged binaries' md5s equal
 of this user live and no production install pending. Nothing was rebuilt or
 restaged. Diffs, checks and queue state are in the log, `## T4j`.
 
-### T4 — audit, compare, report — **NOT STARTED**
+### T4 — audit, compare, report — **DONE**
 
 **Depends on:** T4j, T3.
+
+**Fill in:**
+- `scripts/tuolumne/sl_compare.flux`: runs `sl_compare.py` on the five runs
+  in a 1-node pbatch job (`-t 120m`), under `/usr/bin/time -v`, after echoing
+  the md5 of the three comparison scripts and the stage's `COMMIT`.
+- `reports/steve_large_rollup.md`, the summary for Steve and the team, with
+  copies of `sl_compare.md` and `sl_compare.json` in
+  `reports/steve_large_rollup/` (untracked, as `reports/` is).
 
 **Do:**
 1. For each of the five runs, record `rc`, `wall`, `end`, steps reached, last
@@ -710,7 +727,7 @@ restaged. Diffs, checks and queue state are in the log, `## T4j`.
 3. Append `## T4` to the log with:
    - the run table and the report's tables;
    - the readings of "The comparison";
-   - the measured direct s/step at 482,562 vertices at np 1 and np 4, set
+   - the measured direct s/step at 483,074 vertices at np 1 and np 4, set
      against the estimates of "Cost estimates".
 
 **Removes:** nothing.
@@ -723,6 +740,26 @@ restaged. Diffs, checks and queue state are in the log, `## T4j`.
 - Every run whose `end` is not `steps` is named with its stop reason and last
   step.
 
+**Met.** The three T4j jobs completed with exit code 0: `ld4`
+`f3oSjRCmtswd` `rc=0 wall=164.8 end=steps`, `ld1` `f3oSjRSop5ew` `rc=0
+wall=514.4 end=steps`, `lf4` `f3oSjRhKu3io` `rc=0 wall=231.7 end=steps`.
+Each job log echoes the `split4` md5 `ed1d7438…` and `COMMIT` with dev
+`2b237c6`, production `6389360`, `a9944d9e…` and `7dd6d6c8…`; each launch
+log restarts at step 2001 with `V=483074 F=966144` and prints steps
+2002–2051, ending `t=3.0039`. `c1` and `c4` (T2) also end `end=steps`, so no
+run ended `cap`, `solver_stop` or `failure`, and R1/R2 did not occur.
+`sl_compare.flux` (`54587e6`) ran as `f3oSrwEkBbuH` in pbatch: exit 0,
+27:29.7 wall, 1,475,100 kB peak RSS, `4 pairs compared, 0 skipped; 0
+non-finite numbers`, writing `rb/report/sl_compare.{md,json}`. Median s/step
+`lf4/ld4` 1.456 and `ld1/ld4` 3.248; setup walls `ld1` 51.079 s, `ld4`
+21.353 s, `lf4` 24.285 s. `ld4–lf4` has six shape rows, not seven: `lf4`'s
+step-2051 checkpoint (`t = 3.003934`) ends before `ld4`'s (`3.003935`), so
+tolerance-0 pairing leaves `ld4`'s step 2051 out. `bash -n` of the script
+passes, `grep -L SPDX-License-Identifier` prints nothing, and the
+`beatnik_exe|rev-parse` grep over `scripts/tuolumne/sl_*.flux` prints
+nothing. `reports/steve_large_rollup.md` and its copies exist. Tables and
+readings are in the log, `## T4`.
+
 ## Known risks
 
 **R1 — the refined runs are unstable.** At `dt·μ/h² ≈ 0.30` the start is
@@ -732,7 +769,7 @@ under P1b's 0.5. But the edge in question is the global minimum, and
 Report the last finite step. A follow-up may raise the edge power or lower
 `--dt`; this design does not tune it.
 
-**R2 — the FMM does not fit 240 minutes, or runs out of memory, at 482,562
+**R2 — the FMM does not fit 240 minutes, or runs out of memory, at 483,074
 vertices.** Never measured above 40,962. It presents as `end=cap` with fewer
 than 50 steps, or `rc≠0` with an allocation error. Report steps reached and
 s/step. The comparison runs over the common steps. If setup alone exceeds the
@@ -762,7 +799,7 @@ reproducibility finding to log, not to fix.
 no solver message. Rerun that job, and do not install while any of these jobs
 is queued or running.
 
-**R7 — the comparison is slow at this size.** `raycast` over 965,120 faces
+**R7 — the comparison is slow at this size.** `raycast` over 966,144 faces
 times 864 rays, and `rollup_observables` in numpy, are untested above about
 5,300 faces. If `sl_compare.py` takes too long or too much memory on the login
 node, run it inside a batch job. Record the wall. Do not subsample the mesh:

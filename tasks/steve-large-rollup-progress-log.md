@@ -695,3 +695,257 @@ the real arguments. The command used is the one in the table above.
 **Affects:** T4: none. All three jobs were accepted as specified, with no
 walltime or queue change. Their start and end times are in the job logs. If
 `lf4` starts later than the 1.06 h eta, the finish time moves with it.
+
+## T4
+
+**Commits:** `54587e6` (`scripts/tuolumne/sl_compare.flux`, committed before
+submission; the job ran the scripts at that commit); the commit that adds
+this entry (design doc **DONE**, stale-count and Current-state corrections,
+this log). `reports/steve_large_rollup.md` and `reports/steve_large_rollup/`
+are written and left untracked.
+
+**Jobs:** paths under `/p/lustre5/stewartj/beatnik/rb/`.
+
+| Job | Script | Job log | Output | Direction |
+| --- | --- | --- | --- | --- |
+| `f3oSrwEkBbuH` | `scripts/tuolumne/sl_compare.flux` (`54587e6`), pbatch `-t 120m`, 1 node, from the repo root | `logs/sl_compare.f3oSrwEkBbuH.log` | `report/sl_compare.md` (11,209 B), `report/sl_compare.json` (42,663 B) | pass: exit 0, `4 pairs compared, 0 skipped; 0 non-finite numbers; 1649.2 s` |
+| `f3oSjRCmtswd` (T4j) | `stage/jobs/sl_run.pdebug-30m.flux` | `logs/sl_run.f3oSjRCmtswd.log` | `runs/ld4/` | audited: `[sl_run] ld4 rc=0 wall=164.8 end=steps` |
+| `f3oSjRSop5ew` (T4j) | `stage/jobs/sl_run.pdebug-45m.flux` | `logs/sl_run.f3oSjRSop5ew.log` | `runs/ld1/` | audited: `[sl_run] ld1 rc=0 wall=514.4 end=steps` |
+| `f3oSjRhKu3io` (T4j) | `stage/jobs/sl_run.pbatch-240m.flux` | `logs/sl_run.f3oSjRhKu3io.log` | `runs/lf4/` | audited: `[sl_run] lf4 rc=0 wall=231.7 end=steps` |
+
+**Audit of the T4j jobs.** One `flux jobs -a` query on the three IDs:
+
+```
+  f3oSjRCmtswd sl_run       INACTIVE   COMPLETED     0 2026-12-01T15:18:03 2026-12-01T15:18:37 2026-12-01T15:21:44     3.102m
+  f3oSjRSop5ew sl_run       INACTIVE   COMPLETED     0 2026-12-01T15:18:03 2026-12-01T15:19:08 2026-12-01T15:28:03     8.908m
+  f3oSjRhKu3io sl_run       INACTIVE   COMPLETED     0 2026-12-01T15:18:04 2026-12-01T15:19:43 2026-12-01T15:23:58     4.225m
+```
+
+All three had finished; T4j's 18:38 PST estimate was far too long, because
+`lf4` started within 2 min and ran 4 min. Each job log was read whole. Their first
+140 lines (resolver summary, `spack find`, `COMMIT` echo) are byte-identical
+across the three. `rb/stage/COMMIT` and its echo in every job log name dev HEAD
+`2b237c6`, production checkout `6389360`, `a9944d9eee823439b66ba192e3912728`
+(`adaptive_mesh_bubble`) and `7dd6d6c80d5ed40e8c77a21b4160faf8`
+(`refine_checkpoint`). Every job log echoes `restart md5 =
+ed1d743881227ea607981f84aaa93ea7` for `restart/split4/checkpoint_t00003p000000_step0002001.h5`.
+Every launch log prints the driver banner `Beatnik 0.1.0 (6389360…)`,
+`restarted from …/split4/… at step=2001 t=3.000000 with V=483074
+F=966144`, and exactly 50 progress lines, steps 2002–2051. Each launch log
+also shows mpibind's one-GPU-per-rank binding (`ld1`: one task on GPUs
+0–3), the `libz.so.1` loader notice and the three `accepted for CLI
+compatibility and ignored` warnings that T2 saw. Nothing else appears, apart from the Canopy
+warning below. The `[sl_run]` argument echo equals `large.args` plus the BR flags,
+`--checkpoint-dir`, `--output` and `--restart-from`, which the comparison's
+parity check also confirms.
+
+**`lf4`'s Canopy warning.** `lf4.launch.log` holds 600 copies of
+`[Canopy] M2L op count exceeded cap 32768 (configured count cap 32768, byte
+budget 2147483648 B at 3200 B per key); remaining pairs route to fallback
+path.`, 12 before each of the 50 progress lines. `Canopy_DownwardSweep.hpp:2108-2124` warns once per
+M2L table build, so 12 per step is one per rank per build, consistent with
+three BR evaluations per step. Per that file's comment at `:296-305`, a pair refused
+a table column takes `M2LOverflow::PerPairTranslate`, the per-pair
+`m2l_translate`; `Canopy_CartesianTaylorBasis.hpp:1047` notes a test
+asserting the fused and fallback paths agree exactly. So it is a cost
+matter, not an accuracy one. `lf4` still ran at 1.456× `ld4`'s s/step.
+Whether a larger table makes it faster is an open question, outside this
+design (no FMM tuning).
+
+**Run table** (T4 **Do** step 1; last progress line of each run, peak
+`rss_kb` the largest rank's):
+
+| Run | rc | wall (s) | end | steps | `t` | `V` | `F` | `max\|S\|` | `minEdge` | `dt` | peak `rss_kb` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `c1` | 0 | 7.9 | steps | 2002–2051 (50) | 3.0750 | 1889 | 3774 | 6.61898e-01 | 0.0119 | 1.50e-03 | 868,016 |
+| `c4` | 0 | 11.4 | steps | 2002–2051 (50) | 3.0750 | 1889 | 3774 | 6.61898e-01 | 0.0119 | 1.50e-03 | 1,009,120 |
+| `ld1` | 0 | 514.4 | steps | 2002–2051 (50) | 3.0039 | 483074 | 966144 | 7.00325e-01 | 0.000719 | 7.88e-05 | 3,480,992 |
+| `ld4` | 0 | 164.8 | steps | 2002–2051 (50) | 3.0039 | 483074 | 966144 | 7.00325e-01 | 0.000719 | 7.88e-05 | 1,594,452 |
+| `lf4` | 0 | 231.7 | steps | 2002–2051 (50) | 3.0039 | 483074 | 966144 | 7.00348e-01 | 0.000719 | 7.88e-05 | 2,037,464 |
+
+Every run ended `end=steps`. None ended `cap`, `solver_stop` or `failure`,
+so R1, R2 and R3 did not occur and nothing is cut. `dt` in the refined runs
+goes from 7.86e-05 (step 2002) to 7.88e-05 (step 2051). With `minEdge =
+0.000719` and `μ = 0.002` that is `dt·μ/h² ≈ 0.30`, as "The large runs'
+arguments" planned.
+
+**The report** (`rb/report/sl_compare.md`; the runs table there lists
+`ld1`, `ld4`, `lf4` as `50 (39 distinct t)` progress lines and `c1`, `c4` as
+`50 (50 distinct t)`). In the refined runs the progress line prints `t` to
+four decimals while `dt ≈ 7.9e-5`, so several steps share a printed `t`,
+`series` keeps the later of each repeat, and the scalar pairs are matched on
+those rounded times (`## T3`, **Affects:**). Every `ld*`/`lf4` scalar gap
+below carries that caveat. The shape rows use the checkpoints' exact `time`,
+and the wall rows use every progress line by step.
+
+Scalars, `max |B − A|` over the common interval:
+
+| pair | t from | t to | n | centroid_z | zmax | volRel | max\|S\| | V | F | minQ | minEdge | dt |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ld4–lf4 | 3.0001 | 3.0039 | 39 | 1.000e-06 | 0.000e+00 | 1.210e-14 | 2.300e-05 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 1.000e-07 |
+| ld1–ld4 | 3.0001 | 3.0039 | 39 | 0.000e+00 | 0.000e+00 | 1.998e-15 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 |
+| c4–ld4 | 3.0015 | 3.0039 | 25 | 2.800e-05 | 2.667e-05 | 3.504e-11 | 1.485e-03 | 4.812e+05 | 9.624e+05 | 0.000e+00 | 1.078e-02 | 1.421e-03 |
+| c1–c4 | 3.0015 | 3.0750 | 50 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 |
+
+Scalars, `B − A` at the last common time:
+
+| pair | t | centroid_z | zmax | volRel | max\|S\| | V | F | minQ | minEdge | dt |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ld4–lf4 | 3.0039 | 0.000e+00 | 0.000e+00 | -4.440e-15 | 2.300e-05 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 |
+| ld1–ld4 | 3.0039 | 0.000e+00 | 0.000e+00 | 1.000e-15 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 |
+| c4–ld4 | 3.0039 | 2.800e-05 | 2.200e-05 | -3.504e-11 | 1.461e-03 | 4.812e+05 | 9.624e+05 | 0.000e+00 | -1.078e-02 | -1.421e-03 |
+| c1–c4 | 3.0750 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 |
+
+Shape and roll-up, every checkpoint pair:
+
+| pair | t_A | \|Δt\| | step A/B | V A/B | area_rel | volume_rel | rise | \|Δcenter\| | ring_R | ring_Z | roll_up_radius | max_height | total_circ_rel | max_Smag | dr max | dr rms | rays missed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ld4–lf4 | 3.0000 | 0.000e+00 | 2001/2001 | 483074/483074 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 240 |
+| ld4–lf4 | 3.0007 | 2.580e-08 | 2010/2010 | 483074/483074 | -2.159e-10 | -2.220e-16 | -3.421e-09 | 0.000e+00 | -2.936e-09 | -3.076e-09 | 2.305e-09 | -2.715e-08 | 4.239e-09 | -2.467e-08 | 3.110e-07 | 4.262e-08 | 240 |
+| ld4–lf4 | 3.0015 | 1.195e-07 | 2020/2020 | 483074/483074 | -2.785e-08 | 3.331e-15 | -2.333e-08 | 0.000e+00 | -8.069e-09 | -2.130e-08 | 4.950e-09 | -7.588e-08 | 8.869e-09 | 9.134e-06 | 6.656e-07 | 9.138e-08 | 240 |
+| ld4–lf4 | 3.0023 | 2.622e-07 | 2030/2030 | 483074/483074 | -7.540e-08 | -8.549e-15 | -5.537e-08 | 0.000e+00 | -1.459e-08 | -5.116e-08 | 7.255e-09 | -1.385e-07 | 7.190e-09 | 1.155e-05 | 1.027e-06 | 1.437e-07 | 240 |
+| ld4–lf4 | 3.0031 | 4.476e-07 | 2040/2040 | 483074/483074 | -1.406e-07 | -8.882e-16 | -9.807e-08 | 0.000e+00 | -2.234e-08 | -9.141e-08 | 9.204e-09 | -2.465e-07 | -6.636e-10 | 1.323e-05 | 1.395e-06 | 2.004e-07 | 240 |
+| ld4–lf4 | 3.0039 | 6.813e-07 | 2050/2050 | 483074/483074 | -2.267e-07 | 8.882e-16 | -1.527e-07 | 0.000e+00 | -3.149e-08 | -1.432e-07 | 1.076e-08 | -3.204e-07 | -1.456e-08 | 1.429e-05 | 1.769e-06 | 2.612e-07 | 240 |
+| ld1–ld4 | 3.0000 | 0.000e+00 | 2001/2001 | 483074/483074 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 1.665e-16 | 1.110e-16 | 0.000e+00 | 0.000e+00 | 0.000e+00 | -7.772e-16 | 0.000e+00 | 0.000e+00 | 240 |
+| ld1–ld4 | 3.0007 | 0.000e+00 | 2010/2010 | 483074/483074 | 0.000e+00 | -2.220e-16 | -1.110e-16 | 0.000e+00 | 0.000e+00 | 2.220e-16 | -2.776e-17 | 0.000e+00 | 2.220e-16 | -5.551e-16 | 2.220e-16 | 2.548e-17 | 240 |
+| ld1–ld4 | 3.0015 | 0.000e+00 | 2020/2020 | 483074/483074 | -1.110e-16 | 4.441e-16 | 1.110e-16 | 0.000e+00 | 5.551e-17 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 2.109e-15 | 4.441e-16 | 3.377e-17 | 240 |
+| ld1–ld4 | 3.0023 | 0.000e+00 | 2030/2030 | 483074/483074 | 0.000e+00 | 2.220e-16 | -2.220e-16 | 0.000e+00 | -1.110e-16 | -2.220e-16 | 0.000e+00 | 0.000e+00 | 2.220e-16 | 1.221e-15 | 5.274e-16 | 4.360e-17 | 240 |
+| ld1–ld4 | 3.0031 | 0.000e+00 | 2040/2040 | 483074/483074 | 0.000e+00 | -3.664e-15 | 6.661e-16 | 0.000e+00 | 0.000e+00 | -2.220e-16 | -2.776e-17 | 0.000e+00 | -2.220e-16 | 2.442e-15 | 6.106e-16 | 4.855e-17 | 240 |
+| ld1–ld4 | 3.0039 | 0.000e+00 | 2050/2050 | 483074/483074 | 0.000e+00 | 8.882e-16 | -3.331e-16 | 0.000e+00 | -1.110e-16 | -2.220e-16 | 0.000e+00 | 0.000e+00 | -2.220e-16 | 1.998e-15 | 4.718e-16 | 5.020e-17 | 240 |
+| ld1–ld4 | 3.0039 | 0.000e+00 | 2051/2051 | 483074/483074 | 0.000e+00 | -4.441e-16 | -2.220e-16 | 0.000e+00 | 1.110e-16 | 0.000e+00 | -2.776e-17 | 0.000e+00 | -2.220e-16 | 1.110e-15 | 5.551e-16 | 5.770e-17 | 240 |
+| c4–ld4 | 3.0000 | 0.000e+00 | 2001/2001 | 1889/483074 | -4.441e-16 | -4.219e-15 | -3.275e-14 | 1.931e-04 | -3.700e-04 | 1.534e-04 | -3.487e-04 | 0.000e+00 | 1.721e-02 | 3.062e-02 | 2.776e-16 | 8.610e-17 | 240 |
+| c1–c4 | 3.0000 | 0.000e+00 | 2001/2001 | 1889/1889 | 0.000e+00 | 0.000e+00 | 1.110e-16 | 0.000e+00 | -5.551e-17 | 0.000e+00 | -2.776e-17 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 240 |
+| c1–c4 | 3.0135 | 0.000e+00 | 2010/2010 | 1889/1889 | 0.000e+00 | -2.220e-16 | 2.442e-15 | 0.000e+00 | 0.000e+00 | -2.220e-16 | -2.776e-17 | 0.000e+00 | 0.000e+00 | -3.331e-16 | 1.110e-16 | 1.652e-17 | 240 |
+| c1–c4 | 3.0285 | 0.000e+00 | 2020/2020 | 1889/1889 | -1.110e-16 | 2.220e-16 | 4.441e-16 | 0.000e+00 | -5.551e-17 | 1.110e-16 | -2.776e-17 | 0.000e+00 | -2.220e-16 | -4.441e-16 | 1.665e-16 | 2.944e-17 | 240 |
+| c1–c4 | 3.0435 | 0.000e+00 | 2030/2030 | 1889/1889 | 2.220e-16 | -4.441e-16 | 1.998e-15 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | -2.220e-16 | 3.331e-16 | 4.355e-17 | 239 |
+| c1–c4 | 3.0585 | 0.000e+00 | 2040/2040 | 1889/1889 | 0.000e+00 | 0.000e+00 | 6.661e-16 | 0.000e+00 | -5.551e-17 | -2.220e-16 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 0.000e+00 | 5.551e-16 | 5.692e-17 | 234 |
+| c1–c4 | 3.0735 | 0.000e+00 | 2050/2050 | 1889/1889 | 0.000e+00 | 0.000e+00 | -1.110e-16 | 0.000e+00 | -5.551e-17 | 0.000e+00 | 2.776e-17 | 0.000e+00 | 0.000e+00 | -1.110e-16 | 8.327e-16 | 7.907e-17 | 229 |
+| c1–c4 | 3.0750 | 0.000e+00 | 2051/2051 | 1889/1889 | 0.000e+00 | -2.220e-16 | 5.551e-16 | 0.000e+00 | 5.551e-17 | 1.110e-16 | 2.776e-17 | 0.000e+00 | -2.220e-16 | -2.220e-16 | 8.327e-16 | 8.228e-17 | 229 |
+
+Wall time (`c1`/`c4` rows are stamp-loop bounds, ≤ 10 ms/step, `## T2`; not
+solver cost and not quoted as measurements):
+
+| run | step_0 | step last | steps | setup (s) | s/step median | s/step mean | intervals | wall to last step (s) | wall/(step − step_0) | peak rss_kb (per rank) | note |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| c1 | 2001 | 2051 | 50 | 7.513 | 2.843e-03 | 8.422e-03 | 49 | 7.925 | 1.585e-01 | 868016 | stamp-loop-limited (≤ 10 ms/step bound), not solver cost |
+| c4 | 2001 | 2051 | 50 | 10.894 | 3.404e-03 | 9.885e-03 | 49 | 11.379 | 2.276e-01 | 1009120 | stamp-loop-limited (≤ 10 ms/step bound), not solver cost |
+| ld1 | 2001 | 2051 | 50 | 51.079 | 9.230e+00 | 9.422e+00 | 49 | 512.752 | 1.026e+01 | 3480992 |  |
+| ld4 | 2001 | 2051 | 50 | 21.353 | 2.841e+00 | 2.917e+00 | 49 | 164.310 | 3.286e+00 | 1594452 |  |
+| lf4 | 2001 | 2051 | 50 | 24.285 | 4.137e+00 | 4.218e+00 | 49 | 230.988 | 4.620e+00 | 2037464 |  |
+
+Ratios:
+
+| ratio | median s/step | last common step | wall num (s) | wall den (s) | wall to common step | note |
+| --- | --- | --- | --- | --- | --- | --- |
+| lf4/ld4 | 1.456 | 2051 | 230.988 | 164.310 | 1.406 |  |
+| ld1/ld4 | 3.248 | 2051 | 512.752 | 164.310 | 3.121 |  |
+| c1/c4 | 0.8351 | 2051 | 7.925 | 11.379 | 0.6965 | stamp-loop-limited (≤ 10 ms/step bound), not solver cost |
+
+`ld4–lf4` has six shape rows where the design said seven. `lf4`'s checkpoint
+times fall slightly behind `ld4`'s: the shape rows' `|Δt|` grows to
+`6.813e-07` at step 2050, and the step-2051 file names read `…003p003934…`
+(`lf4`) against `…003p003935…` (`ld4`). With tolerance 0, only A's checkpoints inside B's
+span get a row, so `ld4`'s step 2051 at `t = 3.003935` lies past `lf4`'s last
+`3.003934`. That is the designed behaviour of `shape_pair`. The design's
+"The comparison" now says six.
+
+**Readings** ("The comparison").
+
+- *`ld4–lf4` against `ld1–ld4`: the FMM's error against the rank floor.* The
+  rank floor is round-off: `ld1–ld4` shape rows are at most `6.106e-16` in
+  `dr max` (step 2040) and `2.442e-15` in `max_Smag`. Scalar
+  gaps are `0` except `volRel` (`1.998e-15`). The FMM's gap is about ten orders
+  above it and grows steadily with time. `dr max` goes `3.110e-07` (step 2010) →
+  `1.769e-06` (step 2050), `dr rms` `4.262e-08` → `2.612e-07`, `area_rel`
+  `-2.159e-10` → `-2.267e-07`, `max_Smag` up to `1.429e-05`. The volume stays at
+  round-off (`volume_rel` ≤ `8.549e-15`) and the checkpoint `|Δt|` reaches
+  `6.813e-07` by step 2050. In the scalars, `max|S|` differs by at most `2.300e-05`
+  against `max|S| ≈ 0.700` (launch logs), about 3e-5 relative. `centroid_z`'s
+  `1.000e-06` and `dt`'s `1.000e-07` are one unit in the last printed digit, and
+  `zmax`, `minQ` and `minEdge` agree as printed. All are matched on 4-decimal `t`
+  (above). None of these is the relative velocity error that the milestone claim
+  `τ_A = 1.5e-3` bounds, and the report measures no velocity. Read only as
+  context: the position and `max|S|` gaps after 50 steps are at the 1e-6 and
+  3e-5 relative scales.
+- *`c4–ld4` against `c1–c4`: refinement against the floor (R4).* `c1–c4` is
+  zero in every scalar column and at most `2.442e-15` in the shape rows. At
+  step 2001 `c4–ld4` has the shape at round-off: `area_rel` `-4.441e-16`,
+  `volume_rel` `-4.219e-15`, `rise` `-3.275e-14`, `dr max` `2.776e-16`, `dr rms`
+  `8.610e-17`. This is the identical piecewise-flat surface. The roll-up
+  observables built from vertex fields differ: `total_circ_rel` `1.721e-02`,
+  `max_Smag` `3.062e-02`, `ring_R` `-3.700e-04`, `|Δcenter|` `1.931e-04`. In the
+  scalars over `t = 3.0015–3.0039` (25 times, from `c4`'s first progress line),
+  `max|S|` differs by up to `1.485e-03`, `centroid_z` by `2.800e-05`, `volRel` by
+  `3.504e-11`. `minQ` is equal (0.691). `V`, `F`, `minEdge` and `dt` differ by
+  construction. This is R4's pattern: a `max|S|` gap and roll-up observables
+  orders of magnitude above the zero floor, with the geometry at round-off at
+  step 2001. It is the refinement transient, not a defect. The `minQ` gap that
+  R4 anticipated did not appear. And `ld1–ld4` and `ld4–lf4` show no growth
+  that lacks a `c4–ld4` counterpart: `ld1–ld4` stays at round-off.
+
+**Measured direct cost at 483,074 vertices against "Cost estimates".**
+
+| | estimate | measured (median s/step) | wall to step 2051 |
+| --- | --- | --- | --- |
+| `ld1`, direct, np 1 | about 15 s/step, about 13 min | 9.230 s/step | 512.752 s (8.5 min) |
+| `ld4`, direct, np 4 | about 4 s/step, about 4 min | 2.841 s/step | 164.310 s (2.7 min) |
+| `lf4`, FMM, np 4 | 15–40× direct, 50–135 min | 4.137 s/step (1.456× `ld4`) | 230.988 s (3.9 min) |
+
+The direct sum costs 0.61× the `(V/40,962)²` scaling of the 0.108 s/step
+measurement on np 1, and np 4 is 3.248× faster than np 1. The FMM's 50–135
+min estimate is off by more than an order of magnitude, low by 13–35×: at
+this size it costs 1.456× the direct sum, not 15–40×. The direct ring's
+cost is expected to scale as V², and the FMM's roughly as V. The level 4–6 ratio behind the
+estimate was measured at 2,562–40,962 vertices, where the direct sum is cheap.
+Setup walls: `ld1` 51.079 s, `ld4` 21.353 s, `lf4` 24.285 s (launch start to
+the step-2002 line: load, startup checkpoint, first step). Checkpoints are
+190,349,432 B each, seven per refined run.
+
+**The compare job against T3's R7 estimate.** T3 estimated about an hour and
+about 1 GB. The job took 27:29.70 of `/usr/bin/time` wall (1,649.8 s by the
+script's stamps; the script's own clock 1,649.2 s) and 1,475,100 kB peak RSS
+(about 1.48 GB). `/usr/bin/time` reports 19,042.95 s user at 1186 % CPU,
+so numpy ran threaded on the exclusive node. By phase: headers 8.0 s,
+`ld4–lf4` shape 795.4 s, `ld1–ld4` 801.5 s, `c4–ld4` 38.8 s, `c1–c4` 3.6 s.
+That is 19,043 CPU-seconds, about 5.3 h on one core, which a login node
+would not have given it.
+
+**Decisions taken as given** (from the task prompt, not reopened):
+- `sl_compare.py` runs in a batch job, not on the login node:
+  `scripts/tuolumne/sl_compare.flux`, 1 node, `-q pbatch`, `-t 120m`,
+  `--bank=unm`, `--output=/p/lustre5/stewartj/beatnik/rb/logs/{{name}}.{{jobid}}.log`,
+  the BSD-3-Clause/SPDX block, `sl_run.flux`'s preamble (`beatnik_find_repo`,
+  `BEATNIK_USE_PROD=1`, resolver sourced before anything else). It runs
+  `/usr/tce/bin/python3 -I` on the invocation of "The comparison" (five
+  `--run`s, `--stage`, `--out rb/report`, `--reference` at its default) under
+  `/usr/bin/time -v`, in the batch shell with no `flux run`, GPU or binding.
+  It holds no `git rev-parse` or `beatnik_exe`, and it echoes the md5 of
+  `sl_compare.py` (`4de36209…`), `rb_compare.py` (`2ec48d38…`),
+  `tests/regression_tests/compare_output.py` (`dfe9536b…`) and the stage's
+  `COMMIT`. It was committed (`54587e6`) before submission. The reason for
+  pbatch is that T3's estimate of about an hour exceeds pdebug's 45 m cap.
+- The summary report goes to `reports/steve_large_rollup.md`, with copies of
+  `sl_compare.md` and `sl_compare.json` in `reports/steve_large_rollup/`,
+  mirroring `reports/python_vs_beatnik.md`. It is written for Steve and the
+  team, takes every number from `rb/report/sl_compare.md` or a launch log, is
+  left untracked, and is named in T4's **Fill in:**.
+- `rb/runs/`, `rb/restart/` and `rb/stage/` were not written. Nothing was
+  rerun or resubmitted, and `sl_compare.py` and `rb_compare.py` are unchanged.
+
+**Findings for the T3 review** (not fixed here, per the T4 prompt):
+- `sl_compare.md`'s header line says `Generated … in 1649.2 s (login node).`
+  The text is fixed at `sl_compare.py:334`, and its docstring (`:14`) says it
+  "runs on the login node". This run was in pbatch. The label is wrong, though
+  no number depends on it.
+- It does not affect the tables, so T4 did not stop on it.
+
+**Departures from the Do steps.**
+- `sl_compare.flux` prints `[sl_compare] jobid = unknown`: `FLUX_JOB_ID` is
+  not set in the batch shell. The job ID is in the job log's file name and in
+  this entry. The script is left as it ran, so the log matches `54587e6`.
+- `sl_compare.flux` is mode 755, while `sl_run.flux` is 644. It is submitted
+  with `flux batch`, so the mode does not matter.
+
+**Affects:** none: T4 is the last task. The design's status stays IN
+PROGRESS until a `review-task` sweep. The T3 review should see the
+`(login node)` label above, and the T4 review the `jobid = unknown` line.
