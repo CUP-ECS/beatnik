@@ -492,9 +492,12 @@ inline OptionTable buildOptionTable( ClArgs& cl )
     //          live far field needs N >> pi*(sqrt3/theta)^2 * ncrit, i.e.
     //          N >> 6720 at these defaults. Below that the FMM is a direct
     //          sum with bookkeeping, silently and at full accuracy.
-    // The FMM-only knobs (basis, max_depth, the softening floor, the
-    // partitioner and bounding-box tolerances, the operator byte budget) have
-    // no CLI option by design; they are defaulted in `FmmParams`.
+    // One FMM-only knob has an option: `--br-fmm-m2l-op-count-cap` sets
+    // `FmmParams::m2l_op_count_cap`, below. The others (basis, max_depth, the
+    // softening floor, the partitioner and bounding-box tolerances, the
+    // operator byte budget, `quantize_root_half_width` and the remaining
+    // switches) have no CLI option by design; they are defaulted in
+    // `FmmParams`.
     t["br-treecode-theta"] = { OptionArity::Value,
                                [&fmm]( const std::vector<std::string>& v ) {
                                    fmm.mac_theta = parseDoubleValue(
@@ -513,6 +516,20 @@ inline OptionTable buildOptionTable( ClArgs& cl )
                                        "br-treecode-ncrit", v[0] );
                                },
                                false };
+    // Per-rank cap on the number of M2L operator keys Canopy's table holds.
+    // No Python counterpart. 0 is legal (every pair takes the per-pair
+    // fallback); a negative value is rejected here, naming the option.
+    t["br-fmm-m2l-op-count-cap"] = {
+        OptionArity::Value,
+        [&fmm]( const std::vector<std::string>& v ) {
+            const int cap =
+                parseIntValue( "br-fmm-m2l-op-count-cap", v[0] );
+            if ( cap < 0 )
+                throw std::invalid_argument(
+                    "--br-fmm-m2l-op-count-cap must be >= 0, got " + v[0] );
+            fmm.m2l_op_count_cap = cap;
+        },
+        false };
     t["bernoulli-scalar-mode"] = {
         OptionArity::Value,
         [&zm]( const std::vector<std::string>& v ) {
@@ -1121,6 +1138,9 @@ inline void printSchema( std::ostream& os )
 "                                       the gradient. Passing 2 still\n"
 "                                       gives 2.\n"
 "  --br-treecode-ncrit INT              -> FMM leaf occupancy (64)\n"
+"  --br-fmm-m2l-op-count-cap INT        per-rank M2L operator-key cap; keys\n"
+"                                       past it take the per-pair fallback;\n"
+"                                       0 = no table, <0 rejected (32768)\n"
 "  --br-cluster-count INT               IGNORED (Python `clustered` only)\n"
 "  --br-near-radius FLOAT               IGNORED (Python local/clustered only)\n"
 "  --br-near-factor FLOAT               IGNORED (Python local/clustered only)\n"

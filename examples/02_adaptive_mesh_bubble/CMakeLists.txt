@@ -79,7 +79,22 @@ set_tests_properties(Beatnik_Example_02_refine_checkpoint_help PROPERTIES
   LABELS unit
   PASS_REGULAR_EXPRESSION "Usage: refine_checkpoint")
 
+# profile_bubble: restart, advance --steps steps and print per-step timer and
+# FarFieldDiagnostics records; writes no checkpoint. Takes the driver's command
+# line through InputFile.hpp; see the file comment.
+add_executable(profile_bubble profile_bubble.cpp)
+target_link_libraries(profile_bubble Beatnik)
+target_include_directories(profile_bubble
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+# Same smoke check as the driver's: `--help` exits 0 and prints the usage.
+add_test(NAME Beatnik_Example_02_profile_bubble_help
+  COMMAND profile_bubble --help)
+set_tests_properties(Beatnik_Example_02_profile_bubble_help PROPERTIES
+  LABELS unit
+  PASS_REGULAR_EXPRESSION "Usage: profile_bubble")
+
 if(Beatnik_INSTALL_EXAMPLES)
-  install(TARGETS adaptive_mesh_bubble refine_checkpoint
+  install(TARGETS adaptive_mesh_bubble refine_checkpoint profile_bubble
           RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()

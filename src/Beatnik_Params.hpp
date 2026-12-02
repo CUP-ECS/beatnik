@@ -139,7 +139,8 @@ struct ZModelParams
  * which Beatnik replaces with Canopy's FMM. The three treecode knobs are still
  * accepted at the CLI (so a Python command line runs) and are mapped onto the
  * three members below that have a counterpart; everything else here is
- * FMM-only and has no CLI option. **The numbers do not transfer uniformly**,
+ * FMM-only, and of it only `m2l_op_count_cap` has a CLI option
+ * (`--br-fmm-m2l-op-count-cap`). **The numbers do not transfer uniformly**,
  * and each of the three fails differently — the per-knob comments say which
  * way. `mac_theta` and `ncrit` denote the same quantity in both algorithms and
  * keep the reference's values; `order` denotes the same quantity but not the
@@ -408,8 +409,8 @@ struct FmmParams
     /// table may hold. Default 32768, which is Canopy's own `M2L_OP_COUNT_CAP`
     /// and therefore the cap that has always been in force, so every
     /// configuration leaving this alone keeps today's overflow set bit for bit.
-    /// Reaches `FmmConfig::m2l_op_count_cap`. No CLI option and no Python
-    /// counterpart, exactly as `m2l_op_table_byte_budget` above has none.
+    /// Reaches `FmmConfig::m2l_op_count_cap`. Example 02 sets it with
+    /// `--br-fmm-m2l-op-count-cap`; it has no Python counterpart.
     ///
     /// **This is the cap that binds**, and it is why it is configurable at all.
     /// Under `FarFieldBasis::CartesianTaylor` the M2L operator keys carry the
@@ -422,10 +423,11 @@ struct FmmParams
     /// mixes two code paths.
     ///
     /// **Two edges, stated here because `FmmParams` does not police them.** A
-    /// negative value raises `std::runtime_error` from
+    /// negative value given as `--br-fmm-m2l-op-count-cap` is rejected by
+    /// example 02's parser, naming the option. A negative programmer's
+    /// literal raises `std::runtime_error` from
     /// `DownwardSweep::set_m2l_op_count_cap()` inside the `Canopy::Solver`
-    /// constructor rather than clamping, and Beatnik lets it: with no CLI
-    /// option the only route to one is a programmer's literal, Canopy already
+    /// constructor rather than clamping, and Beatnik lets it: Canopy already
     /// rejects it, and the byte budget beside it is likewise unvalidated here.
     /// And **0 is legal** — it admits no column and puts every pair on the
     /// overflow path. Canopy's test-only `with_laplace_solve` convention, in
@@ -436,7 +438,7 @@ struct FmmParams
     /// Round the root cell's half-width **up to a power of two** at every
     /// Canopy tree build, keeping its centre. Reaches
     /// `FmmConfig::quantize_root_half_width`. No CLI option and no Python
-    /// counterpart, like the two table knobs above.
+    /// counterpart.
     ///
     /// **Why it is on.** Under `FarFieldBasis::CartesianTaylor` the M2L
     /// operators depend on the root width, and Canopy empties its whole
@@ -462,7 +464,7 @@ struct FmmParams
 
     /// Assemble Canopy's per-tree M2L operator table on the device. Reaches
     /// `FmmConfig::device_op_table_assembly`. No CLI option and no Python
-    /// counterpart, like the knobs above.
+    /// counterpart, like `quantize_root_half_width` above.
     ///
     /// On, Canopy keeps a device copy of its operator cache, uploads only the
     /// columns built since the last interaction-list build, and gathers the

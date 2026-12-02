@@ -334,6 +334,58 @@ re-partitions the input. On tuolumne,
 [scripts/tuolumne/sl_refine.flux](scripts/tuolumne/sl_refine.flux) runs a
 staged copy at 4 ranks.
 
+##### Profiling a restart: `profile_bubble`
+
+Example 02 builds a third executable, `profile_bubble`, that profiles the FMM
+path step by step. It takes `adaptive_mesh_bubble`'s exact command line,
+restarts from `--restart-from`, calls `Solver::advanceOneStep()` `--steps`
+times, and prints timer and diagnostic records on rank 0. It writes no
+checkpoint.
+
+```
+profile_bubble <adaptive_mesh_bubble options> --br-approximation fmm --no-dynamic-remesh --refine-every 0 --restart-from <checkpoint.h5>
+profile_bubble --help
+```
+
+- **Refusals.** Before setup it exits non-zero with `profile_bubble: error:`
+  naming the option for: a `--br-approximation` that does not map to `fmm`;
+  no `--restart-from`; a non-empty `--checkpoint-dir`; `--dynamic-remesh`; or
+  `--refine-every` other than 0. After each step it fails if the state is
+  non-finite, if the global vertex or face count changed, or if a Beatnik and
+  a Canopy timer key share a name. Every rank agrees on the exit status.
+- **What a step measures.** It snapshots Beatnik's and Canopy's
+  `timer_totals()` and the driving solver's cumulative `FarFieldDiagnostics`
+  counters, fences, barriers, times `advanceOneStep()`, fences, and
+  differences. The key set is the union over ranks, a missing key reading as
+  0, plus `drv_step_wall`. Canopy's own tables are switched off with
+  `Canopy::Profiling::set_reporting(false)`.
+- **Units.** Every timer value is the step's **total in seconds**, summed over
+  its `evals` BR evaluations (3 under TVD-RK3), not a per-evaluation figure.
+- **Records.** `<ctx>` is
+  `np=<ranks> N=<global V> state=<first|steady> sample=<k> step=<solver step>`,
+  with `state=first` for the first sample. `config` and `end` are each one
+  line:
+
+  ```
+  ### BEATNIK_PROFILE config np=<n> N=<V> F=<F> basis=cartesian_taylor order=<p> theta=<t> ncrit=<n> quantize_root=<0|1> m2l_op_count_cap=<C> steps=<n> restart=<path> t0=<t> step0=<n> exec_space=<name> canopy_profiling_level=<L> beatnik_profiling_level=<L>
+  ### BEATNIK_PROFILE begin <ctx>
+  PROFILE_RANKS <ctx> key=<k> v=<rank0>,<rank1>,...
+  PROFILE_TIMER <ctx> key=<k> min_s=<> max_s=<> mean_s=<>
+  ### BEATNIK_PROFILE end <ctx> evals=<e> maint_setup=<> maint_migrate=<> maint_rebalance=<> maint_rebuild=<> keys_built_max=<> op_cache_size_max=<> op_cap_min=<> demanded_max=<> demand_saturated=<0|1> width_changes_max=<> overflow_clears_max=<> fb_range_guard=<> fb_count_cap=<> fb_dropped=<> m2l_pairs=<> m2l_fallback=<> p2p_frac=<> occupied_depths_max=<> v_owned_min=<> v_owned_max=<> step_wall_max_s=<>
+  ### BEATNIK_PROFILE done np=<n> N=<V> steps=<n>
+  ```
+
+  `evals`, `maint_*`, `keys_built_max`, `width_changes_max` and
+  `overflow_clears_max` are deltas over the step; `_max` and `_min` reduce
+  over ranks. `fb_*`, `m2l_*` and `p2p_frac` are the global values of the
+  step's last evaluation, and a field not compiled in prints `-1`. A binary
+  without Canopy profiling has no Canopy keys and prints
+  `canopy_profiling_level=0`; one below Beatnik profiling level 2 has no
+  `ff_*` keys.
+
+On tuolumne, [scripts/tuolumne/sp_run.flux](scripts/tuolumne/sp_run.flux) runs
+a staged copy from the profiling env (`tasks/steve-profiling.md`).
+
 ##### Source quadrature: only `vertex` is implemented
 
 `--source-quadrature` accepts all three of the Python's values — `face`,
@@ -397,17 +449,19 @@ implement and it isolates bugs in the rest of the code from the far-field solver
 
 ###### FMM tunables
 
-The three `--br-treecode-*` options are the only CLI surface on the FMM path; the
-rest of Canopy's configuration is defaulted in `FmmParams`
-([src/Beatnik_Params.hpp](src/Beatnik_Params.hpp)) and has no CLI option by
-design. **A treecode number and an FMM number of the same name are not
-interchangeable**, and the three differ in *how* they fail to transfer:
+The three `--br-treecode-*` options and `--br-fmm-m2l-op-count-cap` are the only
+CLI surface on the FMM path; the rest of Canopy's configuration is defaulted in
+`FmmParams` ([src/Beatnik_Params.hpp](src/Beatnik_Params.hpp)) and has no CLI
+option by design. **A treecode number and an FMM number of the same name are not
+interchangeable**, and the three treecode options differ in *how* they fail to
+transfer:
 
 | CLI option | `FmmParams` member | Default | Transfers from the treecode? |
 | --- | --- | --- | --- |
 | `--br-treecode-theta` | `mac_theta` | 0.3 | **Yes.** Same opening angle; the Python's value is kept. |
 | `--br-treecode-order` | `order` | **3** (Python: 2) | **Quantity yes, accuracy no** — see below. Only the built orders are accepted; see *Which basis and order are built*. |
 | `--br-treecode-ncrit` | `ncrit` | 64 | **Yes**, but only at production vertex counts — see below. |
+| `--br-fmm-m2l-op-count-cap` | `m2l_op_count_cap` | 32768 | **No Python counterpart.** Per-rank cap on the M2L operator keys Canopy's table holds; see the `m2l_op_count_cap` row below. A negative value is rejected at parse time, naming the option; 0 is accepted. |
 
 `order` is the one place the "names and defaults match exactly" promise breaks.
 The reference treecode has no target-side expansion, so its order-2 *velocity*
@@ -433,7 +487,7 @@ $N \gg 105\cdot\texttt{ncrit}$ — that is $N \gg 6720$ at these defaults. Below
 that the FMM is a direct sum with FMM bookkeeping around it: it agrees with the
 direct solver to round-off, at any order, silently.
 
-The FMM-only members, none of which has a CLI option:
+The FMM-only members. Only `m2l_op_count_cap` has a CLI option:
 
 | `FmmParams` member | Default | Canopy `FmmConfig` member | What it is |
 | --- | --- | --- | --- |
@@ -445,7 +499,7 @@ The FMM-only members, none of which has a CLI option:
 | `imbalance_tolerance` | 0.10 | `imbalance_tolerance` (0.05) | Zoltan2 partition imbalance accepted, as a fraction. Looser than Canopy's default because the partitioner runs essentially every RK stage. |
 | `xmin_tol` … `zmax_tol` | 0.10 each | `xmin_tol` … `zmax_tol` (0.0) | Per-face padding on the global root box, each a fraction of that axis's width, giving particles room to move before leaving the box. It does **not** stabilize the box: Canopy recomputes the box from the particles on every maintenance path, so a padded box drifts with it. `quantize_root_half_width` (below) makes the root *width* stable within an octave; the box centre still drifts. |
 | `m2l_op_table_byte_budget` | 2 GiB | `m2l_op_table_byte_budget` (2 GiB) | Per-rank byte budget for Canopy's hashed M2L operator table. Deliberately non-binding: the column-count cap `m2l_op_count_cap` binds first at every order this path supports, and under `CartesianTaylor` at order 3 (3200 B per column) 2 GiB buys 671088 columns against that cap's 32768 — a factor of 20. |
-| `m2l_op_count_cap` | 32768 | `m2l_op_count_cap` (32768) | Per-rank cap on the **number** of columns in the same table, and the constraint that actually binds: under `CartesianTaylor` the operator keys carry the tree level, so occupied depth multiplies the key count at a fixed per-key cost. Measured demand at `--icosphere-subdivisions` 4 is 37678 keys worst-observed (1.150x this default, 115 MiB of table). Keys past the cap are not an error — they take a per-pair translate that is slower and bitwise different from the table path. **0 is legal** and admits no column; a negative value is rejected by Canopy inside the solver constructor rather than clamped. |
+| `m2l_op_count_cap` | 32768 | `m2l_op_count_cap` (32768) | Per-rank cap on the **number** of columns in the same table, and the constraint that actually binds: under `CartesianTaylor` the operator keys carry the tree level, so occupied depth multiplies the key count at a fixed per-key cost. Measured demand at `--icosphere-subdivisions` 4 is 37678 keys worst-observed (1.150x this default, 115 MiB of table). Keys past the cap are not an error — they take a per-pair translate that is slower and bitwise different from the table path. Example 02 sets it with `--br-fmm-m2l-op-count-cap`. Raising it costs memory only for the keys actually built: Canopy grows the cache to the realized key count and never preallocates to the cap, and the binding limit is the smaller of this cap and `m2l_op_table_byte_budget`'s worth of columns. **0 is legal** and admits no column. A negative value is rejected by example 02's parser, naming the option; a negative value set in code is rejected by Canopy inside the solver constructor rather than clamped. |
 | `quantize_root_half_width` | **`true`** | `quantize_root_half_width` (`false`) | Rounds the root cell's half-width **up to a power of two** at every tree build, keeping its centre. Under `CartesianTaylor` the M2L operators depend on the root width and Canopy empties its operator cache on any change of it; without quantization the drifting box changes the width at essentially every evaluation, so the table is rebuilt three times per RK3 step. With it the width is bit-identical within an octave and the cache survives. Measured (canopy_profiling O1, `ncrit 8`, cap 65536): retention ≥ 0.99 per evaluation after the first, **zero** octave crossings and zero cap-overflow clears over 1200 steps at level 4, 300 at level 5 and 250 at level 6; the operator build falls from 30–53 % of the HIP step (4–13 % on SERIAL) to under 0.1 %, and the summed HIP step wall falls 47–53 % at level 4, 22–36 % at level 5 and 21 % at level 6 (SERIAL 7–21 %). **The cost:** the root cell grows up to 2x the bounding box, adding one level at the top of the tree (no `max_depth` 10 contact, no dropped pairs), and the far-field error moves. The worst error over the measured states rose at level 4 (1.10e-3 to 1.40e-3, under τ_A = 1.5e-3) and fell at levels 5 (1.63e-3 to 1.21e-3) and 6 (2.77e-3 to 2.25e-3); the default is on by ruling for that trade-off. **Caveat:** a cache that survives across trees accumulates keys, so a long run can hit `m2l_op_count_cap` and empty the whole cache (counted in `FarFieldDiagnostics::op_cache_overflow_clears`); none occurred at cap 65536 in O1, but the level-4 np1 cache reached 33534 keys by step 1200, already past this member's default cap of 32768. |
 | `device_op_table_assembly` | `true` | `device_op_table_assembly` (`true`) | Assembles Canopy's per-tree M2L operator table on the device: the operator cache keeps a device copy, only the columns built since the last interaction-list build are uploaded, and the table is gathered there by column index. Off copies every column into a host mirror and uploads the whole table at every build, which `quantize_root_half_width`'s surviving cache made almost entirely redundant. The table is bitwise identical either way, so this moves cost and never a velocity; it exists as a switch for canopy_profiling O8's same-job comparison. Measured (O8, `ncrit 8`, cap 65536, with `quantize_root_half_width` on): the table copy falls 91–98 % and the summed HIP step wall 38–49 % at level 4 and 22–31 % at level 5, with the far-field error bit-identical at every state. On SERIAL "on" gathers straight from the host cache and keeps no second copy; its step wall is unchanged within noise, but that gather is 3–5 % slower than the old host loop at np 1 (about 0.5 % of the step). |
 | `indexed_comm_plan` | `true` | `indexed_comm_plan` (`true`) | Builds Canopy's communication plan through per-cell index arrays: its dual-tree traversal reads children, owners and subtree relevance from arrays instead of a hash lookup at every step, and groups and de-duplicates its output once instead of inserting each send, receive and ghost into a `std::set`. The plan is rebuilt at every rebalance, which Canopy's `auto_maintain` picks on 77–98 % of evaluations. The plan is identical either way, so this moves cost and never a velocity; it exists as a switch for canopy_profiling O5's same-job comparison. |
