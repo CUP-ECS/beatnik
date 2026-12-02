@@ -265,7 +265,7 @@ cites its source, `../canopy` at commit `9cb0682`:
 | `check_profile.py` | `figures/check_figures.py` | "other" share; sample spread over steady steps in place of rep spread; steady `ilist_s4_op_table_build` and `dn_build_ilist` |
 | `make_figures.sh` | `figures/make_figures.sh` | one basis (`cartesian_taylor_quantized`), four phase sets |
 | `phases_extended.json`, `phases_ilist_split.json` | the same files | verbatim |
-| `phases_beatnik.json` | — | the ten `ff_*` phases tiling `ff_evaluate_total` (`src/Profiling.hpp:63-73`); the solve total for its `other` row is `ff_evaluate_total` |
+| `phases_beatnik.json` | — | the ten `ff_*` phases tiling `ff_evaluate_total` (`src/Profiling.hpp:70-79`; `ff_evaluate_total` is at `:69`); the solve total for its `other` row is `ff_evaluate_total` |
 
 The default phase set is `plot_profile.py`'s `PHASES`, which is Canopy's
 `PHASES` verbatim. Each figure's `other` row uses Canopy's solve total,
@@ -374,7 +374,7 @@ the repository root.
 - `FmmParams::m2l_op_count_cap` (default 32768) and
   `quantize_root_half_width` (default `true`) exist
   ([src/Beatnik_Params.hpp:407-461](../src/Beatnik_Params.hpp#L407-L461)).
-  Neither has a CLI option. The comments at `:411-412` and `:438-440` say so,
+  Neither has a CLI option. The comments at `:411-412` and `:438-439` say so,
   as does the comment above `--br-treecode-theta`
   ([InputFile.hpp:495-497](../examples/02_adaptive_mesh_bubble/InputFile.hpp#L495-L497)).
 - README "FMM tunables" (README.md:398-466) documents both members.
@@ -406,7 +406,7 @@ question this design treats as settled.
 
 ## Task sequence
 
-### T1 — the cap option, `profile_bubble`, `sp_run.flux` — **NOT STARTED**
+### T1 — the cap option, `profile_bubble`, `sp_run.flux` — **DONE**
 
 **Depends on:** none.
 
@@ -421,9 +421,9 @@ question this design treats as settled.
     option.
 - `src/Beatnik_Params.hpp`, comments only:
   - `:411-412` names the option;
-  - `:422-428` says a negative CLI value is rejected at parse, and a
+  - `:424-430` says a negative CLI value is rejected at parse, and a
     programmer's literal by Canopy;
-  - `:438-440` drops "like the two table knobs above".
+  - `:438-439` drops "like the two table knobs above".
 - `examples/02_adaptive_mesh_bubble/profile_bubble.cpp`, per Approach,
   "`profile_bubble`". The file comment states that timers are per-step totals
   in seconds, `evals` per step, and the record grammar. Types are the
@@ -469,6 +469,23 @@ runs from the profiling env, so T2 tests behaviour.
 - `bash -n scripts/tuolumne/sp_run.flux` passes.
 - The Conventions checks for SPDX, `src/` comment-only, README sync and
   `beatnik_exe|rev-parse` print what they require.
+
+**Met.** Commit `8f146f9`. The dev `spack install` (HIPCC flags cleared)
+exited 0 and installed `beatnik@develop` at
+`/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-ckhvawfcsuwhhgyltu2jhd3w7qh5zqfg`;
+`bin/profile_bubble` exists there. The warning grep, run on that prefix's
+`.spack/spack-build-out.txt.gz` through `zcat` (the full compile log;
+`profile_bubble.cpp` built at its line 930), printed nothing. The only
+warnings in the `profile_bubble` translation unit are Kokkos'
+`Kokkos_HIP_KernelLaunch.hpp:59` occupancy warnings, which every HIP
+translation unit of the build emits. `bash -n scripts/tuolumne/sp_run.flux`
+passed. `grep -L SPDX-License-Identifier` on the two new files printed
+nothing; `git diff -U0 src/` has no non-comment line; the README-sync grep
+shows the table entry (`InputFile.hpp:522`), the schema line (`:1141`) and
+the README rows (`README.md:452`, `:464`, `:502`);
+`grep -nE 'beatnik_exe|rev-parse|/view' scripts/tuolumne/sp_run.flux` and
+`grep -n 'Tessera::\|Canopy::Solver' profile_bubble.cpp` printed nothing. No
+binary was run; behaviour is T2's.
 
 ### T2 — profiling env, stage, smoke and refusals — **NOT STARTED**
 
