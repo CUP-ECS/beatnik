@@ -735,3 +735,267 @@ no candidates.
 
 **Affects:** none beyond what `## T3` already states (T5j uses T3's s/step and
 setup, so np 1 goes to `pdebug` with `-t` 24 min; finding 1).
+
+## T4
+
+**Commits:** `fc2c5a9` (the seven files of the **Fill in** under
+`scripts/tuolumne/steve_profiling/`), and the commit after it, which carries
+this section and T4's **DONE**.
+
+No job ran. Everything below ran on the login node as
+`/usr/tce/bin/python3 -I` (3.10, matplotlib 3.10.0, numpy 2.1.2). The outputs
+stay in `/p/lustre5/stewartj/beatnik/sp/t4_check/` so the review can reuse
+them:
+
+- `results/`: `profile_{timers,steps,ranks}.csv` from the two T3 runs;
+- `figures/<set>/`: the 24 figure files;
+- `truncated/verify_np04.launch.log`: `verify_np04`'s log with only its `done`
+  line deleted (`diff` shows the single line `400d399`);
+- `truncated/verify_np04_noend3.launch.log`: the same, also without sample 3's
+  `end` line;
+- `truncated_results/`, `noend3_results/`: the `--allow-partial` outputs.
+
+Commands, from the repository root, with `S=scripts/tuolumne/steve_profiling`
+and `T=/p/lustre5/stewartj/beatnik/sp/t4_check`:
+
+```
+/usr/tce/bin/python3 -I $S/parse_profile.py --ranks --out-dir $T/results \
+    /p/lustre5/stewartj/beatnik/sp/t3_cap/demand_np01 /p/lustre5/stewartj/beatnik/sp/t3_cap/verify_np04
+bash $S/make_figures.sh $T/results $T/figures
+/usr/tce/bin/python3 -I $S/check_profile.py $T/results $T/figures
+/usr/tce/bin/python3 -I $S/parse_profile.py --ranks --out-dir $T/truncated_results $T/truncated/verify_np04.launch.log
+/usr/tce/bin/python3 -I $S/parse_profile.py --ranks --allow-partial --out-dir $T/truncated_results $T/truncated/verify_np04.launch.log
+/usr/tce/bin/python3 -I $S/parse_profile.py --out-dir $T/help_results /p/lustre5/stewartj/beatnik/sp/t2_check/help.launch.log
+```
+
+Decisions, made before the session and recorded here as instructed:
+
+- **The timestamp prefix is stripped before matching.** `parse_profile.py`
+  removes one leading `<digits>.<digits> ` token (regex `^\d+\.\d+ `) from
+  each line, then matches with `startswith`, as Canopy does. A line without
+  the prefix is matched as it is.
+- **A `done` line counts only when it is a real record.** The match is
+  `^### BEATNIK_PROFILE done np=(\d+) N=(\d+) steps=(\d+)\s*$` on the stripped
+  line. A line that only looks like a done line is counted, and its first line
+  number is reported in the error. `sp_run.flux` is unchanged.
+- **`step=` is parsed as given**: the solver step the sample took, with no
+  adjustment.
+- **Runs with different caps are parsed together.** `m2l_op_count_cap` comes
+  from each log's `config` line. It is a column of all three parsed CSVs and
+  of every figure CSV (671088 on the np 1 rows, 262144 on the np 4 rows).
+- **The pipeline runs on the login node**, and no job was submitted.
+
+Port choices (mine, within the **Fill in**):
+
+- **`parse_profile.py`.**
+  - A directory input uses its newest `*.launch.log` that holds a real done
+    record, or failing that its newest one.
+  - Without a real done record, the log is an error unless `--allow-partial`
+    is given. Errors are collected across all inputs, and nothing is written
+    when there is any.
+  - Two inputs with the same `(np, sample)` are an error, because there is one
+    run per point.
+  - A done record whose `steps=` differs from the number of complete samples
+    draws a warning.
+  - A sample with no `end` line is dropped from the timers and ranks CSVs, and
+    a warning names it. `profile_steps.csv` keeps its row with `complete=0`,
+    as Canopy's `scaling_calls.csv` does. The plotter and the checker read
+    only `complete=1` rows. Checked on `verify_np04_noend3.launch.log`:
+    `2/3 samples complete, 124 timer rows`, with the warning
+    `sample 3 (step 2004) has no end line; dropped`.
+  - Every row carries `scaling,np,N,state,sample,step` first, then
+    `m2l_op_count_cap,basis,source`. `basis` is `cartesian_taylor_quantized`
+    here: the config line's `basis` with `_quantized` appended when
+    `quantize_root=1`, as Canopy builds it.
+  - `profile_steps.csv` also carries all 22 `end` fields and the config's
+    `order`. Nothing is divided.
+- **`plot_profile.py`.**
+  - `evals` is read per sample from `profile_steps.csv`. It defaults to the
+    file beside `--timers`, and `make_figures.sh` passes it explicitly. Each
+    sample's min, max and mean are divided by that sample's `evals` before the
+    medians are taken.
+  - The `other` row's total is set with `--total`. It defaults to Canopy's
+    `upward_total,downward_total,p2p_total`, and `make_figures.sh` passes
+    `--total ff_evaluate_total` for the `beatnik` set only. The JSON stays
+    Canopy's list shape.
+  - A phase or total key absent from a sample is an error. Canopy's plotter
+    used 0, which would hide a missing key.
+  - Figure stems are `fmm_<scaling>_<state>`, per Approach.
+  - The five-step ramp is Canopy's four colours with a lighter `#b3d1f5`
+    added at the light end.
+  - The title takes the order from the config: "Cartesian-Taylor p=3,
+    quantized root". The title is three lines, because the `first` state
+    label was clipped on one. The `first` title reads "first step, mean of its
+    three evaluations (cold + warm)", with the number taken from the samples'
+    `evals`.
+  - The CSV columns are `bar_mean_ms_per_eval`, `min_ms_per_eval`,
+    `max_ms_per_eval` and `n_samples`. The `other` label names its total keys.
+  - `--out-dir` is required, since the script's own directory is in the tree.
+- **`check_profile.py`.**
+  - It takes `<results dir> <figures dir>` as positional arguments, in place
+    of Canopy's hard-coded paths, and scans the sets
+    `default, extended, ilist_split, beatnik`.
+  - Sample spread runs over steady samples only, per evaluation. Its key list
+    is Canopy's `SPREAD_KEYS`, with `drv_step_wall` in place of
+    `drv_call_wall` and the eleven `ff_*` keys added.
+  - Section 3 prints, per np: steady `ilist_s4_op_table_build` and
+    `dn_build_ilist` in ms per evaluation, and the steady step wall in s (the
+    median of `drv_step_wall` max).
+  - It exits 1 when there is no figure CSV, or when a figure CSV lacks an
+    `other` row for some np.
+- **`make_figures.sh`.**
+  - Usage: `make_figures.sh <results dir> <output dir>`. Any other argument
+    count prints the usage and exits 2.
+  - It reads `profile_ranks.csv`, which the `extended` and `ilist_split`
+    subtractions need, so `parse_profile.py` must run with `--ranks` first.
+  - The file is mode 644, like the other scripts in `scripts/tuolumne/`. Run
+    it with `bash`.
+- **SPDX and JSON.** The four scripts carry the repository's `#` BSD-3-Clause
+  block, as `sl_compare.py` and `profile.args` do. The three JSONs carry no
+  header, which is an exception to the Conventions' SPDX row. JSON has no
+  comment syntax. Canopy's JSONs have no header, and this repository has no
+  JSON header convention: its only tracked JSON, `.claude/settings.json`,
+  carries none. The two Canopy files must be verbatim (`cmp`-equal to
+  `../canopy/figures/*.json` at `9cb0682`). `phases_beatnik.json` follows the
+  same form, because the plotter loads Canopy's list shape.
+
+Exit criterion, each direction.
+
+The 24 outputs, from `ls -1 */fmm_strong_*` in `$T/figures` (count 24):
+
+```
+beatnik/fmm_strong_first.{csv,pdf,png}     beatnik/fmm_strong_steady.{csv,pdf,png}
+default/fmm_strong_first.{csv,pdf,png}     default/fmm_strong_steady.{csv,pdf,png}
+extended/fmm_strong_first.{csv,pdf,png}    extended/fmm_strong_steady.{csv,pdf,png}
+ilist_split/fmm_strong_first.{csv,pdf,png} ilist_split/fmm_strong_steady.{csv,pdf,png}
+```
+
+`make_figures.sh` exited 0. Each steady CSV was opened and holds both np rows,
+and so does each first CSV (`cut -f4 | sort -u` gives `1 4` for all eight).
+Steady `beatnik` CSV, in ms per evaluation for np 1 then np 4:
+
+| phase | np 1 | np 4 (min–max) |
+| --- | --- | --- |
+| Pack | 0.055 | 0.034 |
+| Forward distribute | 0.567 | 0.794 |
+| Forward migrate | 4.056 | 3.412 |
+| Maintain | 679.611 | 223.567 (216.2–228.8) |
+| Solve | 751.728 | 316.669 (250.1–456.2) |
+| Contract | 0.032 | 0.025 |
+| Reverse distribute | 0.713 | 143.271 (0.74–204.6) |
+| Reverse migrate | 4.247 | 3.699 |
+| Scatter | 0.278 | 0.234 |
+| Diagnostics | 70.410 | 18.849 |
+| other (`ff_evaluate_total` − plotted) | 0.632 | 0.382 |
+
+Steady `default` np 1 and np 4: Interaction-list build 302.753 and 93.438,
+M2L kernel 146.095 and 47.227, P2P 291.535 and 142.832 (81.4–285.3).
+`extended` steady adds Upward multipole exchange (untimed) 1.077 and 7.636.
+`ilist_split` steady splits the build into S3 192.374 and 56.635, S4 0.093
+and 0.375, and rest 110.286 and 36.427.
+
+`check_profile.py`, exit 0:
+
+```
+## 'other' / total, phase set 'default'
+fmm_strong_first         np1=  0.9% np4=  5.8%
+fmm_strong_steady        np1=  0.7% np4=  4.4%
+
+## 'other' / total, phase set 'extended'
+fmm_strong_first         np1=  0.0% np4=  0.0%
+fmm_strong_steady        np1=  0.0% np4=  0.1%
+
+## 'other' / total, phase set 'ilist_split'
+fmm_strong_first         np1=  0.0% np4=  0.0%
+fmm_strong_steady        np1=  0.0% np4=  0.1%
+
+## 'other' / total, phase set 'beatnik'
+fmm_strong_first         np1=  0.0% np4=  0.0%
+fmm_strong_steady        np1=  0.0% np4=  0.1%
+
+## steady sample spread above 15% (phases > 1 ms per evaluation)
+np1   dn_pre_m2l            16%  median      1.96 ms over 2 samples
+np4   ff_fwd_migrate        16%  median      3.41 ms over 2 samples
+np4   m2l_comm              15%  median      3.98 ms over 2 samples
+np4   m2m_allreduce         24%  median      1.45 ms over 2 samples
+
+## steady operator build / ilist build (ms per evaluation) / step wall (s)
+np1       0.09 /   302.75 /   4.585
+np4       0.37 /    93.44 /   2.157
+```
+
+The step walls equal T3's medians (4.585 s and 2.157 s), which cross-checks
+the parse against `## T3`. **The `extended` "other" share is small**: at most
+0.1 % in either state at np 1 and np 4. The `default` set leaves 4.4 %–5.8 %
+unplotted at np 4, mostly the untimed upward exchange that `extended` adds.
+
+Truncated copy, strict, rc 1:
+
+```
+error: /p/lustre5/stewartj/beatnik/sp/t4_check/truncated/verify_np04.launch.log: no real '### BEATNIK_PROFILE done np=<n> N=<n> steps=<n>' record; the run is incomplete (--allow-partial parses its 3 complete sample(s))
+```
+
+Nothing was written. With `--allow-partial`, rc 0:
+
+```
+warning: /p/lustre5/stewartj/beatnik/sp/t4_check/truncated/verify_np04.launch.log: no real '### BEATNIK_PROFILE done np=<n> N=<n> steps=<n>' record; incomplete run, parsing its 3 complete sample(s) as partial data
+```
+
+T2's `help.launch.log`, whose line 270 is the usage text
+`### BEATNIK_PROFILE done np= N= steps=`, rc 1:
+
+```
+error: /p/lustre5/stewartj/beatnik/sp/t2_check/help.launch.log: no real '### BEATNIK_PROFILE done np=<n> N=<n> steps=<n>' record (1 done-like line(s) that are not a real record, first at line 270); the run is incomplete (--allow-partial parses its 0 complete sample(s))
+```
+
+Phase nesting, computed from `PHASES` (read from `plot_profile.py`) and the
+three JSONs as the net coefficient of each key (+1 per sum, −1 per
+subtraction):
+
+- `default` and `extended` give `dn_build_ilist` 1 and plot no `ilist_s*` key.
+- `ilist_split` gives `dn_build_ilist` 1, `ilist_s3_classify_pairs` 0 and
+  `ilist_s4_op_table_build` 0. `dn_build_ilist` appears only as the base of
+  "Ilist: rest", with S3 and S4 subtracted, so no bar plots it beside its
+  split.
+- No set counts any key twice.
+- `phases_beatnik.json`'s keys equal, in order, `ff_pack, ff_fwd_distribute,
+  ff_fwd_migrate, ff_maintain, ff_solve, ff_contract, ff_rev_distribute,
+  ff_rev_migrate, ff_scatter, ff_diagnostics`, and `ff_evaluate_total` is not
+  among them.
+- Every key named by any set, including the subtracted ones, and the totals
+  `upward_total`, `downward_total`, `p2p_total` and `ff_evaluate_total`,
+  occurs in `verify_np04`'s sample-2 `PROFILE_TIMER` key set. np 1 and np 4
+  have the same 62 keys.
+
+Conventions: `grep -L SPDX-License-Identifier` on the four scripts prints
+nothing, and `grep -c 9cb0682` is 1 in each. No formatter was run. **Removes:**
+empty. There is nothing to compile, so the clean-rebuild and clang-tidy steps
+do not apply.
+
+Findings for T5, at 3 samples only:
+
+- At np 4, steady "Reverse distribute" (`ff_rev_distribute`) is 143 ms per
+  evaluation on mean, but its range runs from 0.74 to 204.6 ms. That looks
+  like ranks waiting on the slowest rank's solve: "Solve" ranges from 250 to
+  456 ms, and P2P from 81 to 285 ms. It is load imbalance that the
+  `beatnik` set shows and the Canopy sets do not.
+- S4 (the operator build) is under 0.4 ms per evaluation in steady state. The
+  interaction-list cost is S3 plus the rest.
+
+**Affects:** T5. Exact invocations, from the repository root:
+
+```
+/usr/tce/bin/python3 -I scripts/tuolumne/steve_profiling/parse_profile.py --ranks \
+    --out-dir /p/lustre5/stewartj/beatnik/sp/results /p/lustre5/stewartj/beatnik/sp/runs/strong_np{01,04,16,32,64}
+bash scripts/tuolumne/steve_profiling/make_figures.sh /p/lustre5/stewartj/beatnik/sp/results reports/steve_profiling
+/usr/tce/bin/python3 -I scripts/tuolumne/steve_profiling/check_profile.py \
+    /p/lustre5/stewartj/beatnik/sp/results reports/steve_profiling
+```
+
+- A run without `end=done` needs `--allow-partial`, and the warning names it.
+- `check_profile.py` prints to stdout, so T5 redirects that into
+  `reports/steve_profiling/check_profile.txt`.
+- The `extended` "other" share is small at np 1 and np 4 (≤ 0.1 %). It is
+  not yet a finding, and T5 re-reports it at np 16–64.
+- `--np` defaults to `1,4,16,32,64`, and a missing np is skipped, not an
+  error.

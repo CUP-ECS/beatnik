@@ -621,9 +621,28 @@ and outputs: progress log `## T3`.
   compares, to the printed digits, or the difference is logged with the two
   lines.
 
-### T4 — parse, plot and check scripts, tested on T3's runs — **NOT STARTED**
+### T4 — parse, plot and check scripts, tested on T3's runs — **DONE**
 
 **Depends on:** T3.
+
+**Met.** Commit `fc2c5a9`, run on the login node with no job. On
+`sp/t3_cap/demand_np01` (cap 671,088) and `verify_np04` (cap 262,144),
+`parse_profile.py --ranks` and `make_figures.sh` exited 0 and wrote the 24
+files `sp/t4_check/figures/{default,extended,ilist_split,beatnik}/fmm_strong_{first,steady}.{pdf,png,csv}`.
+Every CSV holds rows for np 1 and np 4. `check_profile.py` exited 0 and
+printed the "other" share of all eight figures: `default` 0.9 %/5.8 % first
+and 0.7 %/4.4 % steady (np 1/np 4); `extended`, `ilist_split` and `beatnik`
+each 0.0 %–0.1 %. The `extended` share is small. The truncated copy
+(`done` deleted) made `parse_profile.py` exit 1 with an error naming the log
+and the missing `done` record. With `--allow-partial` it exited 0 with a
+warning. T2's `help.launch.log` was rejected with rc 1: its usage-text `done`
+line (line 270) is not a real record. Nesting: no set plots `dn_build_ilist`
+beside its split. In `ilist_split` it appears only as "Ilist: rest", with S3
+and S4 subtracted, so its net coefficient is 1 and S3's and S4's are 0.
+`phases_beatnik.json`'s keys are exactly the ten `ff_*` phases. Every key
+named by `PHASES` and the JSONs, and every key the two "other" totals use,
+occurs in `verify_np04`'s `PROFILE_TIMER` records. Steady step walls from
+`check_profile.py` (4.585 s, 2.157 s) equal T3's.
 
 **Fill in:** `scripts/tuolumne/steve_profiling/{parse_profile.py,plot_profile.py,check_profile.py,make_figures.sh,phases_extended.json,phases_ilist_split.json,phases_beatnik.json}`,
 per Approach, "Analysis tooling". `parse_profile.py`:
