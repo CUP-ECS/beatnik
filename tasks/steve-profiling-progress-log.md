@@ -1152,3 +1152,38 @@ estimate is an upper-end figure from the mean.
 **Affects:** T5 reads these five runs (`sp/runs/strong_np*/`, the job logs
 above). R8 is live: the pbatch pair may queue for many hours, so T5 may
 start long after the pdebug trio finishes. Nothing else found.
+
+## T5j review
+
+**Verdict:** Passed
+**Reviewed:** `9c3f04c^..98b5306` (both commits touch only `tasks/`; T5j
+changes no code). The binary under test is T2's stage, built from beatnik
+`fe26605`; the commits since then outside `tasks/` are `4672128`
+(`profile.args`, which `cmp`-equals `sp/stage/profile.args`) and `fc2c5a9`
+(T4's analysis scripts, which no job reads).
+**Evidence:** submit task, verified without a verification job (review-task
+§4):
+
+- Scheduler: `flux jobs -a` knows all five IDs, each `SCHED` with the nodes,
+  queue and limit of the `## T5j` table: `f3octhmVKNsh` 1 pdebug 2040 s,
+  `f3octk77hg9M` 1 pdebug 1320 s, `f3octkNNnHPD` 4 pdebug 1320 s,
+  `f3octnZN4mQK` 8 pbatch 1320 s, `f3octnsQk2Mm` 16 pbatch 1320 s, submitted
+  12:50:36–12:50:48. Each job's jobspec carries `sp/stage/profile.args`, its
+  np (1, 4, 16, 32, 64), `sp/runs/strong_np<NN>`, tag `strong_np<NN>` and the
+  `split4` restart path, with cwd the repository root.
+- Stage: `sp/stage/COMMIT` names dev HEAD and the profiling clone at
+  `fe26605`, canopy `9cb0682`, tessera `308885b`, cabana `a62b012`, prefix
+  `beatnik-develop-4425v4b…`, and md5s `4d453207…` (`profile_bubble`) and
+  `8ac33962…` (`adaptive_mesh_bubble`), which the staged binaries still match.
+  `sp/runs/` does not exist yet, so no job has started and the
+  populated-output refusal cannot trip.
+- Job copies: `diff` against `scripts/tuolumne/sp_run.flux` shows only the
+  `--nodes`, `-t` and `-q` directives, matching the queue rule (pdebug only
+  for np ≤ 16 at ≤ 45 min); `bash -n` passes on all five. The script reads
+  the binary and `COMMIT` from the args file's directory
+  (`sp_run.flux:117-123`) and echoes `COMMIT` (`:134-135`).
+- Build: none in this task; T2's build is the one under test.
+
+No findings. No prompt file `tasks/steve-profiling_T5j.md` remains.
+
+**Affects:** none. T5 reads the five runs once they finish (R8).
