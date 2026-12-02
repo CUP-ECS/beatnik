@@ -1,0 +1,12 @@
+[
+  ["Pack", ["ff_pack"]],
+  ["Forward distribute", ["ff_fwd_distribute"]],
+  ["Forward migrate", ["ff_fwd_migrate"]],
+  ["Maintain", ["ff_maintain"]],
+  ["Solve", ["ff_solve"]],
+  ["Contract", ["ff_contract"]],
+  ["Reverse distribute", ["ff_rev_distribute"]],
+  ["Reverse migrate", ["ff_rev_migrate"]],
+  ["Scatter", ["ff_scatter"]],
+  ["Diagnostics", ["ff_diagnostics"]]
+]
