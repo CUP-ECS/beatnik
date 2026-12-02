@@ -682,9 +682,24 @@ scratch directory under `sp/t4_check/`. Then run it on a copy of
 - Phase nesting: no JSON plots `dn_build_ilist` beside its `ilist_s*` split,
   and `phases_beatnik.json`'s keys are exactly the ten `ff_*` phases.
 
-### T5j — submit the five 200-step runs — **NOT STARTED**
+### T5j — submit the five 200-step runs — **DONE**
 
 **Depends on:** T3.
+
+**Met.** No code changed; the binary is T2's (`4d453207…`, profiling clone
+`fe26605`). The four pre-submit checks passed: the staged `profile_bubble` and
+`adaptive_mesh_bubble` md5s (`4d453207…`, `8ac33962…`) equal `COMMIT`'s and the
+profiling prefix's `bin/`; `md5sum -c` of the `split4` restart against
+`rb/restart/MD5SUMS` printed `OK`; `cmp` of `sp/stage/profile.args` with the
+committed file was silent; `flux jobs` listed no active job, so no
+profiling-env install was pending. Each of the five job copies in
+`sp/stage/jobs/` differs from `sp_run.flux` only in its `--nodes`, `-t` and
+`-q` lines (`diff`) and passes `bash -n`. `flux jobs` reported all five
+accepted (SCHED): `f3octhmVKNsh` strong_np01 1 node pdebug 2040 s;
+`f3octk77hg9M` strong_np04 1 node pdebug 1320 s; `f3octkNNnHPD` strong_np16
+4 nodes pdebug 1320 s; `f3octnZN4mQK` strong_np32 8 nodes pbatch 1320 s;
+`f3octnsQk2Mm` strong_np64 16 nodes pbatch 1320 s. The log's `## T5j` has the
+table and the outputs.
 
 **Fill in:** nothing in the tree. The log records the submissions.
 

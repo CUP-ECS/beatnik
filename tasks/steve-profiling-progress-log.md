@@ -1048,3 +1048,107 @@ reviewer re-ran it independently, at HEAD `9c8a324` (no code after
 
 **Affects:** none. T5 uses the invocations in `## T4`'s **Affects:** as
 written.
+
+## T5j
+
+**Commits:** the one commit carrying this section and T5j's **DONE** in
+`tasks/steve-profiling.md`. No code changed. The binary under test is T2's
+staged `bin/profile_bubble` (md5 `4d453207ced8a24c9e00e634c125c26d`,
+profiling clone `fe26605`). Nothing was compiled and **Removes:** is empty, so
+the clean-rebuild and clang-tidy steps do not apply.
+
+**Jobs:** submitted 2026-12-02 12:50 PT from the repository root through
+`$TASKLOOP_SUBMIT`. Stage `/p/lustre5/stewartj/beatnik/sp/stage/`; args
+`sp/stage/profile.args` (cap 262144); restart
+`/p/lustre5/stewartj/beatnik/rb/restart/split4/checkpoint_t00003p000000_step0002001.h5`.
+All paths below are under `/p/lustre5/stewartj/beatnik/`.
+
+| job ID | tag | np | job copy | nodes | queue | `-t` | output | job log | status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `f3octhmVKNsh` | `strong_np01` | 1 | `sp/stage/jobs/sp_run.n1.pdebug-34m.flux` | 1 | pdebug | 34m | `sp/runs/strong_np01/strong_np01.launch.log` | `sp/logs/sp_run.f3octhmVKNsh.log` | pending: read by T5 |
+| `f3octk77hg9M` | `strong_np04` | 4 | `sp/stage/jobs/sp_run.n1.pdebug-22m.flux` | 1 | pdebug | 22m | `sp/runs/strong_np04/strong_np04.launch.log` | `sp/logs/sp_run.f3octk77hg9M.log` | pending: read by T5 |
+| `f3octkNNnHPD` | `strong_np16` | 16 | `sp/stage/jobs/sp_run.n4.pdebug-22m.flux` | 4 | pdebug | 22m | `sp/runs/strong_np16/strong_np16.launch.log` | `sp/logs/sp_run.f3octkNNnHPD.log` | pending: read by T5 |
+| `f3octnZN4mQK` | `strong_np32` | 32 | `sp/stage/jobs/sp_run.n8.pbatch-22m.flux` | 8 | pbatch | 22m | `sp/runs/strong_np32/strong_np32.launch.log` | `sp/logs/sp_run.f3octnZN4mQK.log` | pending: read by T5 |
+| `f3octnsQk2Mm` | `strong_np64` | 64 | `sp/stage/jobs/sp_run.n16.pbatch-22m.flux` | 16 | pbatch | 22m | `sp/runs/strong_np64/strong_np64.launch.log` | `sp/logs/sp_run.f3octnsQk2Mm.log` | pending: read by T5 |
+
+Acceptance, `flux jobs --no-header -o "{id.f58} {name} {status} {nnodes} {queue} {duration}"`:
+
+```
+f3octhmVKNsh sp_run SCHED 1 pdebug 2040.0
+f3octk77hg9M sp_run SCHED 1 pdebug 1320.0
+f3octkNNnHPD sp_run SCHED 4 pdebug 1320.0
+f3octnZN4mQK sp_run SCHED 8 pbatch 1320.0
+f3octnsQk2Mm sp_run SCHED 16 pbatch 1320.0
+```
+
+Each matches its row: nodes, queue, and limit (34 min = 2040 s, 22 min =
+1320 s). All five submissions returned rc 0 on the first try.
+
+**Pre-submit checks** (all passed):
+
+1. Staged binaries against `COMMIT` and the profiling prefix
+   (`/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-4425v4bigozj2xlxcx7tsu4oyl72zjmj/bin/`):
+   ```
+   4d453207ced8a24c9e00e634c125c26d  /p/lustre5/stewartj/beatnik/sp/stage/bin/profile_bubble
+   8ac33962d618953a08640d19c9c35e85  /p/lustre5/stewartj/beatnik/sp/stage/bin/adaptive_mesh_bubble
+   4d453207ced8a24c9e00e634c125c26d  <prefix>/bin/profile_bubble
+   8ac33962d618953a08640d19c9c35e85  <prefix>/bin/adaptive_mesh_bubble
+   ```
+   Both pairs equal the md5s `sp/stage/COMMIT` records.
+2. Restart md5, run in `rb/restart/` (`grep` of the file's line in `MD5SUMS`
+   piped to `md5sum -c -`):
+   ```
+   split4/checkpoint_t00003p000000_step0002001.h5: OK
+   ```
+3. `cmp sp/stage/profile.args scripts/tuolumne/steve_profiling/profile.args`:
+   no output, rc 0.
+4. `flux jobs` (active jobs): empty, so no profiling-env install was pending
+   or running. `flux jobs -a` showed only the completed and failed T2/T3
+   `sp_run` jobs and earlier `sl_*`/`rb_*` jobs.
+
+**Job copies.** Each was `cp`'d from the committed `scripts/tuolumne/sp_run.flux`
+and its directive lines edited. `diff scripts/tuolumne/sp_run.flux <copy>`
+showed only:
+
+```
+n1.pdebug-34m:  5c5 -t 15m -> -t 34m
+n1.pdebug-22m:  5c5 -t 15m -> -t 22m
+n4.pdebug-22m:  3c3 --nodes=1 -> --nodes=4;  5c5 -t 22m
+n8.pbatch-22m:  3c3 --nodes=1 -> --nodes=8;  5c5 -t 22m;  7c7 -q pdebug -> -q pbatch
+n16.pbatch-22m: 3c3 --nodes=1 -> --nodes=16; 5c5 -t 22m;  7c7 -q pdebug -> -q pbatch
+```
+
+`bash -n` passed on all five. `sp/runs/` did not exist before submission.
+T2's `sp_run.n1.pdebug-15m.flux` is left in place.
+
+**Decisions** (made before this session; recorded as instructed):
+
+- The walltime rule includes `sp_run.flux`'s 600 s launch reserve:
+  `-t = ceil((1.5 × (setup + 200 × s/step) + 600 s) / 60)` min, at least 15.
+  The script launches with `flux run -t (timeleft − 600 s)` and counts a
+  launch wall within 60 s of that as a cap kill (`sp_run.flux:155-163`).
+  Without the 600 s the design's original rule left np 4 about 250 s of
+  launch time against a 448 s run. The user's ruling; the design doc carries
+  it.
+- The five jobs and their limits are the table above; each copy differs from
+  `sp_run.flux` only in `--nodes`, `-q`, `-t`.
+- No rebuild, no restage, no code change. `sp_run.flux` stays as committed;
+  anchoring its `done` grep (`## T2 review`, finding 3) is out of scope, and
+  T4's parser rejects a fake `done` line.
+
+**Implementation note.** The guard rejected `sed -i` on the lustre copies (it
+read the sed expression as a path), so the directive lines were changed with
+the editor tool on `cp`'d copies; the `diff` above is the check.
+
+**Wait estimate: about 880 min.** At submission pbatch had 1000+ pending jobs
+(the listing cap) and 391 running; the 13 running pbatch jobs of 8 or more
+nodes had waited 51,311 s (about 855 min) on average from submit to start.
+pdebug had 15 pending, and the T2/T3 pdebug jobs today started within 1 s.
+Run time from T3: about 16 min for np 1, about 8 min for np 4, less above.
+The latest finish is the pbatch pair: about 855 min queue + 22 min limit,
+rounded up to 880 min. A 22-minute job may backfill much sooner; the
+estimate is an upper-end figure from the mean.
+
+**Affects:** T5 reads these five runs (`sp/runs/strong_np*/`, the job logs
+above). R8 is live: the pbatch pair may queue for many hours, so T5 may
+start long after the pdebug trio finishes. Nothing else found.
