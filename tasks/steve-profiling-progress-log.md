@@ -473,3 +473,218 @@ md5s equal the prefix's. Mechanical pass: no candidates.
 
 **Affects:** none beyond what `## T2` already states (T3 args files in
 `sp/stage/`; T4/T5 and the `done` match, finding 3).
+
+## T3
+
+**Commits:** the one commit carrying `scripts/tuolumne/steve_profiling/profile.args`,
+T3's **DONE** in `steve-profiling.md` (with the `**Status:**` line corrected
+from `NOT STARTED` to `IN PROGRESS`) and this section. T3 changes no code: the
+binary under test is T2's staged `profile_bubble` (md5
+`4d453207ced8a24c9e00e634c125c26d`, checked before the first submission and
+echoed by every job), built from the profiling clone at `fe26605`.
+
+**Jobs:** all from `/p/lustre5/stewartj/beatnik/sp/stage/jobs/sp_run.n1.pdebug-15m.flux`
+(`cmp`-equal to the committed `scripts/tuolumne/sp_run.flux`; 1 node,
+`-q pdebug`, `-t 15m`, within the queue rule for np 1 and np 4), restart
+`rb/restart/split4/checkpoint_t00003p000000_step0002001.h5` (md5
+`ed1d743881227ea607981f84aaa93ea7`), job logs `sp/logs/sp_run.<jobid>.log`,
+launch logs `sp/t3_cap/<tag>/<tag>.launch.log`. Scheduler: all three
+`COMPLETED`, rc 0.
+
+| tag | jobid | args file | np | summary line | direction |
+| --- | --- | --- | --- | --- | --- |
+| `demand_np01` | `f3ocjQBYp93d` | `sp/stage/t3_demand.args` | 1 | `[sp_run] demand_np01 rc=0 wall=58.0 end=done` | measures |
+| `demand_np04` | `f3ocjQT6CcPH` | `sp/stage/t3_demand.args` | 4 | `[sp_run] demand_np04 rc=0 wall=27.4 end=done` | measures |
+| `verify_np04` | `f3ockWnUf1Ls` | `sp/stage/t3_verify.args` | 4 | `[sp_run] verify_np04 rc=0 wall=25.7 end=done` | shows the fix |
+
+Provenance, every job log: `spack_env =
+/g/g20/stewartj/spack_envs/tuolumne_beatnik_profiling`, exe md5
+`4d453207ced8a24c9e00e634c125c26d`, restart md5 `ed1d7438…`, and `COMMIT`
+naming the four profiling-clone HEADs of T2. Each `done` line is a real record
+(`done np=<n> N=483074 steps=3`), not the usage text (`## T2 review`,
+finding 3). `mpibind`: both np 4 runs bound tasks 0–3 to GPUs 0, 1, 2 and 3,
+24 cpus each. The np 1 run's single task was given all four GPUs
+(`gpus 0,1,2,3`, 168 cpus), since `--exclusive` hands the lone task the whole
+node; it uses one device, so this does not change the measurement.
+
+Decisions, made before the session and recorded here as instructed:
+
+- **Every args file a job reads lives in `sp/stage/`**, because
+  `sp_run.flux` takes the stage to be the args file's directory. T3's three:
+  - `t3_demand.args`: `t2_smoke.args` with `--steps 3` for `--steps 2` and
+    `--br-fmm-m2l-op-count-cap 671088` appended to the FMM line;
+  - `profile.args`: a byte-identical copy (`cmp`) of the committed
+    `scripts/tuolumne/steve_profiling/profile.args`;
+  - `t3_verify.args`: `profile.args` with `--steps 3` for `--steps 200` and
+    no other edit. `sp_run.flux` appends only `--restart-from`, so the step
+    count cannot be overridden at submit time; this file is what T3 Do 3's
+    "`sp/stage/profile.args` with `--steps 3`" means.
+
+  Each carries the SPDX header and a comment naming its source and edits,
+  as `t2_smoke.args` does. Their non-comment diffs against their sources
+  show exactly those edits.
+- **The committed `profile.args`** is `large.args` with the three edits of
+  Approach, "Runs", and `C` = 262144.
+- **No rebuild and no restage of binaries.** The staged `bin/profile_bubble`
+  and `COMMIT` from T2 are unchanged.
+- **`sp_run.flux`'s unanchored `done` grep** (`## T2 review`, finding 3) is
+  out of scope; `sp_run.flux` is unchanged.
+
+Do 1 and Do 2, the demand. Every `end` line of both runs:
+
+| run | sample | `demanded_max` | `demand_saturated` | `keys_built_max` | `op_cache_size_max` | `fb_count_cap` | `overflow_clears_max` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `demand_np01` | 1 | 57572 | 0 | 57642 | 57642 | 0 | 0 |
+| `demand_np01` | 2 | **57626** | 0 | 42 | 57684 | 0 | 0 |
+| `demand_np01` | 3 | 57600 | 0 | 18 | 57702 | 0 | 0 |
+| `demand_np04` | 1 | 46967 | 0 | 47140 | 47140 | 0 | 0 |
+| `demand_np04` | 2 | 46962 | 0 | 245 | 47216 | 0 | 0 |
+| `demand_np04` | 3 | 47086 | 0 | 209 | 47360 | 0 | 0 |
+
+The worst `end` line, `demand_np01` sample 2:
+
+```
+### BEATNIK_PROFILE end np=1 N=483074 state=steady sample=2 step=2003 evals=3 maint_setup=0 maint_migrate=0 maint_rebalance=3 maint_rebuild=0 keys_built_max=42 op_cache_size_max=57684 op_cap_min=671088 demanded_max=57626 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90192 fb_count_cap=0 fb_dropped=0 m2l_pairs=8026338 m2l_fallback=90192 p2p_frac=1.268267129e-02 occupied_depths_max=9 v_owned_min=483074 v_owned_max=483074 step_wall_max_s=4.588561952e+00
+```
+
+- **`D` = 57,626**, at np 1. 4D = 230,504. The smallest power of two ≥ 4D is
+  2¹⁸ = 262,144, below the 671,088 byte-budget ceiling, so **`C` =
+  262,144** and **4D = 230,504 ≤ C = 262,144 ≤ 671,088**. R1 did not present.
+- np 1 demands only 1.23× np 4's per-rank count, not the "several times" the
+  prompt allowed for. The np 1 tree sees all pairs, but most M2L keys are
+  translation offsets shared across the tree, so the per-rank key set is
+  close to the global one already at np 4.
+- With the cap lifted, `m2l_fallback` equals `fb_range_guard` on every
+  sample (e.g. 90248 = 90248): the only remaining fallback is the range guard,
+  which the cap does not govern.
+- The cache accumulates slowly: `op_cache_size_max` grows by 130 keys at np 1
+  and 220 at np 4 over three samples, while each step builds 18–245 new keys.
+  Over 200 steps at np 4's rate (about 110 keys per step) that is about 22k
+  more keys, well inside the
+  4× margin (R2).
+
+`profile.args` against `large.args` (`diff large.args profile.args`); the
+only non-comment differences are `--steps 200`, `--checkpoint-every-steps 0`
+and the appended FMM line:
+
+```
+11,18c11,18
+< # steve-large-rollup (`tasks/steve-large-rollup.md`, "The large runs'
+< # arguments"): the solver arguments of the 50-step restarts c1, c4, ld1, ld4
+< # and lf4, read by sl_run.flux. It is rb_compare/noflip.args with five edits:
+< # --dt-edge-power 2; --no-dynamic-remesh --refine-every 0 (fixed
+< # connectivity); --steps 50; --progress-time-interval 1e-12 (a progress line
+< # every step); --checkpoint-every-time 0 --checkpoint-every-steps 10. Lines
+< # starting with `#` are dropped; the rest are joined with spaces. The script
+< # appends only the BR flags, --checkpoint-dir, --output and --restart-from.
+---
+> # steve-profiling (`tasks/steve-profiling.md`, Approach, "Runs"): the solver
+> # arguments of the 200-step profiled restarts strong_np{01,04,16,32,64}, read
+> # by sp_run.flux from its stage copy sp/stage/profile.args. It is
+> # scripts/tuolumne/steve_large_rollup/large.args with three edits: --steps
+> # 200; --checkpoint-every-steps 0; and the FMM line appended. The M2L op count
+> # cap 262144 is the smallest power of two >= 4x the worst demanded key count
+> # measured in T3 (57,626 at np 1). Lines starting with `#` are dropped; the
+> # rest are joined with spaces. The script appends only --restart-from.
+27,28c27,29
+< --steps 50 --stride 1000000 --progress-time-interval 1e-12
+< --checkpoint-every-time 0 --checkpoint-every-steps 10 --no-video
+---
+> --steps 200 --stride 1000000 --progress-time-interval 1e-12
+> --checkpoint-every-time 0 --checkpoint-every-steps 0 --no-video
+> --br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64 --br-fmm-m2l-op-count-cap 262144
+```
+
+Do 3, the verify run. `verify_np04`'s three `end` lines:
+
+```
+### BEATNIK_PROFILE end np=4 N=483074 state=first sample=1 step=2002 evals=3 maint_setup=1 maint_migrate=0 maint_rebalance=2 maint_rebuild=0 keys_built_max=47140 op_cache_size_max=47140 op_cap_min=262144 demanded_max=46967 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90248 fb_count_cap=0 fb_dropped=0 m2l_pairs=8021396 m2l_fallback=90248 p2p_frac=1.270866956e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=3.865435607e+00
+### BEATNIK_PROFILE end np=4 N=483074 state=steady sample=2 step=2003 evals=3 maint_setup=0 maint_migrate=0 maint_rebalance=3 maint_rebuild=0 keys_built_max=245 op_cache_size_max=47216 op_cap_min=262144 demanded_max=46962 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90192 fb_count_cap=0 fb_dropped=0 m2l_pairs=8026338 m2l_fallback=90192 p2p_frac=1.268267129e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=2.156561431e+00
+### BEATNIK_PROFILE end np=4 N=483074 state=steady sample=3 step=2004 evals=3 maint_setup=0 maint_migrate=0 maint_rebalance=3 maint_rebuild=0 keys_built_max=209 op_cache_size_max=47360 op_cap_min=262144 demanded_max=47086 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90392 fb_count_cap=0 fb_dropped=0 m2l_pairs=8030062 m2l_fallback=90392 p2p_frac=1.267728634e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=2.157860761e+00
+```
+
+- `end=done`; `grep -c 'M2L op count exceeded'` on the launch log is 0;
+  `fb_count_cap=0`, `overflow_clears_max=0` and `fb_dropped=0` on all three;
+  `width_changes_max=0` on samples 2 and 3 (and 1). `config` reports
+  `m2l_op_count_cap=262144`, confirming the staged `profile.args` reached the
+  binary.
+- `verify_np04` and `demand_np04` agree in every counter field except
+  `op_cap_min` (262144 vs 671088): with neither cap binding, the cap value
+  does not affect the run.
+
+The cap-fix comparison against T2's `smoke` (same binary, np 4, default cap
+32768), its failure direction:
+
+| | `smoke` (cap 32768) | `verify_np04` (cap 262144) |
+| --- | --- | --- |
+| overflow warnings | 24 | 0 |
+| `fb_count_cap` (sample 1 / 2) | 1834924 / 1836200 | 0 / 0 |
+| `overflow_clears_max` (sample 1 / 2) | 2 / 3 | 0 / 0 |
+| `m2l_fallback` (sample 1 / 2) | 1925172 / 1926392 | 90248 / 90192 |
+| `op_cache_size_max` | 32768 (pinned at the cap) | 47140 → 47360 |
+| `step_wall_max_s` first | 5.143 s | 3.865 s |
+| `step_wall_max_s` steady | 3.981 s (sample 2 only) | 2.157 s (median of samples 2–3) |
+
+The steady step is 1.85× faster with the cap lifted (3.981 → 2.157 s). The
+first step is 1.33× faster, and it carries the tree setup. `smoke` has only one
+steady sample, so its figure is a single value, not a median.
+
+Step 2002, `verify_np04` then `smoke` (T2 log), cut after `minEdge`:
+
+```
+step= 2002 t=3.0001 dt=7.86e-05 V=483074 F=966144 centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-3.89e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+step= 2002 t=3.0001 dt=7.86e-05 V=483074 F=966144 centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-4.00e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+```
+
+Equal in `centroid_z`, `zmax`, `max|S|`, `minQ` and `minEdge` to the printed
+digits. Only `volRel`, which is roundoff and not compared, differs. Removing
+the fallback changes the M2L arithmetic below the printed precision. Steps
+2003 and 2004 also agree between `verify_np04` and `demand_np04` in every
+printed field.
+
+Do 4, measurements. s/step is the median over samples 2–3 of
+`drv_step_wall` max (`PROFILE_TIMER`, equal to `step_wall_max_s`); setup wall
+is the launch-log start stamp to the first `begin` line; peak RSS is the
+largest `rss_kb` over ranks.
+
+| run | np | cap | setup wall | s/step sample 1 / 2 / 3 | **s/step (median 2–3)** | `op_cache_size_max` 1 / 2 / 3 | `keys_built_max` 1 / 2 / 3 | peak `rss_kb` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `demand_np01` | 1 | 671088 | **42.1 s** | 5.841 / 4.589 / 4.581 | **4.585** | 57642 / 57684 / 57702 | 57642 / 42 / 18 | 3480836 |
+| `demand_np04` | 4 | 671088 | 18.8 s | 3.828 / 2.165 / 2.154 | 2.160 | 47140 / 47216 / 47360 | 47140 / 245 / 209 | 2200092 |
+| `verify_np04` | 4 | 262144 | **17.0 s** | 3.865 / 2.157 / 2.158 | **2.157** | 47140 / 47216 / 47360 | 47140 / 245 / 209 | 2195836 |
+
+Stamps: `demand_np01` start `1796243462.175`, first `begin`
+`1796243504.236`; `demand_np04` `1796243461.742` → `1796243480.571`;
+`verify_np04` `1796243581.238` → `1796243598.270`. `smoke`'s setup wall was
+16.8 s.
+
+- **np 1 is 2.12× np 4**, not the 3.248× `ld1/ld4` the design's cost
+  estimate used. `ld1`/`ld4` carried the cap fallback, which costs np 1 more:
+  its single rank does all the fallback work. With the cap lifted, the
+  profiled build's np 4 step (2.157 s) is also well under `lf4`'s 4.137 s
+  median, so R4 (fence distortion) does not present at this sample size.
+- For T5j's rule `-t = ceil(1.5 × (setup + 200 × s/step))` minutes, at least
+  15: np 1 → 1.5 × (42.1 + 917.0) = 1438.7 s → **24 min**; np 4 → 1.5 ×
+  (17.0 + 431.4) = 672.6 s → 12 min → **15 min**. Both are well under the
+  design's 47 min and 14.5 min estimates. At 24 min and np 1, the np 1 job
+  falls inside the queue rule's `pdebug` bound (`-t ≤ 45m`, np ≤ 16), not
+  `pbatch` as "Cost estimates and queues" predicts.
+
+T3 compiles nothing, and `profile.args` is data, so the clean-rebuild and
+clang-tidy steps do not apply. **Removes:** empty. No job was cancelled or
+left running (`flux jobs` empty at the end).
+
+Implementation choices (mine): the stage copy of `profile.args` was made with
+`cp` and checked with `cmp`. `t3_verify.args` was written in full rather than
+generated, and checked with a non-comment `diff` against `profile.args`
+(one line: `--steps 3` for `--steps 200`).
+
+**Affects:** T4 — runs on `sp/t3_cap/demand_np01` and
+`sp/t3_cap/verify_np04` (3 samples each: one `first`, two `steady`; every
+counter non-negative; `demand_np01` has `v_owned_min = v_owned_max`). T5j —
+`profile.args` carries `--br-fmm-m2l-op-count-cap 262144`. Use np 1 setup
+42.1 s and 4.585 s/step, and np 4 setup 17.0 s and 2.157 s/step, giving `-t`
+24 min for np 1 and 15 min for np 4, 16, 32 and 64. By the design's queue
+rule the np 1 job therefore goes to `pdebug`, not `pbatch` as "Cost estimates
+and queues" expects. T5 — R2 margin: about 22k keys of accumulation expected
+over 200 steps against C − D ≈ 205k.

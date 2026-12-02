@@ -1,0 +1,29 @@
+############################################################################
+# Copyright (c) 2025 by the Beatnik authors                                #
+# All rights reserved.                                                     #
+#                                                                          #
+# This file is part of the Beatnik library. Beatnik is distributed under a #
+# BSD 3-clause license. For the licensing terms see the LICENSE file in    #
+# the top-level directory.                                                 #
+#                                                                          #
+# SPDX-License-Identifier: BSD-3-Clause                                    #
+############################################################################
+# steve-profiling (`tasks/steve-profiling.md`, Approach, "Runs"): the solver
+# arguments of the 200-step profiled restarts strong_np{01,04,16,32,64}, read
+# by sp_run.flux from its stage copy sp/stage/profile.args. It is
+# scripts/tuolumne/steve_large_rollup/large.args with three edits: --steps
+# 200; --checkpoint-every-steps 0; and the FMM line appended. The M2L op count
+# cap 262144 is the smallest power of two >= 4x the worst demanded key count
+# measured in T3 (57,626 at np 1). Lines starting with `#` are dropped; the
+# rest are joined with spaces. The script appends only --restart-from.
+--mesh-kind latlon --n-theta 28 --n-phi 56 --radius 0.25 --center-z 0.25 --initial-shape sphere
+--A 0.2 --g 1.0 --eps 0.04 --kernel-blob-mode length
+--mu 0.002 --viscosity-mode laplace-beltrami
+--source-quadrature vertex
+--dt 1.5e-3 --adaptive-dt --min-dt 5e-6 --max-sheet-dt-product 0.006 --dt-edge-power 2
+--no-dynamic-remesh --refine-every 0 --remesh-every 3 --remesh-h-min 0.006 --remesh-smooth-iters 0
+--remesh-flip-min-gain 1e9 --remesh-collapse-factor 0.15 --remesh-split-factor 1.2
+--remesh-max-splits 800 --isotropic-cleanup
+--steps 200 --stride 1000000 --progress-time-interval 1e-12
+--checkpoint-every-time 0 --checkpoint-every-steps 0 --no-video
+--br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64 --br-fmm-m2l-op-count-cap 262144

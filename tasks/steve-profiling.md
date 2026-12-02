@@ -1,6 +1,6 @@
 # FMM phase profiling on the 483,074-vertex rising bubble
 
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 
 ## Problem
 
@@ -565,7 +565,21 @@ accepts it (user's ruling). Jobs and outputs: progress log `## T2`.
 - The repeated `smoke` prints `[sp_run] FAIL:` naming the populated directory,
   `end=failure`, and writes no new launch-log line.
 
-### T3 — measure the M2L key demand and fix the cap — **NOT STARTED**
+### T3 — measure the M2L key demand and fix the cap — **DONE**
+
+**Met.** Both demand runs (cap 671,088, 3 steps, pdebug) ended `end=done`
+with `demand_saturated=0` and `demanded_max` 57572/57626/57600 at np 1 and
+46967/46962/47086 at np 4, all ≥ 0. `D` = 57,626 (np 1, sample 2), 4D =
+230,504, so `C` = 262,144 = 2¹⁸ and 4D ≤ C ≤ 671,088. `profile.args` carries
+that cap; its non-comment diff against `large.args` is the three edits in
+"Runs". `verify_np04` (`profile.args` with `--steps 3`, np 4, four distinct
+GPUs) ended `rc=0 … end=done`, printed no `M2L op count exceeded` line, and
+had `fb_count_cap=0`, `overflow_clears_max=0`, `fb_dropped=0` on all three
+`end` lines and `width_changes_max=0` on samples 2 and 3, against T2's `smoke`
+(cap 32768: 24 warnings, `fb_count_cap` ≈ 1.83e6). Its step-2002 line equals
+`smoke`'s in all five compared fields. Steady s/step: np 4 2.157 s (`smoke`
+3.981 s), np 1 4.585 s; setup wall 17.0 s and 42.1 s. Jobs, measurements
+and outputs: progress log `## T3`.
 
 **Depends on:** T2.
 
