@@ -999,3 +999,52 @@ bash scripts/tuolumne/steve_profiling/make_figures.sh /p/lustre5/stewartj/beatni
   not yet a finding, and T5 re-reports it at np 16–64.
 - `--np` defaults to `1,4,16,32,64`, and a missing np is skipped, not an
   error.
+
+## T4 review
+
+**Verdict:** Passed
+**Reviewed:** `fc2c5a9^..fc2c5a9` (the T4 code commit; its seven files are
+exactly T4's **Fill in** under `scripts/tuolumne/steve_profiling/`; `9c8a324`
+carries only `tasks/`).
+**Evidence:** no job is needed: the criterion runs on the login node. The
+reviewer re-ran it independently, at HEAD `9c8a324` (no code after
+`fc2c5a9`), into a fresh scratch directory, from the repository root with
+`/usr/tce/bin/python3 -I`:
+
+- Passing direction: `parse_profile.py --ranks` on
+  `sp/t3_cap/demand_np01` and `sp/t3_cap/verify_np04` exited 0 (3/3 samples
+  each, 186 timer rows, caps 671088 and 262144). `make_figures.sh` exited 0
+  and wrote 24 files, `{default,extended,ilist_split,beatnik}/fmm_strong_{first,steady}.{pdf,png,csv}`.
+  All eight CSVs hold np 1 and np 4 rows. `check_profile.py` exited 0 and
+  printed the same "other" shares, spread lines and step walls
+  (4.585 s, 2.157 s) as `## T4`. The steady `beatnik` PNG was viewed: ten
+  labelled bars per np, a three-line title, and error bars matching the CSV.
+- Failure direction: a copy of `verify_np04.launch.log` with only its `done`
+  line removed (`diff`: `400d399`) made `parse_profile.py` exit 1, naming the
+  log and the missing done record, and write nothing. With `--allow-partial`
+  it exited 0 with a warning. A further copy without sample 3's `end` line gave
+  2/3 samples, the `has no end line; dropped` warning, and timer rows for
+  samples 1 and 2 only. T2's `help.launch.log` was rejected with rc 1, naming
+  line 270. `verify_np04` and `demand_np04` parsed together were rejected,
+  naming each duplicate `(np, sample)`.
+- Data checks: `phases_extended.json` and `phases_ilist_split.json` `cmp`-equal
+  `../canopy/figures/*.json` at `9cb0682`. `plot_profile.py`'s `PHASES` and
+  `SOLVE_TOTAL_KEYS` match Canopy's verbatim. `phases_beatnik.json` holds
+  exactly the ten `ff_*` keys of `src/Profiling.hpp:70-79`, without
+  `ff_evaluate_total`, and `make_figures.sh` passes `--total ff_evaluate_total`
+  for that set only. Nesting: `ilist_split` plots `dn_build_ilist` only as the
+  base of "Ilist: rest", with S3 and S4 subtracted.
+- Conventions: `grep -L SPDX-License-Identifier` on the four scripts printed
+  nothing. `grep -c 9cb0682` gives 1 in each. The JSONs carry no header, a
+  decision `## T4` records. Python runs as `-I`. Mechanical pass: no
+  candidates.
+
+1. [nit] `scripts/tuolumne/steve_profiling/check_profile.py:131-132` — a
+   missing steady `ilist_s4_op_table_build`, `dn_build_ilist` or
+   `drv_step_wall` series prints as 0 (`d.get(..., [0])`) instead of failing.
+   That breaks the design's loud-failure convention. Every T3 and T5 log
+   carries those keys, so it cannot hide data in this design. If a fix task
+   ever touches the file, make it print `n/a` or exit non-zero.
+
+**Affects:** none. T5 uses the invocations in `## T4`'s **Affects:** as
+written.
