@@ -249,7 +249,16 @@ using the np 1 figure for np 1 and the np 4 figure for np 4, 16, 32 and 64:
 | --- | --- | --- | --- |
 | np 1 | 42.1 + 200 × 4.585 ≈ 959 s | ceil((1438.7 + 600) / 60) = 34m | pdebug |
 | np 4, np 16 | 17.0 + 200 × 2.157 ≈ 448 s | ceil((672.6 + 600) / 60) = 22m | pdebug |
-| np 32, np 64 | at most the np 4 figure | 22m | pbatch |
+| np 32, np 64 | multi-node setup ≈ 460 s + 200 × ≈ 1.44 s | 45m | pbatch |
+
+T3's 17 s setup holds on one node only. On 8 and 16 nodes the launch spends
+about 460 s before the first `begin` record: at np 64, 236 s to the program's
+first output line and 230 s more to `restarted from`; at np 32, 458 s to the
+first output line, after its job script itself took 254 s before launching
+(`sp/runs/strong_np{32,64}/*.launch.log`, `sp/logs/sp_run.f3octnZN4mQK.log`).
+Both 22m runs ended `rc=142 … end=cap`: np 32 with no sample, np 64 after
+158 of 200. np 64's steady step is about 1.44 s. So np 32 and np 64 run at
+`-t 45m`, the most a 16-node pbatch job of this design requests.
 
 **Queue rule for this design:** a job with `-t ≤ 45m` and **at most 16
 ranks** (4 nodes) goes to `pdebug`. Every other job goes to `pbatch`. So
@@ -291,7 +300,9 @@ Figures, CSVs, `check_profile.txt` and the findings `README.md` go to
   logs/       job logs ({{name}}.{{jobid}}.log)
   t2_check/   T2's smoke and refusal runs
   t3_cap/     T3's cap measurement runs
-  runs/strong_np{01,04,16,32,64}/   one 200-step run each
+  runs/strong_np{01,04,16,32,64}/   one 200-step run each (np 32 and np 64
+              ended at the walltime cap; kept as evidence)
+  runs/strong_np{32,64}_r2/         T5's 45m reruns of np 32 and np 64
   results/    parse_profile.py output
 ```
 
@@ -768,10 +779,22 @@ carries each ID with its tag.
 
    Report a run that ended `cap` or `failure` with its last complete sample.
    Do not resubmit within this design unless the output shows a defect in
-   this design's code. Such a defect is fixed and resubmitted.
-2. Run `parse_profile.py --ranks` on the five runs into `sp/results/`, then
-   `make_figures.sh` and `check_profile.py` into `reports/steve_profiling/`.
-3. Write `README.md` and append `## T5` to the log: the run table, the
+   this design's code or its walltime sizing. Such a defect is fixed and
+   resubmitted.
+2. Resubmit np 32 and np 64, whose 22m runs ended at the cap (Approach, "Cost
+   estimates and queues"). Each runs from a new job copy in `sp/stage/jobs/`,
+   `sp_run.n8.pbatch-45m.flux` and `sp_run.n16.pbatch-45m.flux`, differing
+   from `sp_run.flux` only in `--nodes`, `-q pbatch` and `-t 45m`. Tags are
+   `strong_np32_r2` and `strong_np64_r2`, outputs `sp/runs/<tag>/`; the
+   capped runs' directories stay untouched. Args, restart and stage are
+   T5j's, after T5j's four pre-submit checks are repeated. The pbatch queue
+   wait runs to hours (R8), so the wait goes to the controller.
+3. Once both reruns finish, run `parse_profile.py --ranks` on `strong_np01`,
+   `strong_np04`, `strong_np16`, `strong_np32_r2` and `strong_np64_r2` into
+   `sp/results/`, then `make_figures.sh` and `check_profile.py` into
+   `reports/steve_profiling/`.
+4. Write `README.md` and append `## T5` to the log: the run table (all seven
+   runs, the capped ones included), the multi-node setup wall, the
    whole-step s/step at each np, the np 4 profiled s/step beside `lf4`'s
    4.137, and the findings.
 
@@ -780,8 +803,9 @@ carries each ID with its tag.
 - Every run's status is in the log's `## T5` table. A run without
   `end=done` is named with its last sample and stop reason.
 - `reports/steve_profiling/` holds, for each of the four phase sets, both
-  states' `.pdf`/`.png`/`.csv` with bars at every np that completed. It also
-  holds `check_profile.txt` and `README.md`.
+  states' `.pdf`/`.png`/`.csv` with bars at every np that completed, np 32
+  and np 64 taken from the `_r2` runs. It also holds `check_profile.txt` and
+  `README.md`.
 - In every completed run, no `M2L op count exceeded` line appears and
   `fb_count_cap = 0` on every `end` line. Any run where either fails is named
   in the README's run checks, with the step it first failed at, and the
@@ -830,5 +854,7 @@ are develop specs with their own clones, so the first install builds them.
 This presents as a long install, or the HIPCC `--hip-link .` link error
 (systems doc §3). Clear the flags and re-concretize.
 
-**R8 — pbatch queue wait.** np 32 and 64 may queue for hours. T5j does not
-wait for them. T5 starts when all five have finished or failed.
+**R8 — pbatch queue wait.** np 32 and 64 may queue for hours: T5j's pair
+waited about 13.5 h. T5j does not wait for them. T5 starts when all five have
+finished or failed, and hands the wait for its np 32 and np 64 reruns to the
+controller.
