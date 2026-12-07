@@ -1187,3 +1187,225 @@ changes no code). The binary under test is T2's stage, built from beatnik
 No findings. No prompt file `tasks/steve-profiling_T5j.md` remains.
 
 **Affects:** none. T5 reads the five runs once they finish (R8).
+
+## T5
+
+**Commits:** the one commit carrying this section and T5's **DONE** in
+`tasks/steve-profiling.md`. No code changed and nothing was compiled; the
+binary under test is T2's staged `bin/profile_bubble` (md5
+`4d453207ced8a24c9e00e634c125c26d`, profiling clone `fe26605`). **Removes:**
+is empty, so the clean-rebuild and clang-tidy steps do not apply.
+`reports/steve_profiling/` (figures, `check_profile.txt`, `README.md`,
+`audit/audit_runs.py`) is untracked and not committed.
+
+**Jobs:** all seven runs. Paths under `/p/lustre5/stewartj/beatnik/`; job
+copies in `sp/stage/jobs/`, job logs `sp/logs/sp_run.<id>.log`, all kept.
+
+| job ID | tag | job copy | launch log | status |
+| --- | --- | --- | --- | --- |
+| `f3octhmVKNsh` | `strong_np01` | `sp_run.n1.pdebug-34m.flux` | `sp/runs/strong_np01/strong_np01.launch.log` | COMPLETED rc 0, `end=done`, 200/200 |
+| `f3octk77hg9M` | `strong_np04` | `sp_run.n1.pdebug-22m.flux` | `sp/runs/strong_np04/strong_np04.launch.log` | COMPLETED rc 0, `end=done`, 200/200 |
+| `f3octkNNnHPD` | `strong_np16` | `sp_run.n4.pdebug-22m.flux` | `sp/runs/strong_np16/strong_np16.launch.log` | COMPLETED rc 0, `end=done`, 200/200 |
+| `f3octnZN4mQK` | `strong_np32` | `sp_run.n8.pbatch-22m.flux` | `sp/runs/strong_np32/strong_np32.launch.log` | FAILED, `rc=142 end=cap`; no sample (no `begin` record); walltime timeout at 464.1 s of launch |
+| `f3octnsQk2Mm` | `strong_np64` | `sp_run.n16.pbatch-22m.flux` | `sp/runs/strong_np64/strong_np64.launch.log` | FAILED, `rc=142 end=cap`; last sample 158 (step 2159); walltime timeout at 696.6 s of launch |
+| `f3ozRorDGgUo` | `strong_np32_r2` | `sp_run.n8.pbatch-45m.flux` | `sp/runs/strong_np32_r2/strong_np32_r2.launch.log` | COMPLETED rc 0, `end=done`, 200/200 |
+| `f3ozTXmzX23h` | `strong_np64_r2` | `sp_run.n16.pbatch-45m.flux` | `sp/runs/strong_np64_r2/strong_np64_r2.launch.log` | COMPLETED rc 0, `end=done`, 200/200 |
+
+**T5j's five runs: state and provenance.** `flux jobs -a` (2026-12-04):
+`f3octhmVKNsh` COMPLETED 0, `f3octk77hg9M` COMPLETED 0, `f3octkNNnHPD`
+COMPLETED 0, `f3octnZN4mQK` FAILED 1, `f3octnsQk2Mm` FAILED 1. Every job log
+echoes `exe md5 = 4d453207ced8a24c9e00e634c125c26d`, `COMMIT` with the
+profiling clone at `fe26605`, and restart md5 `ed1d7438…`. Summary lines:
+
+```
+[sp_run] strong_np01 rc=0 wall=904.1 end=done
+[sp_run] strong_np04 rc=0 wall=455.4 end=done
+[sp_run] strong_np16 rc=0 wall=318.0 end=done
+[sp_run] strong_np32 rc=142 wall=489.6 end=cap   (job.exception type=timeout at 464.1 s)
+[sp_run] strong_np64 rc=142 wall=698.0 end=cap   (job.exception type=timeout at 696.6 s)
+```
+
+**Per-run audit (Do 1).** From each launch log, by
+`reports/steve_profiling/audit/audit_runs.py` (untracked, login node). C =
+262144 in every run. Setup = launch-log start to the first `begin` record.
+
+| run | rc / end | samples | setup | steady median s/step (`step_wall_max_s`) | peak rss kB/rank | max `op_cache_size_max` | Σ width / Σ overflow clears | `fb_count_cap` | `fb_range_guard` | `M2L op count exceeded` | mpibind |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `strong_np01` | 0 / done | 200/200 | 38.1 s | 4.306 | 3,480,844 | 58,302 | 0 / 0 | 0 every step | 85,858–94,638 | 0 | one task, `gpus 0,1,2,3` |
+| `strong_np04` | 0 / done | 200/200 | 17.1 s | 2.139 | 2,193,560 | 50,153 | 0 / 0 | 0 every step | 85,858–94,638 | 0 | GPUs 0–3, distinct |
+| `strong_np16` | 0 / done | 200/200 | 14.1 s | 1.445 | 1,905,216 | 49,082 | 0 / 0 | 0 every step | 85,858–94,638 | 0 | 4 nodes × GPUs 0–3, distinct |
+| `strong_np32` | 142 / cap | 0 (none) | — (first program output at 458.3 s) | — | — | — | — | — | — | 0 | 8 nodes × GPUs 0–3, distinct |
+| `strong_np64` | 142 / cap | 158/200, last sample 158 at step 2159 | 466.0 s | 1.439 (157 steady) | 1,759,496 (`rss.log` sample) | 57,736 | 0 / 0 | 0 every step | 85,858–94,638 | 0 | 16 nodes × GPUs 0–3, distinct |
+
+`demand_saturated` was 0 and `fb_dropped` 0 on every `end` line. np 1's
+peak rss is `/usr/bin/time`'s; np 64's is `rss.log`'s last poll, since a cap
+kill prints no `rss_kb`. np 4's profiled steady 2.139 s/step against `lf4`'s
+4.137 (production binary, cap fallback) is a 48 % reduction.
+
+**Decisions** (made before this session; recorded as instructed):
+
+- np 32 and np 64 are resubmitted inside T5 as a walltime-sizing fix, not a
+  code fix. The 22m limit assumed T3's single-node setup of 17 s. Measured
+  from launch start to the first `begin` record, setup was 38 s at np 1, 17 s
+  at np 4, 14 s at np 16 and 466 s at np 64. np 32 took 458 s just to reach
+  its first program output line, and its job script spent 254 s before the
+  launch (job start 02:12:39, launch-log start 02:16:53). np 64 ran 158
+  samples at a median 1.439 s/step, with `fb_count_cap=0` and
+  `overflow_clears_max=0` on every `end` line. Walltime rule as the design now
+  states it: np 32 and np 64 at `-t 45m` in pbatch.
+- Rerun shape: job copies `sp/stage/jobs/sp_run.n8.pbatch-45m.flux` (np 32)
+  and `sp_run.n16.pbatch-45m.flux` (np 64), tags `strong_np32_r2` and
+  `strong_np64_r2`, args `sp/stage/profile.args`, the same `split4` restart.
+  `sp/runs/strong_np{32,64}/` are left untouched as evidence.
+- Figures come from `strong_np01`, `strong_np04`, `strong_np16`,
+  `strong_np32_r2` and `strong_np64_r2`; no capped directory goes to
+  `parse_profile.py`.
+
+**Pre-submit checks** (2026-12-04 12:11 PT, all passed):
+
+1. ```
+   4d453207ced8a24c9e00e634c125c26d  /p/lustre5/stewartj/beatnik/sp/stage/bin/profile_bubble
+   8ac33962d618953a08640d19c9c35e85  /p/lustre5/stewartj/beatnik/sp/stage/bin/adaptive_mesh_bubble
+   4d453207ced8a24c9e00e634c125c26d  <prefix>/bin/profile_bubble
+   8ac33962d618953a08640d19c9c35e85  <prefix>/bin/adaptive_mesh_bubble
+   ```
+   equal to `COMMIT`'s (prefix `beatnik-develop-4425v4bigozj2xlxcx7tsu4oyl72zjmj`).
+2. `split4/checkpoint_t00003p000000_step0002001.h5: OK`
+3. `cmp sp/stage/profile.args scripts/tuolumne/steve_profiling/profile.args`:
+   no output, rc 0.
+4. `flux jobs`: header only, no active job, so no profiling-env install
+   pending.
+
+`sp/runs/strong_np{32,64}_r2/` did not exist.
+
+**Job copies.** `cp`'d from `scripts/tuolumne/sp_run.flux` (last changed in
+`82a26f3`), directive lines edited with the editor tool. `diff` showed only
+`3c3 --nodes=1 -> --nodes=8` (resp. `16`), `5c5 -t 15m -> -t 45m`,
+`7c7 -q pdebug -> -q pbatch`; `bash -n` rc 0 on both.
+
+**Submissions.**
+
+- np 32: `f3ozRorDGgUo`, submit rc 0; `flux jobs`:
+  `f3ozRorDGgUo SCHED 8 pbatch 2700.0`.
+- np 64: the wrapper returned exit 3, not submitted:
+  `NEEDS APPROVAL (script sha256 1ea3a2d4139e): 12.00 node-hours exceeds max_node_hours_per_job 8; 12.00 node-hours would bring the run to 31.20, over budget_node_hours 30.`
+  Put to the user as a job-approval question; the run is not shrunk.
+  **User's ruling (2026-12-04):** approved, submit the same file unchanged,
+  once. Resubmitted unchanged: `f3ozTXmzX23h`, submit rc 0; `flux jobs`:
+  `f3ozTXmzX23h SCHED 16 pbatch 2700.0`.
+
+**Wait estimate: about 2,300 min.** `flux jobs -A` gave no other users'
+pbatch timing, so the estimate uses this design's own 8- and 16-node pbatch
+jobs: T5j's `f3octnZN4mQK` waited 12:50:47 Dec 2 → 02:12:39 Dec 4 (2,242 min)
+and `f3octnsQk2Mm` 12:50:48 → 02:23:52 (2,253 min), so about 37.5 h, not the
+13.5 h R8 quotes. 2,253 min queue + 45 min limit, rounded up. Actual waits:
+np 32 2 h 42 min (12:12:21 → 14:54:04), np 64 7 h 56 min (12:16:08 →
+20:12:19), both 2026-12-04.
+
+**The reruns, audited** (scheduler: both COMPLETED, rc 0):
+
+```
+[sp_run] strong_np32_r2 rc=0 wall=290.6 end=done
+[sp_run] strong_np64_r2 rc=0 wall=298.9 end=done
+```
+
+Each launch log holds `### BEATNIK_PROFILE done np=32 N=483074 steps=200`
+(resp. `np=64`), a real record; both job logs echo exe md5 `4d453207…`,
+`COMMIT` with the profiling clone at `fe26605`, and restart md5 `ed1d7438…`.
+The np 64 job log carries 40 of 64 `rss_kb` lines and no copy of the `done`
+line (output interleaving in the job log); the launch log, which `end=done`
+keys on, has both.
+
+| run | samples | setup | steady median s/step | peak rss kB/rank | max `op_cache_size_max` | Σ width / Σ overflow clears | `fb_count_cap` | `fb_range_guard` | `M2L op count exceeded` | mpibind |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `strong_np32_r2` | 200/200 | 13.3 s | 1.355 | 1,981,224 | 56,248 | 0 / 0 | 0 every step | 85,858–94,638 | 0 | 8 nodes × GPUs 0–3, distinct |
+| `strong_np64_r2` | 200/200 | 12.9 s | 1.385 | 1,889,040 | 57,933 | 0 / 0 | 0 every step | 85,858–94,638 | 0 | 16 nodes × GPUs 0–3, distinct |
+
+`demand_saturated` 0 and `fb_dropped` 0 throughout. No rc 139: R6 did not
+present on any multi-node run.
+
+**Exit criterion.**
+
+- All seven runs are in the **Jobs:** table above; the two without
+  `end=done` are named with their last sample and stop reason.
+- `reports/steve_profiling/{default,extended,ilist_split,beatnik}/` each hold
+  `fmm_strong_{first,steady}.{pdf,png,csv}`, every CSV with bars at np 1, 4,
+  16, 32 and 64, np 32 and np 64 from the `_r2` runs; `check_profile.txt` and
+  `README.md` are there.
+- In all five complete runs: no `M2L op count exceeded` line and
+  `fb_count_cap = 0` on every `end` line. No figure includes fallback.
+
+**Pipeline**, from the repository root, all rc 0:
+
+```
+/usr/tce/bin/python3 -I scripts/tuolumne/steve_profiling/parse_profile.py --ranks \
+    --out-dir /p/lustre5/stewartj/beatnik/sp/results \
+    /p/lustre5/stewartj/beatnik/sp/runs/strong_np01 /p/lustre5/stewartj/beatnik/sp/runs/strong_np04 \
+    /p/lustre5/stewartj/beatnik/sp/runs/strong_np16 /p/lustre5/stewartj/beatnik/sp/runs/strong_np32_r2 \
+    /p/lustre5/stewartj/beatnik/sp/runs/strong_np64_r2
+bash scripts/tuolumne/steve_profiling/make_figures.sh /p/lustre5/stewartj/beatnik/sp/results reports/steve_profiling
+/usr/tce/bin/python3 -I scripts/tuolumne/steve_profiling/check_profile.py \
+    /p/lustre5/stewartj/beatnik/sp/results reports/steve_profiling > reports/steve_profiling/check_profile.txt
+```
+
+`parse_profile.py` reported 200/200 samples and 12,400 timer rows for each of
+the five, `m2l_op_count_cap=262144`; no `--allow-partial`.
+
+**s/step** (steady median of `drv_step_wall`, = `step_wall_max_s`):
+np 1 4.306, np 4 2.139, np 16 1.445, np 32 1.355, np 64 1.385 (speed-up
+over np 1: 2.01, 2.98, 3.18, 3.11). **np 4's profiled 2.139 s/step against
+`lf4`'s 4.137** (production binary with the cap fallback): 48 % lower, and
+within 1 % of T3's 3-step 2.157. R4 did not present.
+
+**Findings** (detail and tables in `reports/steve_profiling/README.md`):
+
+- **Strong scaling stops at np 32.** np 64 (1.385 s) is no faster than np 32
+  (1.355 s).
+- **The limiter is near-field load imbalance.** Steady `ff_rev_distribute`
+  (0.33 → 0.58 s/step from np 4 to np 64) tracks the gap between the slowest
+  rank's `ff_solve` and the mean (np 64: 0.749 − 0.333 s). The slowest rank's
+  `p2p_total` stays at 0.73, 0.70, 0.69, 0.52 s at np 4–64 while the mean
+  falls 0.41 → 0.12 s; owned vertices are balanced (np 64: 6,881–8,270). This
+  confirms at np 16–64 T4's np 4 finding.
+- **S4 is negligible in steady state** (≤ 0.05 ms per evaluation at every
+  np); S3 scales 25× from np 1 to np 64 (183 → 7.3 ms). In `first`, S4 is
+  138 ms at np 1 and still 72 ms at np 64, the largest part of the cold
+  interaction-list build from np 16.
+- **Steady communication is flat** at about 42 ms per evaluation from np 16
+  to np 64 (sum of the six comm bars of `extended`), so it does not grow with
+  np but stops shrinking; at np 64 it is about 38 % of the mean solve. The
+  M2L shared-locals Allreduce is the only one that grows (11.0 → 16.9 ms).
+  `first` comm grows steeply with nodes: P2P ghost comm 6.6 → 157 ms, L2L comm
+  15 → 120 ms from np 16 to np 64 (R5, in the cold evaluation only).
+- **Beatnik outside the far-field evaluation** is 1.2–1.6 % of the step at
+  every np. Outside `ff_solve` but inside `ff_evaluate_total`, maintain and
+  reverse distribute take 53 % (np 1) to 76 % (np 64) of the step. Maintain
+  at np 1 is mostly `comm_plan_build` (1.45 of 1.96 s); at np 64 maintain
+  rises again (0.273 → 0.412 s) with `repartition` (0.080 → 0.257 s).
+- **Phase sets.** `extended`'s `other` is −0.2 … +1.4 %, so it is the set to
+  read; `default` leaves up to 15.7 % unplotted (np 64 `first`). The
+  `beatnik` set's `other` is ≤ 0.9 % except np 32 `steady`, 5.5 %
+  (24.4 ms per evaluation), which no `ff_*` timer accounts for.
+- **The cap never bound in 1,000 steps.** The cache grew from T3's 57,684
+  keys to 58,302 at most (≤ 22 % of `C`): R2 did not present.
+- **The multi-node setup wall was the allocation, not the node count.** The
+  reruns set up in 13.3 s (np 32) and 12.9 s (np 64), against 466 s for the
+  capped np 64 and > 458 s for the capped np 32, which ran in one window
+  (2026-12-04 02:12–02:36). Each rerun's job wall was under 300 s, so 45m
+  is conservative for a normal allocation; it was the right size for the
+  slow one.
+
+**Decisions in this session.**
+
+- The per-run audit ran through an untracked helper,
+  `reports/steve_profiling/audit/audit_runs.py` (login node, `python3 -I`),
+  rather than hand greps; it is not part of the design's tooling.
+- Peak RSS is the larger of the `/usr/bin/time` `rss_kb` lines and the
+  `rss.log` polls; for the capped np 64 only `rss.log` exists.
+- The job-copy `diff`s and pre-submit checks are above; the copies were edited
+  with the editor tool, as T5j's were.
+
+**Affects:** none; T5 is the last task. One fact for a reader of Approach,
+"Cost estimates and queues": its ≈ 460 s multi-node setup was measured on
+the capped runs' allocation only. The reruns on 8 and 16 nodes set up in
+13 s, so the 45m rule is generous rather than tight.

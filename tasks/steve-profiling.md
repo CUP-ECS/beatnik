@@ -745,9 +745,25 @@ table and the outputs.
 queue and limit the log's table gives for its np. The log's `**Jobs:**` line
 carries each ID with its tag.
 
-### T5 — audit, figures, analysis — **NOT STARTED**
+### T5 — audit, figures, analysis — **DONE**
 
 **Depends on:** T5j, T4.
+
+**Met.** No code changed; the binary is T2's (`4d453207…`, profiling clone
+`fe26605`), echoed by all seven job logs. T5j's np 1, 4 and 16 runs and the
+45m reruns `strong_np32_r2` (`f3ozRorDGgUo`) and `strong_np64_r2`
+(`f3ozTXmzX23h`) each ended rc 0, `end=done`, with a real `done … steps=200`
+record and 200/200 samples; the capped 22m runs ended `rc=142 end=cap`, np 32
+with no sample and np 64 at sample 158 (step 2159). All seven are in the log's
+`## T5` table. In the five complete runs no `M2L op count exceeded` line
+appears, `fb_count_cap = 0` on every `end` line, overflow clears and width
+changes sum to 0, the cache peaks at 58,302 keys against `C = 262,144`, and
+every rank has its own GPU. `parse_profile.py` (no `--allow-partial`),
+`make_figures.sh` and `check_profile.py` ran rc 0 on those five;
+`reports/steve_profiling/` holds both states' `.pdf`/`.png`/`.csv` for all
+four phase sets, every CSV with bars at np 1, 4, 16, 32 and 64, plus
+`check_profile.txt` and `README.md`. Steady s/step: 4.306, 2.139, 1.445,
+1.355, 1.385; np 4's 2.139 against `lf4`'s 4.137.
 
 **Fill in:**
 
