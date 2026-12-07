@@ -1409,3 +1409,55 @@ within 1 % of T3's 3-step 2.157. R4 did not present.
 "Cost estimates and queues": its ≈ 460 s multi-node setup was measured on
 the capped runs' allocation only. The reruns on 8 and 16 nodes set up in
 13 s, so the 45m rule is generous rather than tight.
+
+## T5 review
+
+**Verdict:** Passed
+**Reviewed:** `3b20aaf^..3b20aaf` (touches only `tasks/`; T5 changes no
+code). The binary under test is T2's stage (`profile_bubble` md5
+`4d453207…`, profiling clone `fe26605`). The deliverables are the untracked
+`reports/steve_profiling/` and the lustre runs and `sp/results/`.
+**Evidence:** implementing session's jobs, output read (all four checks
+passed, so no verification job). Scheduler (`flux jobs -a`):
+
+| job | tag | state / rc | queue wait | run time |
+| --- | --- | --- | --- | --- |
+| `f3octhmVKNsh` | `strong_np01` | COMPLETED 0 | 8.4 min | 15.5 min |
+| `f3octk77hg9M` | `strong_np04` | COMPLETED 0 | 8.3 min | 8.3 min |
+| `f3octkNNnHPD` | `strong_np16` | COMPLETED 0 | 8.3 min | 5.8 min |
+| `f3octnZN4mQK` | `strong_np32` | FAILED 1 (cap) | 37.4 h | 12.9 min |
+| `f3octnsQk2Mm` | `strong_np64` | FAILED 1 (cap) | 37.6 h | 12.0 min |
+| `f3ozRorDGgUo` | `strong_np32_r2` | COMPLETED 0 | 2.7 h | 5.3 min |
+| `f3ozTXmzX23h` | `strong_np64_r2` | COMPLETED 0 | 7.9 h | 5.4 min |
+
+- Provenance: every job log of the five complete runs echoes exe md5
+  `4d453207ced8a24c9e00e634c125c26d`, the staged binary T2 built and T5j's
+  review verified; no code commit since bears on it.
+- Completion: each of the five launch logs holds one
+  `### BEATNIK_PROFILE done np=<n> N=483074 steps=200` record, 200 `begin`
+  and 200 `end` records, and its job log `[sp_run] <tag> rc=0 … end=done`.
+- Both directions: in all five, 0 `M2L op count exceeded` lines, every `end`
+  line has `fb_count_cap=0` and `overflow_clears_max=0`, and the config line
+  carries `m2l_op_count_cap=262144`. The failure direction is T2's `smoke`
+  (cap 32768, warning present, `fb_count_cap` ≈ 1.83e6), already reviewed;
+  the two capped runs show the walltime-cap path ending `end=cap` as
+  designed.
+- Agreement: recomputed from `sp/results/profile_steps.csv` (200 samples at
+  each of np 1, 4, 16, 32, 64; np 32/64 from the `_r2` logs), the steady
+  median `step_wall_max_s` is 4.306, 2.139, 1.445, 1.355, 1.385 and the peak
+  `op_cache_size_max` 58,302, 50,153, 49,082, 56,248, 57,933, as the **Met.**
+  paragraph and README state. All 24 figure files exist under
+  `reports/steve_profiling/{default,extended,ilist_split,beatnik}/`, every CSV
+  with np 1, 4, 16, 32, 64; `check_profile.txt` and `README.md` exist, and
+  the README covers every item **Fill in** lists. np 16's mpibind lines bind
+  each of GPUs 0–3 exactly four times (one per node).
+
+No findings against T5. No prompt file `tasks/steve-profiling_T5.md` remains.
+
+1. [follow-up] `tasks/steve-profiling.md` Approach, "Cost estimates and
+   queues" (`:254-261`) presents the ≈ 460 s multi-node setup as a property
+   of 8 and 16 nodes; T5's reruns set up in 13 s, so it was one allocation's
+   behaviour (log `## T5`, **Affects**). A wording fix for the sweep, not a
+   T5 defect.
+
+**Affects:** none.
