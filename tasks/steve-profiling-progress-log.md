@@ -1461,3 +1461,66 @@ No findings against T5. No prompt file `tasks/steve-profiling_T5.md` remains.
    T5 defect.
 
 **Affects:** none.
+
+## Sweep
+
+**Verdict:** Passed
+**Reviewed:** `8f146f9^..0016a9e`, the whole feature. Code and config commits:
+`8f146f9` (T1), `82a26f3` (T2), `4672128` (T3), `fc2c5a9` (T4); the rest
+touch only `tasks/`, except `6b9cb06`, which adds `paper/canopy-viability.html`
+and belongs to no task of this design (not reviewed here).
+**Evidence:** implementing session's jobs, output read, as `## T5 review`
+recorded them: the five complete 200-step runs `strong_np01`, `strong_np04`,
+`strong_np16` (`f3octhmVKNsh`, `f3octk77hg9M`, `f3octkNNnHPD`) and
+`strong_np32_r2`, `strong_np64_r2` (`f3ozRorDGgUo`, `f3ozTXmzX23h`), all
+COMPLETED rc 0, `end=done`, 200/200 samples; queue waits 8.3 min to 7.9 h, run
+times 5.3–15.5 min. Provenance: each job echoes exe md5 `4d453207…`, which the
+staged `sp/stage/bin/profile_bubble` still has; `git diff fe26605..HEAD -- src
+examples tests CMakeLists.txt cmake` is empty, so the binary under test is the
+last task's code. Both directions: in all five, 0 `M2L op count exceeded`
+lines and `fb_count_cap=0` on every `end` line; the failure direction is T2's
+`smoke` (cap 32768: 24 warnings, `fb_count_cap` ≈ 1.83e6) and its
+`bad_br`/`bad_cap`/repeat refusals. The feature's only ctest is the `unit`
+test `Beatnik_Example_02_profile_bubble_help` (`PASS_REGULAR_EXPRESSION
+"Usage: profile_bubble"`); spack mode has no build tree, and T2's `help` job
+ran the same `--help` on the same binary (rc 0, `Usage: profile_bubble`). The
+regression gate needs no re-run: the feature's `src/` change is comments only,
+and `InputFile.hpp` is included by no file under `src/` or `tests/`.
+
+Checks:
+
+- Mechanical pass over the whole range: one B2 candidate (the `unit` `--help`
+  test, registered like `refine_checkpoint`'s) and six M3 candidates
+  (`std::vector` host buffers in `profile_bubble.cpp`), all dismissed as in
+  `## T1 review`.
+- Cross-task staleness: everything added is used — `profile_bubble` by
+  `sp_run.flux`, `sp_run.flux` by every job, `profile.args` by T5j and T5, the
+  seven analysis files by T4 and T5's pipeline. Every **Removes:** is
+  `nothing`; no rename is recorded, so there are no old names. No prompt file
+  `tasks/steve-profiling_*.md` remains.
+- Consistency: SPDX on every new script and source file (`grep -L` prints
+  nothing); the JSONs and `spack-profiling.yaml` carry none, as `## T2` and
+  `## T4` record. Python runs as `/usr/tce/bin/python3 -I` throughout; every
+  job copy differs from `sp_run.flux` only in `--nodes`, `-q`, `-t`, within
+  the queue rule.
+- No stale "no CLI option" claim about the count cap remains in `src/`,
+  `InputFile.hpp` or `README.md`.
+
+Doc corrections applied (cosmetic, describing the code as it is): status
+COMPLETE; "Current state" rewritten to the end state; each Known risk now ends
+with its outcome and the task that closed or saw it; "Cost estimates and
+queues" states the ≈ 460 s multi-node setup as one allocation's behaviour
+(`## T5 review`, finding 1); R8's stale 13.5 h wait figure removed.
+
+1. [follow-up] `scripts/tuolumne/sp_run.flux:207` — the unanchored
+   `grep -q '### BEATNIK_PROFILE done'` also matches `--help`'s grammar line
+   (`## T2 review`, finding 3). Harmless for this design's runs, whose parser
+   rejects a fake `done`; anchor it (`done np=[0-9]`) if the script is reused.
+2. [follow-up] `scripts/tuolumne/steve_profiling/check_profile.py:131-132` —
+   a missing steady series prints 0 instead of failing (`## T4 review`,
+   finding 1).
+3. [follow-up] `systems/tuolumne/claude.md:67-69` — "The two differ" and
+   "dev-only" read ambiguously now that §1 lists three envs and the profiling
+   env also builds canopy `+profiling` (`## T2 review`, finding 2).
+
+**Affects:** none.

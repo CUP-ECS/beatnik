@@ -1,6 +1,6 @@
 # FMM phase profiling on the 483,074-vertex rising bubble
 
-**Status:** IN PROGRESS
+**Status:** COMPLETE
 
 ## Problem
 
@@ -251,14 +251,16 @@ using the np 1 figure for np 1 and the np 4 figure for np 4, 16, 32 and 64:
 | np 4, np 16 | 17.0 + 200 × 2.157 ≈ 448 s | ceil((672.6 + 600) / 60) = 22m | pdebug |
 | np 32, np 64 | multi-node setup ≈ 460 s + 200 × ≈ 1.44 s | 45m | pbatch |
 
-T3's 17 s setup holds on one node only. On 8 and 16 nodes the launch spends
-about 460 s before the first `begin` record: at np 64, 236 s to the program's
-first output line and 230 s more to `restarted from`; at np 32, 458 s to the
-first output line, after its job script itself took 254 s before launching
-(`sp/runs/strong_np{32,64}/*.launch.log`, `sp/logs/sp_run.f3octnZN4mQK.log`).
-Both 22m runs ended `rc=142 … end=cap`: np 32 with no sample, np 64 after
-158 of 200. np 64's steady step is about 1.44 s. So np 32 and np 64 run at
-`-t 45m`, the most a 16-node pbatch job of this design requests.
+Setup is normally 13–38 s at every np (log `## T5`). One 8- and 16-node
+allocation spent about 460 s before the first `begin` record: at np 64, 236 s
+to the program's first output line and 230 s more to `restarted from`; at
+np 32, 458 s to the first output line, after its job script itself took 254 s
+before launching (`sp/runs/strong_np{32,64}/*.launch.log`,
+`sp/logs/sp_run.f3octnZN4mQK.log`). Both 22m runs in that allocation ended
+`rc=142 … end=cap`: np 32 with no sample, np 64 after 158 of 200. np 64's
+steady step is about 1.4 s. So np 32 and np 64 run at `-t 45m`, the most a
+16-node pbatch job of this design requests: generous for a normal allocation
+(the `_r2` reruns' job walls were under 300 s), sized for a slow one.
 
 **Queue rule for this design:** a job with `-t ≤ 45m` and **at most 16
 ranks** (4 nodes) goes to `pdebug`. Every other job goes to `pbatch`. So
@@ -385,27 +387,32 @@ the repository root.
 
 ## Current state
 
-- `FmmParams::m2l_op_count_cap` (default 32768) and
-  `quantize_root_half_width` (default `true`) exist
-  ([src/Beatnik_Params.hpp:407-461](../src/Beatnik_Params.hpp#L407-L461)).
-  Neither has a CLI option. The comments at `:411-412` and `:438-439` say so,
-  as does the comment above `--br-treecode-theta`
-  ([InputFile.hpp:495-497](../examples/02_adaptive_mesh_bubble/InputFile.hpp#L495-L497)).
-- README "FMM tunables" (README.md:398-466) documents both members.
-  `m2l_op_count_cap`'s row (:448) says a negative value is rejected by Canopy.
-- Example 02 builds `adaptive_mesh_bubble` and `refine_checkpoint`
-  ([examples/02_adaptive_mesh_bubble/CMakeLists.txt](../examples/02_adaptive_mesh_bubble/CMakeLists.txt)).
-  No executable prints per-step timer records from a restart.
-  `Beatnik_Probe_FmmCost` prints per-window `[cost]` rows, but only for an
-  icosphere it builds itself (tests/, in no tier).
-- Two spack envs exist: dev (`~/spack_envs/tuolumne_beatnik`, Canopy
-  `+profiling profiling_level=2`) and production
-  (`~/spack_envs/tuolumne_beatnik_production`, beatnik `6389360`, Canopy
-  `~profiling`). `~/spack_envs/tuolumne_beatnik_profiling` does not exist.
-- The 483,074-vertex restart file and its md5 are in
-  `/p/lustre5/stewartj/beatnik/rb/restart/split4/` and `rb/restart/MD5SUMS`.
-  `lf4` (50 steps, np 4, cap 32768) printed the overflow warning 12 times per
-  step. `/p/lustre5/stewartj/beatnik/sp/` does not exist.
+Every task is done and reviewed; the end state of "Problem" holds.
+
+- `--br-fmm-m2l-op-count-cap INT`
+  ([InputFile.hpp:522-530](../examples/02_adaptive_mesh_bubble/InputFile.hpp#L522-L530),
+  schema line `:1141`) sets `FmmParams::m2l_op_count_cap` and rejects a
+  negative value at parse, naming the option. It is the only FMM-only knob
+  with an option; `quantize_root_half_width` (default `true`) has none. README
+  "FMM tunables" (`README.md:450`, rows `:464` and `:502`) documents both.
+- Example 02 builds a third executable, `profile_bubble`
+  (`examples/02_adaptive_mesh_bubble/profile_bubble.cpp`), with a `unit`
+  `--help` test, `Beatnik_Example_02_profile_bubble_help`. README
+  "Profiling a restart: `profile_bubble`" (`README.md:337`) documents it.
+- Three spack envs exist: dev, production, and
+  `~/spack_envs/tuolumne_beatnik_profiling` (beatnik clone `fe26605`, prefix
+  `beatnik-develop-4425v4b…`), snapshotted as
+  `systems/tuolumne/spack-profiling.yaml` and described in
+  `systems/tuolumne/claude.md` §1.
+- `/p/lustre5/stewartj/beatnik/sp/` holds the stage (binary md5
+  `4d453207…`), the T2 and T3 check runs, the seven 200-step runs and the
+  parsed CSVs, per "Lustre layout". `profile.args` carries
+  `--br-fmm-m2l-op-count-cap 262144`.
+- `reports/steve_profiling/` (untracked) holds the four phase sets' figures,
+  `check_profile.txt` and the findings `README.md`.
+- Two known minor defects stay open (log `## Sweep`): `sp_run.flux:207`'s
+  unanchored `done` grep also matches `--help`'s grammar text, and
+  `check_profile.py:131-132` prints 0 for a missing steady series.
 
 ## Progress log
 
@@ -833,13 +840,14 @@ four phase sets, every CSV with bars at np 1, 4, 16, 32 and 64, plus
 `4D > 671,088`. This presents in T3. If `D ≤ 671,088`, set `C = 671,088` and
 note the reduced margin. If `D > 671,088`, the 2 GiB budget binds, and raising
 `m2l_op_table_byte_budget` needs its own CLI option and a decision. Stop and
-log it.
+log it. **Closed by T3:** `D` = 57,626, `4D` ≤ `C` = 262,144; no saturation.
 
 **R2 — the cache outgrows `C` over 200 steps.** `overflow_clears_max > 0`
 part-way through a T5 run. `op_cache_size_max` against `C` tells it apart from
 a per-tree overflow: a cache that reaches `C` after growing is accumulation,
 and an overflow at sample 1 is demand. Report the step it happened at. A rerun
-with a larger `C` is a T5 defect fix.
+with a larger `C` is a T5 defect fix. **Closed by T5:** the cache peaked at
+58,302 keys over 1,000 steps, with no overflow clear.
 
 **R3 — restart with an empty `--checkpoint-dir`.** `Solver::setup` builds
 `CheckpointIO` with the checkpoint directory before `RestartReader::load`
@@ -847,30 +855,35 @@ with a larger `C` is a T5 defect fix.
 `:1047-1052`). If an empty directory breaks the reader, T2's `smoke` fails at
 `restarted from` with an IO error. The fix belongs in `profile_bubble`: pass a
 read-only scratch directory, and still write nothing. It must not be fixed in
-`src/`.
+`src/`. **Closed by T2:** the restart read the checkpoint and wrote nothing.
 
 **R4 — the level-2 fences distort the picture.** This presents as a profiled
 np 4 s/step well above `lf4`'s 4.137 even after the cap fix. Separate it by
 comparing `drv_step_wall` against the summed plotted phases ("other") and
 against `ff_evaluate_total`. A large "other" with a small `ff_*` remainder is
-fence and driver overhead, not FMM work. It is reported, not tuned.
+fence and driver overhead, not FMM work. It is reported, not tuned. **Did not present (T3, T5):** np 4 profiled
+2.139 s/step against `lf4`'s 4.137.
 
 **R5 — strong scaling runs out of work at np 64.** About 7,550 vertices per
 rank at np 64. A `ncrit = 64` tree then has very few leaves per rank, and
 replicated-cell communication dominates, as in Canopy's weak np 64 points.
-This presents as comm bars that grow with np. It is a finding, not a defect.
+This presents as comm bars that grow with np. It is a finding, not a defect. **Presented in part (T5):** steady comm is flat
+from np 16 to np 64 and stops shrinking; `first` comm grows with nodes. It is
+in the README's findings.
 
 **R6 — Canopy's multi-node exit segfault.** Canopy's README Known Issues
 describe a segfault at exit after `done` on multi-node runs. This presents as
 `rc=139` with the `done` line present. `sp_run.flux`'s `end=done` keys on the
-`done` line, so the data counts as complete. The README notes the rc.
+`done` line, so the data counts as complete. The README notes the rc. **Did not present (T5):** no multi-node run ended
+rc 139.
 
 **R7 — the profiling env picks up a dependency rebuild.** Cabana and Tessera
 are develop specs with their own clones, so the first install builds them.
 This presents as a long install, or the HIPCC `--hip-link .` link error
-(systems doc §3). Clear the flags and re-concretize.
+(systems doc §3). Clear the flags and re-concretize. **Closed by T2:** the env installed; its
+cabana clone is a detached HEAD at `refs/pull/47/head` (`a62b012`).
 
-**R8 — pbatch queue wait.** np 32 and 64 may queue for hours: T5j's pair
-waited about 13.5 h. T5j does not wait for them. T5 starts when all five have
+**R8 — pbatch queue wait.** np 32 and 64 may queue for hours. T5j does not wait for them. T5 starts when all five have
 finished or failed, and hands the wait for its np 32 and np 64 reruns to the
-controller.
+controller. **Presented (T5j, T5):** the 22m pair waited about 37.5 h; the
+reruns 2.7 h and 7.9 h.
