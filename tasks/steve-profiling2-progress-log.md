@@ -209,3 +209,47 @@ parses the `config` record; it must accept (or read) the three new fields.
 
 **Affects:** T2 checks out T1's commit `d23dd63` in the profiling env's
 Beatnik clone. T4 (`parse_profile.py` reads the three new `config` fields).
+
+## T1 review
+
+**Verdict:** Rework
+**Reviewed:** `d23dd63^..d23dd63` (the T1 code commit; `8c77fd9` touches only
+`tasks/`)
+**Evidence:** no job is part of this criterion; it is a build plus
+login-node checks, re-run here. The dev install log
+`/p/lustre5/stewartj/beatnik/sp2/logs/install_dev_env.T1.log` ends
+`[+] ckhvawf beatnik@develop …beatnik-develop-ckhvawfcsuwhhgyltu2jhd3w7qh5zqfg (16m50s)`
+and `INSTALL_RC=0`. The prefix's `bin/profile_bubble` md5 is
+`61465d3f2a9dc3e3b6f3a111f783972a`, as the log records. The criterion's
+warning grep over `<prefix>/.spack/spack-build-out.txt.gz` prints nothing,
+and every `warning:` line in that log apart from Kokkos'
+`Kokkos_HIP_KernelLaunch.hpp` ones is a CMake warning. The Conventions checks
+(SPDX, Canopy-include, `switch` with no `default:`, README-sync,
+`beatnik_exe|rev-parse|/view`) were re-read against the diff and hold. The
+three defaults and enumerators match Canopy `d6df8a2`
+(`Canopy_Solver.hpp:53-57`, `:186-206`; `Canopy_CommunicationPlan.hpp:147-151`).
+The anchored `done` regex matches the real `done` line of the baseline's
+`sp/runs/strong_np04/strong_np04.launch.log:25419`
+(`1796245635.373… ### BEATNIK_PROFILE done np=4 …`), so it does not reject a
+finished run. Whether it rejects the `--help` grammar line is T2's `help` job.
+`review_checks.py` over the range reported no candidates.
+
+1. [blocking] `src/Beatnik_Params.hpp:142` — the `FmmParams` class comment
+   still says "everything else here is FMM-only, and of it only
+   `m2l_op_count_cap` has a CLI option (`--br-fmm-m2l-op-count-cap`)". This
+   diff made it false: `maintain_policy`, `complete_octants` and
+   `empty_leaf_pairs` now have options. T1's **Removes** names the "no CLI
+   option" wording for the three knobs "wherever it appears", and the
+   `## T1` Removes check grepped only for the capitalized "Only
+   `m2l_op_count_cap` has", which missed this lower-case sentence. Fix: make
+   the sentence name the four FMM-only members that have an option and their
+   options, as the rewritten `InputFile.hpp:495-504` comment and README
+   `:496-497` do.
+
+No nits. Not findings: the README `FmmParams` rows sit before
+`quantize_root_half_width` rather than beside `m2l_op_count_cap`, and the
+README "FMM-only members" sentence was rewritten outside the cited lines.
+Both are recorded under `## T1`, and both follow from README-sync.
+
+**Affects:** T1r (new: fixes finding 1). T2 now depends on T1r, and checks out
+T1r's commit, not `d23dd63`, in the profiling env's Beatnik clone.

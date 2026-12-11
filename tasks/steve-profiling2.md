@@ -60,7 +60,7 @@ compares the two policies on the optimized code.
   `Canopy::FmmConfig`, with defaults equal to Canopy's.
 - `profile_bubble`'s `config` record names the three settings.
 - The profiling env `~/spack_envs/tuolumne_beatnik_profiling` builds Canopy
-  `d6df8a2` and Beatnik at T1's commit.
+  `d6df8a2` and Beatnik at T1r's commit.
 - Ten 200-step runs: `exact_np{01,04,16,32,64}` and `adm_np{01,04,16,32,64}`.
 - `reports/steve_profiling2/` holds the steve-profiling figure set for each of
   the three configurations, plus a `maintain` phase set and comparison figures
@@ -154,7 +154,7 @@ spec lines. Its clones are pinned as follows:
 - `canopy`: `d6df8a2` (branch `develop`);
 - `tessera`: `308885b`, the same as the dev env's;
 - `cabana`: `a62b012`, the same as the dev env's;
-- `beatnik`: T1's commit.
+- `beatnik`: T1r's commit.
 
 Moving its Canopy clone makes the env's install describe the optimized Canopy.
 The baseline binary stays in steve-profiling's stage,
@@ -372,7 +372,9 @@ the repository root.
   and `--br-fmm-empty-leaf-pairs`, and printed in `profile_bubble`'s `config`
   record. The defaults are Canopy's (`ExactTopology`, no complete octants,
   `EmptyLeafPairs::All`). The dev env is installed at that commit; the
-  profiling env's Beatnik clone is still at `fe26605` (T2 moves it).
+  profiling env's Beatnik clone is still at `fe26605` (T2 moves it). The
+  `FmmParams` class comment (`src/Beatnik_Params.hpp:141-143`) still says
+  that only `m2l_op_count_cap` has a CLI option (T1r corrects it).
 - `profile_bubble`, `sp_run.flux` and the steve-profiling analysis scripts
   exist as steve-profiling left them, except that `sp_run.flux:207` matches
   `done` anchored, `^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]` (T1). `check_profile.py:131-132` prints 0 for a missing steady series.
@@ -474,9 +476,40 @@ lines and the new `config` format (md5 `61465d3f2a9dc3e3b6f3a111f783972a`).
 Canopy-include, `switch` and `beatnik_exe|rev-parse|/view` checks print what
 they require (outputs in the log, `## T1`). No binary ran.
 
-### T2 — Beatnik into the profiling env, stage, smoke and refusals — **NOT STARTED**
+### T1r — Resolve the T1 review — **NOT STARTED**
 
 **Depends on:** T1.
+
+**Fill in:** `src/Beatnik_Params.hpp`: the `FmmParams` class comment
+(`:134-168`). Its sentence at `:141-143` ("everything else here is FMM-only,
+and of it only `m2l_op_count_cap` has a CLI option
+(`--br-fmm-m2l-op-count-cap`)") names the four FMM-only members that have an
+option, `m2l_op_count_cap`, `maintain_policy`, `complete_octants` and
+`empty_leaf_pairs`, with their options, as `InputFile.hpp:495-504` and
+README `:496-497` do. This is finding 1 of the log's `## T1 review`.
+
+**Removes:** the sentence's claim that only `m2l_op_count_cap` has a CLI
+option.
+
+**Do:**
+
+1. Rewrite the sentence and commit it. No other line changes.
+2. Do not reinstall. The change is inside a comment, so the binaries are
+   T1's. T2's profiling-env install builds this commit.
+
+**Exit criterion:**
+
+- `git grep -nE 'only .m2l_op_count_cap. has' src/` prints nothing. At
+  `d23dd63` it prints `src/Beatnik_Params.hpp:142`.
+- `git grep -nE 'br-fmm-(maintain-policy|complete-octants|empty-leaf-pairs)' src/Beatnik_Params.hpp`
+  shows the class comment naming all three options.
+- `git diff d23dd63 <T1r commit> -- . ':!tasks'` touches only
+  `src/Beatnik_Params.hpp`, and only lines inside the `/** … */` block that
+  precedes `struct FmmParams`.
+
+### T2 — Beatnik into the profiling env, stage, smoke and refusals — **NOT STARTED**
+
+**Depends on:** T1r.
 
 **Fill in:** nothing in the tree, unless `systems/tuolumne/claude.md` §1 names
 the profiling env's Canopy commit. If it does, update it to `d6df8a2`. Also
@@ -487,7 +520,7 @@ touched. The log records the rest.
 
 **Do:**
 
-1. Paste `flux jobs` into the log. Check out T1's commit in the profiling
+1. Paste `flux jobs` into the log. Check out T1r's commit in the profiling
    env's `beatnik` clone. Confirm that `canopy` is at `d6df8a2` and that
    `tessera` and `cabana` are unchanged.
 2. Clear the HIPCC flags, then run
