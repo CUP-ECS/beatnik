@@ -1218,3 +1218,64 @@ under exact at np ≥ 4 includes the ranks' wait at `_fill_report`'s untimed
 imbalance, not as an untimed phase. Admissible's `ff_diagnostics` cost
 (above) belongs in the comparison's "phases that moved". No nesting
 correction, so the `maintain` figures mean what the Approach table says.
+
+## T4 review
+
+**Verdict:** Passed
+**Reviewed:** `39aa83a^..7c13fa5` (code: `39aa83a`, the eight files under
+`scripts/tuolumne/steve_profiling/`; `7c13fa5` is `tasks/`-only).
+**Evidence:** no job exists or is needed: the criterion is login-node
+post-processing of T3's launch logs (`sp2/t3_cap/`) and the baseline's
+(`sp/runs/`). The review re-ran every step at `7c13fa5` with
+`/usr/tce/bin/python3 -I` into a scratch directory, independent of
+`sp2/t4_check/`:
+
+- Step 2: `parse_profile.py --ranks` over the five baseline run dirs (absolute
+  paths, as `sp/results/` records `source`), each CSV projected by name onto
+  `sp/results/<csv>`'s header: `cmp` prints nothing for `profile_steps`,
+  `profile_timers` and `profile_ranks`; the timers CSV is byte-identical
+  unprojected. The five new columns read
+  `0.29999999999999999,64,unrecorded,unrecorded,unrecorded` on all 1000 rows.
+- Step 3: the re-parsed `exact/` and `admissible/` `profile_steps.csv` `cmp`
+  equal to `t4_check/`'s. `make_figures.sh` rc 0 for exact (`exact`),
+  admissible (`admissible`) and the full baseline (`exact`, 32 s), 30 files
+  each. `check_profile.py` rc 0 on all three; the `maintain` `other` shares
+  and action fractions are exactly the log's `## T4` table (exact steady np 4
+  5.3 % `(outside band)`, the only one outside). The np-1/4 baseline filter
+  `cmp`s equal to `t4_check/baseline_np01_04/`. `make_compare.sh` rc 0, 24
+  files, every CSV holding np 1 and 4; `step_wall.csv` and
+  `maintain_actions.csv` match the log's numbers; `maintain_steady.png`
+  inspected (three bars per phase, cap note in the title).
+- The 5.3 % excess: per-rank `ff_maintain` against the summed JSON keys at
+  exact np 4, steady samples 2 and 3, reproduces the log (rank 1 `other`
+  0.3 %, rank 3 13.3–13.4 %, `ff_maintain` equal across ranks to 0.3 ms).
+  `Canopy_Solver.hpp:860` calls `_rank_imbalance()`, whose `MPI_Allreduce` is
+  at `:828`, outside any timer: the named untimed region holds.
+- Step 4 (failure direction): `make_figures.sh <exact> … admissible` rc 1,
+  `error: maintain policy mismatch: …`, output dir not created;
+  `compare_profile.py` with `ncrit` set to 32 rc 1, `error: inputs differ in
+  ncrit: baseline=64, exact=32, admissible=64`, output dir not created. Also
+  checked: an admissible dir passed as `exact=` is refused naming
+  `maintain_policy` (rc 1); a bad policy argument is a usage error (rc 2); a
+  results dir without steady `ilist_s4_op_table_build` gives `error: no steady
+  sample of ilist_s4_op_table_build at np 1 in …` (rc 1).
+- Nesting record: the cited `Canopy_Solver.hpp` sites spot-checked at
+  `d6df8a2` (`:646` escape check, `:888-911` `maint_admissibility` enclosing
+  `_rebin` and `redistribute` at `:900`, `:828`/`:860`) agree.
+
+`review_checks.py` over the range: no candidates. Scope is the **Fill in**
+exactly. Conventions: SPDX on both new `.py`/`.sh` files (JSONs exempt);
+`compare_profile.py` imports `plot_profile` (`:56-58`) and computes every bar
+through the shared `phase_row`; Python runs as `python3 -I`, adding only its
+own directory; `--absent-as-zero` is opt-in and passed for `maintain` only;
+`bash -n` passes on both shell scripts. **Removes:** `check_profile.py`'s
+`[0]` defaults are gone (`git grep '\[0\])'` empty), replaced by a
+`SystemExit` naming the series. Nothing made dead: `phase_stats` is still
+called (now from `phase_row`), and no other caller of `make_figures.sh`
+exists outside `tasks/`. The departures from **Do** (`phase_row` extraction,
+label order, `(outside band)` marking) are recorded under `## T4`
+"Implementation choices". No prompt file `tasks/steve-profiling2_T4.md`
+remains.
+
+**Affects:** none (T5 may start once T5j's runs end; T4's own **Affects**
+on T5 stands).
