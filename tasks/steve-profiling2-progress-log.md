@@ -322,3 +322,25 @@ The diff touches only `src/Beatnik_Params.hpp`, and only lines inside the
 
 **Affects:** T2 checks out this commit, `1a05df2`, in the profiling env's
 Beatnik clone.
+
+## T1r review
+
+**Verdict:** Passed
+**Reviewed:** `1a05df2^..1a05df2` (the T1r code commit; `184f432` touches only
+`tasks/`)
+**Evidence:** no job is part of this criterion; its three login-node checks
+were re-run here, at `1a05df2` and at HEAD (no commit after `1a05df2` touches
+anything outside `tasks/`). `git grep -nE 'only .m2l_op_count_cap. has' src/`
+prints nothing (rc 1). The `br-fmm-(maintain-policy|complete-octants|empty-leaf-pairs)`
+grep over `src/Beatnik_Params.hpp` shows the class comment at `:144-146`
+naming all three, beside the per-member comments at `:473`, `:482`, `:489`.
+`git diff --stat d23dd63 1a05df2 -- . ':!tasks'` is `src/Beatnik_Params.hpp`
+only, 5 insertions and 2 deletions, all inside the `/** … */` block before
+`struct FmmParams`. The four options the sentence names are exactly the
+`br-fmm-*` options in `examples/` (`m2l-op-count-cap`, `maintain-policy`,
+`complete-octants`, `empty-leaf-pairs`), so the sentence is complete. The
+following "each of the three fails differently" still refers to the three
+treecode knobs and reads correctly. `review_checks.py` over the range reported
+no candidates; no prompt file `tasks/steve-profiling2_T1r.md` remains.
+
+**Affects:** none (T2 already depends on T1r and checks out `1a05df2`).
