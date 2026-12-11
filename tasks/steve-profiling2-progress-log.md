@@ -569,3 +569,61 @@ scales the same way at np 1 (≈ 75k), 4D ≈ 300k exceeds the 262,144 floor and
 `C` becomes 524,288 for both policies. The np-4 steady s/step is ≈ 1.96 s
 (exact) and ≈ 1.52 s (admissible), and setup is ≈ 19 s for both; T3's limit
 inputs should start from these. T5: none (`maint_migrate > 0` was seen).
+
+## T2 review
+
+**Verdict:** Passed
+**Reviewed:** `28ab397` (`tasks/`-only; T2 has no code commit). The code under
+test is T1r's `1a05df2`; `git diff --stat 1a05df2 9c22369 -- . ':!tasks'` is
+empty, so the profiling clone's HEAD `9c22369` builds the same source.
+**Evidence:** implementing session's jobs, output read (all four checks pass:
+the staged binary is from T1r's source, the scheduler reports normal ends, both
+directions are shown, and the output agrees with **Met.** at np 4 on HIP). Flux
+accounting (`flux jobs -a`), script
+`sp2/stage/jobs/sp_run.n1.pdebug-15m.flux` (its diff against the committed
+`sp_run.flux` is the `--output` line alone):
+
+| tag | job | state / rc | queue wait | run |
+| --- | --- | --- | --- | --- |
+| `help` | `f3qNwGE6q8wR` | F / 1 (`end=failure`, by design) | 0 s | 31.6 s |
+| `smoke_exact` | `f3qNwGWfX7Ys` | CD / 0 | 9 s | 47.1 s |
+| `smoke_adm` | `f3qNwGkxGC5d` | CD / 0 | 18 s | 43.7 s |
+| `bad_policy` | `f3qNwH3N4F11` | F / 1 | 96 s | 29.9 s |
+| `bad_adm` | `f3qNwHLihqM9` | F / 1 | 124 s | 38.5 s |
+
+Re-read here:
+
+- Install: `sp2/logs/install_profiling_env.T2.log` has the empty `flux jobs`
+  paste, `no HIPCC_ vars`, `[+] 4425v4b beatnik@develop … (16m42s)` and
+  `INSTALL_RC=0`. The prefix's build log has 85 `warning:` lines, all
+  `Kokkos_HIP_KernelLaunch`.
+- Stage: `sp2/stage/bin/profile_bubble` md5 `a0a6e413…`, equal to the
+  prefix's per `COMMIT` and to the `exe md5` echoed by all five job logs, which
+  also print `spack_env = …/tuolumne_beatnik_profiling`. `COMMIT` names the
+  four clone HEADs (canopy `d6df8a2`, tessera `308885b`, cabana `a62b012`,
+  beatnik `9c22369`) and the pull note. `t2_exact.args`'s non-comment diff
+  against `profile.args` is `--steps 2` plus the appended policy line;
+  `t2_admissible.args`, `t2_bad_policy.args` and `t2_bad_adm.args` are as the
+  `## T2` section says.
+- `help`: `Usage: profile_bubble` and each of the three option names once;
+  the grammar line `### BEATNIK_PROFILE done np= N= steps=` at
+  `help.launch.log:271` does not match the anchored regex (0 matches), so
+  `end=failure`.
+- Smokes: `config` lines carry `quantize_root=1 m2l_op_count_cap=262144
+  N=483074`, both profiling levels 2, and their own policy fields; the `end`
+  lines are exactly those quoted in `## T2` (`evals=3`, `fb_count_cap=0`,
+  `demand_saturated=0`; `smoke_adm` `maint_migrate` 2 and 3); `done np=4`
+  present; no `exceeded` line; mpibind gives four distinct GPUs.
+- Step 2002: `smoke_exact`'s line equals `sp/t3_cap/verify_np04`'s through
+  `remesh_events`, including `volRel`; `smoke_adm` differs only in `volRel`.
+- Failure direction: `bad_policy` prints `profile_bubble: error: while
+  parsing '--br-fmm-maintain-policy': … 'fast' (expected one of: exact,
+  admissible)` and no `begin`; `bad_adm` prints Canopy's `FmmConfig::maintain_policy
+  AdmissibleTopology requires FmmConfig::complete_octants` after its first
+  `begin`, and every rank exits 1.
+
+`systems/tuolumne/claude.md` names no Canopy commit, so T2's conditional
+**Fill in** correctly did not apply. No code diff, so `review_checks.py` has
+nothing to scan; no prompt file `tasks/steve-profiling2_T2.md` remains.
+
+**Affects:** none (T3 may start).
