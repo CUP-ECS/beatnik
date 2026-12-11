@@ -953,3 +953,268 @@ departure. No prompt file `tasks/steve-profiling2_T3.md` remains. **Removes:**
 nothing.
 
 **Affects:** none (T4 and T5j may start).
+
+## T4
+
+**Commits:** `39aa83a` (the scripts: `parse_profile.py`, `plot_profile.py`,
+`make_figures.sh`, `check_profile.py` changed; `phases_maintain_exact.json`,
+`phases_maintain_admissible.json`, `compare_profile.py`, `make_compare.sh`
+new), and the `tasks/`-only commit carrying T4's **DONE** and this section.
+No job: every step is login-node post-processing of T3's and the baseline's
+launch logs with `/usr/tce/bin/python3 -I`. Outputs in
+`/p/lustre5/stewartj/beatnik/sp2/t4_check/`; nothing written under `sp/`.
+
+Decisions, made before the session and recorded here as instructed:
+
+- **Absent timer keys in the `maintain` set count as 0.** Canopy prints a key
+  only once a run has hit it. `plot_profile.py` has an opt-in
+  `--absent-as-zero`; `make_figures.sh` passes it for `maintain` only, and
+  `compare_profile.py` applies the same rule to `maintain` only (by passing
+  `absent_as_zero=True` to the shared `phase_row`). Every other set keeps the
+  absent-key error. Both JSONs keep every row of the Approach table with
+  identical labels. Measured presence (samples holding the key): the exact
+  runs and the baseline never record `redistribute` or the admissible-only
+  keys; the admissible runs never record `repartition`, `maint_key_snapshot`,
+  `maint_compare_build` or `maint_key_diff`. Without the flag the maintain set
+  fails as before: `error: timer key redistribute absent at np=1 state=first
+  sample=1` (exact), `error: timer key repartition absent at np=1 state=first
+  sample=1` (admissible), both rc 1.
+- **`parse_profile.py` adds five columns:** `theta`, `ncrit`,
+  `maintain_policy`, `complete_octants`, `empty_leaf_pairs`, read from the
+  `config` record as `order` is, `unrecorded` where it lacks the field. They
+  go into `profile_steps.csv` only (after `complete`); the timers and ranks
+  CSVs are unchanged. `compare_profile.py`'s `theta`/`ncrit` refusal reads
+  them.
+
+Implementation choices (mine):
+
+- `plot_profile.py`'s per-(np, state) bar loop moved, unchanged in
+  arithmetic, into `phase_row(phases, total_keys, timers, ranks, evals,
+  scaling, np, state, stat, absent_as_zero)`, which `plot_profile.main` and
+  `compare_profile.py` both call: one definition of a bar. `phase_stats` takes
+  `absent_as_zero`; when every key of a merged phase is absent it takes the
+  sample's rank count from the keys it does hold.
+- `make_figures.sh` checks the policy with an inline `python3 -I` reading
+  `profile_steps.csv`: allowed is `{policy}`, plus `unrecorded` when the
+  argument is `exact`. A bad third argument is a usage error (rc 2).
+- `compare_profile.py` accepts the labels `baseline`, `exact`, `admissible`,
+  each at most once and in that order, and maps them to the maintain JSON
+  `exact`, `exact`, `admissible`; it also refuses a label whose
+  `maintain_policy` column disagrees (baseline may be `unrecorded`). It refuses
+  a field that is not one value within a dir, as well as one that differs
+  between dirs. The cap note in every title is `m2l_op_count_cap differs:
+  baseline 262144; exact np1 671088, np4 524288; admissible np1 671088, np4
+  524288` on T4's inputs. `make_compare.sh` is one `compare_profile.py` call,
+  which writes every figure. `step_wall.csv` gives steady and `first`
+  speed-ups against baseline for every label and of admissible against exact.
+- `check_profile.py` marks a `maintain` steady share outside [−1 %, +5 %] as
+  `(outside band)` and still exits 0 (the docstring's "reported, not
+  bounded"). The missing-series error is a `SystemExit` naming the key, np and
+  results dir.
+- The compare figures' minimum width is 10.5 in, after the first render
+  clipped the cap note at 8 in.
+
+### Do 1 — timer nesting, Canopy `d6df8a2`
+
+Every key's enclosing key (`Canopy_Solver.hpp` unless named; `-` = no Canopy
+enclosing key, so its parent is Beatnik's `ff_maintain`,
+`src/Beatnik_FarFieldInterface.hpp:1592`, `:1643`, `:1663`):
+
+| key | site | enclosed by |
+| --- | --- | --- |
+| `maint_rebuild_check` | `auto_maintain` `:646` | - |
+| `setup_total` | `_full_setup` `:957` (escape ⇒ Rebuild `:656`; first evaluation via `setup`) | - |
+| `builder_build` | `_full_setup` `:961`, `:976` | `setup_total` |
+| `partition` | `_full_setup` `:968` (`TreePartitioner::partition`, `Canopy_TreePartitioner.hpp:1115-1126`), `:1006` (`refresh_ownership_for_current_tree`) | `setup_total` |
+| `sort_by_leaf` | `_full_setup` `:985` | `setup_total` |
+| `comm_plan_build` | `_full_setup` `:1019` | `setup_total` |
+| `maint_key_snapshot` | `auto_maintain` `:684` | - |
+| `maint_compare_build` | `auto_maintain` `:691` (`_builder.build` directly, not `builder_build`) | - |
+| `maint_key_diff` | `auto_maintain` `:700` | - |
+| `redistribute` | exact Migrate `:745` | - |
+| `redistribute` | `_auto_maintain_admissible` `:900` | `maint_admissibility` |
+| `maint_admissibility` | `_auto_maintain_admissible` `:888-911` | - |
+| `maint_rebin` | `_rebin` `:869`, called at `:889` and `:906` | `maint_admissibility` |
+| `builder_build` | admissible Rebalance `:920` | - |
+| `repartition` | `_finish_topology_change` `:1049` (`TreePartitioner::repartition`, `Canopy_TreePartitioner.hpp:1151-1164`), `:1063` (refresh) | - |
+| `builder_build` | `_finish_topology_change` `:1053`, `_finish_topology_stable` `:1094` (`_rekey_migrated`, which calls `_builder.rebin` directly, not `_rebin`, so no `maint_rebin` inside) | - |
+| `sort_by_leaf` | `_finish_topology_change` `:1058`, `_sort_and_setup_kept` `:1154`, `_sort_and_refresh_kept` `:1180` | - |
+| `comm_plan_build` | `_finish_topology_change` `:1067` | - |
+| `maint_sweep_setup` | `_finish_topology_change` `:1074`, `_sort_and_setup_kept` `:1159`, `_sort_and_refresh_kept` `:1184` | - |
+| `partition_graph` | `partition_cells`, `Canopy_TreePartitioner.hpp:429` (level-2 `_DETAILED`) | `partition` or `repartition` (both call `partition_cells`, `:1121`, `:1160`) |
+| `partition_parmetis` | `partition_cells`, `Canopy_TreePartitioner.hpp:611` | `partition` or `repartition` |
+
+`grep -rn` of each key over `../canopy/src` finds no other site: the sweep,
+P2P and comm-plan setups inside `maint_sweep_setup` use none of the set's
+keys, and `redistribute`, `partition`, `repartition` and
+`refresh_ownership_for_current_tree` hold no set key (only
+`partition_graph`/`partition_parmetis`, not in the set). `migrate_total` and
+`rebalance_total` (`:508`, `:574`) are in the public `migrate()`/`rebalance()`
+only, which `auto_maintain` does not call. So the Approach table is right: no
+set lists an enclosing key beside its children (`setup_total` is not listed;
+the admissible "Policy decision" is `maint_admissibility` less
+`redistribute`). No JSON or table correction.
+
+Two facts checked on the way: `_full_setup` calls `CANOPY_RESET_TIMERS()`
+(`:955`), which clears `timer_registry()` only; `profile_bubble` reads
+`Canopy::Profiling::timer_totals()` (`profile_bubble.cpp:137`), which
+`reset_timers` leaves alone (`Canopy_Profiling.hpp:214-232`), so a mid-step
+Rebuild does not drop the step's earlier Canopy time. And
+`print_timing_table` returns at once with reporting off
+(`Canopy_Profiling.hpp:475`; `profile_bubble.cpp:537` turns it off), so the
+`CANOPY_PRINT_*` calls inside `ff_maintain` cost nothing.
+
+### Do 2 — baseline re-parse
+
+```
+$ /usr/tce/bin/python3 -I scripts/tuolumne/steve_profiling/parse_profile.py --ranks \
+    --out-dir /p/lustre5/stewartj/beatnik/sp2/t4_check/baseline \
+    sp/runs/strong_np01 sp/runs/strong_np04 sp/runs/strong_np16 sp/runs/strong_np32_r2 sp/runs/strong_np64_r2
+… 200/200 samples complete, 12400 timer rows, m2l_op_count_cap=262144   (each of the five)
+real 0m6.3s
+```
+
+Run in one invocation (6.3 s; no splitting needed). The five sources are
+those of `sp/results/profile_steps.csv` (200 rows each). Each CSV was
+projected onto `sp/results/<csv>`'s own header (by name) into
+`t4_check/shared/`, then compared:
+
+```
+$ cmp shared/profile_steps.csv  /p/lustre5/stewartj/beatnik/sp/results/profile_steps.csv
+$ diff shared/profile_steps.csv /p/lustre5/stewartj/beatnik/sp/results/profile_steps.csv
+$ cmp shared/profile_timers.csv  …/sp/results/profile_timers.csv
+$ diff shared/profile_timers.csv …/sp/results/profile_timers.csv
+$ cmp shared/profile_ranks.csv   …/sp/results/profile_ranks.csv
+$ diff shared/profile_ranks.csv  …/sp/results/profile_ranks.csv
+$ cmp baseline/profile_timers.csv …/sp/results/profile_timers.csv && echo timers-identical
+timers-identical
+$ cmp baseline/profile_ranks.csv  …/sp/results/profile_ranks.csv  && echo ranks-identical
+ranks-identical
+```
+
+All six `cmp`/`diff` print nothing. New columns on all 1000 rows:
+`theta=0.29999999999999999 ncrit=64 maintain_policy=unrecorded
+complete_octants=unrecorded empty_leaf_pairs=unrecorded`.
+
+### Do 3 — T3's runs, figures, checks, comparison
+
+`parse_profile.py --ranks` of `t3_cap/demand_exact_np01` + `verify_exact_np04`
+into `t4_check/exact/`, and `demand_adm_np01` + `verify_adm_np04` into
+`t4_check/admissible/`: rc 0, 3/3 samples each, 198 (np 1) and 201 (np 4)
+timer rows; config columns `exact 0 all` and `admissible 1 near_occupied`,
+caps 671088 (np 1) and 524288 (np 4).
+
+`make_figures.sh <dir> t4_check/figs/<config> <policy>` for exact (`exact`),
+admissible (`admissible`) and the full baseline (`exact`, 31.8 s): rc 0 for
+all three; `ls figs/<config>/*/fmm_strong_{first,steady}.{pdf,png,csv} | wc -l`
+= 30 for each. `check_profile.py` rc 0 for all three, output in
+`t4_check/check_profile_<config>.txt`.
+
+`maintain` `other` / `ff_maintain`, from `check_profile.py`:
+
+| config | state | np 1 | np 4 | np 16 | np 32 | np 64 |
+| --- | --- | --- | --- | --- | --- | --- |
+| baseline | first | 3.8 % | 4.1 % | 3.8 % | 2.6 % | 1.8 % |
+| baseline | steady | 0.9 % | 1.1 % | 2.0 % | 2.3 % | 1.0 % |
+| exact | first | 5.8 % | 8.9 % | | | |
+| exact | steady | 0.1 % | **5.3 % (outside band)** | | | |
+| admissible | first | 24.5 % | 24.4 % | | | |
+| admissible | steady | 0.9 % | 3.2 % | | | |
+
+Steady action fractions (migrate / rebalance / rebuild of steady
+evaluations): exact 0.000 / 1.000 / 0.000 at np 1 and 4 (6 evaluations
+each); admissible 1.000 / 0.000 / 0.000 at np 1 and 4; baseline 0.000 / 1.000
+/ 0.000 at all five np (597 each). As T3 predicted.
+
+**The exact np-4 steady excess (5.3 %) is a named untimed region.** Per rank,
+sample 2 (sample 3 alike): `ff_maintain` is 0.7067, 0.7069, 0.7064, 0.7066 s
+on ranks 0–3, equal to 0.3 ms, while the timed children sum to 0.6744,
+0.7049, 0.6793, 0.6122 s. Rank 1, the slowest through `comm_plan_build` and
+`maint_sweep_setup`, has `other` 2.0 ms (0.3 %); rank 3 waits 94 ms (13.4 %).
+The first collective after the last timed child is `_fill_report`'s
+`_rank_imbalance()` `MPI_Allreduce` (`Canopy_Solver.hpp:860` → `:828`),
+untimed: the excess is the other ranks' wait there for rank 1, i.e. load
+imbalance of `comm_plan_build` (min–max 126–153 ms per evaluation) surfacing
+as `other`. At np 1 the same path gives 0.1 %. The `first` shares are not
+bounded; their size under admissible (24 %) is `setup()`'s untimed tail inside
+`setup_total` (sweep, P2P setups and `_init_auto_softening`, `:1015-1033`,
+"not individually timed") plus solver construction (Beatnik `:1592-1593`),
+heavier for the complete-octant tree.
+
+Comparison: `t4_check/baseline_np01_04/` is `baseline/`'s three CSVs filtered
+to np ∈ {1, 4} (400 / 24800 / 62000 data rows).
+
+```
+$ bash scripts/tuolumne/steve_profiling/make_compare.sh t4_check/baseline_np01_04 t4_check/exact t4_check/admissible t4_check/figures
+wrote …/compare/step_wall.{pdf,png,csv}
+wrote …/compare/beatnik_first.{pdf,png,csv}   … beatnik_steady, extended_first, extended_steady, maintain_first, maintain_steady
+wrote …/compare/maintain_actions.{pdf,png,csv}
+rc=0
+```
+
+24 files; every CSV holds np 1 and 4. `step_wall.csv`:
+
+| np | label | first s | steady median s | steady speed-up vs baseline | admissible vs exact (steady / first) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | baseline | 5.374 | 4.306 | 1.000 | |
+| 1 | exact | 4.908 | 3.627 | 1.187 | |
+| 1 | admissible | 6.038 | 2.164 | 1.990 | 1.676 / 0.813 |
+| 4 | baseline | 3.934 | 2.139 | 1.000 | |
+| 4 | exact | 3.910 | 1.960 | 1.092 | |
+| 4 | admissible | 4.311 | 1.520 | 1.408 | 1.290 / 0.907 |
+
+Steady `maintain` bars (ms per evaluation), np 4: comm-plan build 150.3
+(baseline), 143.5 (exact), 0 (admissible); sweep setup 38.7 / 36.7 / 0.06;
+repartition 28.7 / 25.7 / 0; policy decision 14.7 / 15.4 / 2.2; tree build /
+re-key 11.2 / 0.73 / 0; redistribute 0 / 0 / 2.3.
+
+### Do 4 — failure directions
+
+```
+$ bash scripts/tuolumne/steve_profiling/make_figures.sh t4_check/exact t4_check/fail_figs admissible
+error: maintain policy mismatch: /p/lustre5/stewartj/beatnik/sp2/t4_check/exact/profile_steps.csv has maintain_policy ['exact'], but the argument is 'admissible' (allowed: ['admissible'])
+rc=1          (fail_figs not created)
+$ /usr/tce/bin/python3 -I scripts/tuolumne/steve_profiling/compare_profile.py --run baseline=t4_check/baseline_np01_04 \
+    --run exact=t4_check/exact_ncrit32 --run admissible=t4_check/admissible --out-dir t4_check/fail_compare
+error: inputs differ in ncrit: baseline=64, exact=32, admissible=64
+rc=1          (fail_compare not created)
+```
+
+`exact_ncrit32/` is `exact/` with `profile_steps.csv`'s `ncrit` set to 32 on
+all six rows (timers and ranks CSVs `cmp`-equal).
+
+Prompt checks: `bash -n` passes on `make_figures.sh` and `make_compare.sh`;
+`python3 -I -m py_compile` passes on all four `.py` files. `grep -n '\[0\])'
+check_profile.py` prints nothing (the `[0]` defaults at the old `:131-132` are
+gone). A results dir with the steady `ilist_s4_op_table_build` rows removed
+gives `error: no steady sample of ilist_s4_op_table_build at np 1 in …`, rc 1
+(dir deleted after). `grep -L SPDX-License-Identifier compare_profile.py
+make_compare.sh` prints nothing. `grep -n 'import plot_profile\|from
+plot_profile' compare_profile.py` → `:56`, `:57`. No other caller of
+`make_figures.sh` in the repository outside `tasks/` and `reports/`. Formatter
+not run.
+
+**Found by running:**
+
+- Under the optimized Canopy, "Tree build / re-key" in a steady exact
+  evaluation is 0.41 ms at np 1 against the baseline's 19.5 ms (`_rekey_migrated`
+  rebins rather than rebuilds), but comm-plan build (481 against 483 ms at np 1)
+  and sweep setup are unchanged or larger: exact's `maintain` still spends
+  ≈ 75 % of `ff_maintain` in `comm_plan_build`. Admissible skips both entirely
+  on Migrate steps (`maintain` 5–8 ms per evaluation against ≈ 640 ms at np 1).
+- Admissible's `ff_diagnostics` (phase set `beatnik`) is 212 ms per evaluation
+  at np 1 against exact's 65 ms (np 4: 92 against 17 ms). Three-step data;
+  T5 should name it in the phases that moved.
+
+**Removes:** `check_profile.py`'s 0-for-missing defaults — done. No job
+submitted or running.
+
+**Affects:** T5 — `make_figures.sh` now takes a third argument: `exact` for
+the baseline and exact labels, `admissible` for admissible (T5 Do 3). The
+baseline re-parse T5 Do 2 asks for already exists, equal on every shared
+column, in `sp2/t4_check/baseline/`. In the steady `maintain` figures, `other`
+under exact at np ≥ 4 includes the ranks' wait at `_fill_report`'s untimed
+`MPI_Allreduce`, so it grows with `comm_plan_build` imbalance; read it as
+imbalance, not as an untimed phase. Admissible's `ff_diagnostics` cost
+(above) belongs in the comparison's "phases that moved". No nesting
+correction, so the `maintain` figures mean what the Approach table says.

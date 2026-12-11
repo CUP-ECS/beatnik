@@ -388,9 +388,17 @@ the repository root.
   (`src/Beatnik_Params.hpp:141-146`) names the four FMM-only members with a
   CLI option: `m2l_op_count_cap`, `maintain_policy`, `complete_octants` and
   `empty_leaf_pairs`.
-- `profile_bubble`, `sp_run.flux` and the steve-profiling analysis scripts
-  exist as steve-profiling left them, except that `sp_run.flux:207` matches
-  `done` anchored, `^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]` (T1). `check_profile.py:131-132` prints 0 for a missing steady series.
+- `profile_bubble` and `sp_run.flux` exist as steve-profiling left them,
+  except that `sp_run.flux:207` matches `done` anchored,
+  `^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]` (T1).
+- The analysis scripts in `scripts/tuolumne/steve_profiling/` are as Approach,
+  "Analysis tooling" describes (T4, `39aa83a`): `parse_profile.py` writes the
+  five config columns, `plot_profile.py` has `--absent-as-zero` and the shared
+  `phase_row`, `make_figures.sh` takes `<results> <out> <exact|admissible>`
+  and writes five sets, `check_profile.py` reports the `maintain` `other` and
+  action fractions and fails on a missing steady series, and
+  `phases_maintain_{exact,admissible}.json`, `compare_profile.py` and
+  `make_compare.sh` exist.
 - The baseline's parsed CSVs are in `/p/lustre5/stewartj/beatnik/sp/results/`,
   and its figures in `reports/steve_profiling/`.
 - Under `/p/lustre5/stewartj/beatnik/sp2/`, `logs/`, `stage/` and
@@ -404,6 +412,13 @@ the repository root.
   of both, beside T3's `t3_demand_{exact,admissible}.args` and
   `t3_verify_{exact,admissible}.args`. `sp2/t3_cap/` holds T3's six launch
   logs, one directory per tag.
+- `sp2/t4_check/` holds T4's outputs: `baseline/` (the five baseline logs
+  re-parsed, equal to `sp/results/` on every shared column),
+  `baseline_np01_04/` (its np-1 and np-4 rows), `exact/` and `admissible/`
+  (T3's np-1 demand and np-4 verify runs), `figs/<config>/` (`make_figures.sh`
+  output), `check_profile_<config>.txt`, `figures/compare/` (`make_compare.sh`
+  output), `shared/` (the projected CSVs of the shared-column `cmp`) and
+  `exact_ncrit32/` (Step 4's edited input).
 
 ## Progress log
 
@@ -676,7 +691,7 @@ The failure direction is cited from `sp/t2_check/smoke.launch.log` (cap
 Steady s/step at np 4 is 1.960 s (exact) and 1.520 s (admissible), against
 steve-profiling's 2.157 s.
 
-### T4 — maintain phase sets, comparison script, tested on T3's runs — **NOT STARTED**
+### T4 — maintain phase sets, comparison script, tested on T3's runs — **DONE**
 
 **Depends on:** T3.
 
@@ -730,6 +745,28 @@ steve-profiling's 2.157 s.
   a named untimed region.
 - Step 4: `make_figures.sh` exits non-zero naming the policy mismatch, and
   `compare_profile.py` exits non-zero naming `ncrit`.
+
+**Met.** Commit `39aa83a`. Every nesting claim of the Approach table holds
+against Canopy `d6df8a2` (file:line record in the log's `## T4`); no JSON or
+table correction. Step 2: the five baseline logs re-parsed into
+`sp2/t4_check/baseline/`; projected onto `sp/results/*.csv`'s columns, `cmp`
+and `diff` print nothing for all three CSVs (the timers and ranks CSVs are
+byte-identical unprojected), and the five new columns read `theta=0.29999999999999999
+ncrit=64` and `unrecorded` ×3 on all 1000 rows. Step 3: `make_figures.sh` exits
+0 for baseline and exact (argument `exact`) and admissible, writing 30 files
+each (five sets × two states × three formats); `check_profile.py` exits 0 on
+all three and prints the `maintain` `other` share and the steady action
+fractions (exact: rebalance 1.000 at np 1 and 4; admissible: migrate 1.000;
+baseline: rebalance 1.000 at all five np). `make_compare.sh` exits 0 and
+writes all 24 `compare/` files, each CSV holding np 1 and 4. The steady
+`maintain` `other` is within −1 % and +5 % everywhere except exact np 4
+(5.3 %), whose excess is the ranks' wait in the untimed `MPI_Allreduce` of
+`_fill_report` → `_rank_imbalance` (`Canopy_Solver.hpp:860`, `:828`): the
+slowest rank's own `other` is 0.3 %. Step 4: `make_figures.sh` on the exact
+dir with `admissible` exits 1 with `error: maintain policy mismatch: …`, and
+`compare_profile.py` with `ncrit` edited to 32 exits 1 with `error: inputs
+differ in ncrit: baseline=64, exact=32, admissible=64`. `check_profile.py`'s
+0-for-missing defaults are gone; a missing steady series exits 1 naming it.
 
 ### T5j — submit the ten 200-step runs — **NOT STARTED**
 
