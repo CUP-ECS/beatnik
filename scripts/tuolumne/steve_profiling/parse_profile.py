@@ -42,7 +42,11 @@ divided: timer values are per-step totals in seconds, as printed.
                       every PROFILE_TIMER record of a complete sample;
                       imbalance is (max - mean) / mean in percent
   profile_steps.csv   one row per sample: every end-line field (evals, maint_*,
-                      keys_built_max, ..., step_wall_max_s), order, complete
+                      keys_built_max, ..., step_wall_max_s), order, complete,
+                      and the config record's theta, ncrit, maintain_policy,
+                      complete_octants and empty_leaf_pairs ("unrecorded"
+                      where the record lacks the field: steve-profiling's
+                      binary prints theta and ncrit but not the other three)
   profile_ranks.csv   per-rank values (--ranks): ...,timer_name,rank,value_s
 
 Runs with different m2l_op_count_cap values may be parsed together; the cap
@@ -69,6 +73,9 @@ END_FIELDS = ("evals", "maint_setup", "maint_migrate", "maint_rebalance",
               "p2p_frac", "occupied_depths_max", "v_owned_min", "v_owned_max",
               "step_wall_max_s")
 DONE_GRAMMAR = "### BEATNIK_PROFILE done np=<n> N=<n> steps=<n>"
+# config-record fields carried into profile_steps.csv, "unrecorded" if absent
+CONFIG_FIELDS = ("theta", "ncrit", "maintain_policy", "complete_octants",
+                 "empty_leaf_pairs")
 
 
 def ctx_of(d):
@@ -132,6 +139,7 @@ def parse_log(path, want_ranks):
     common = {"scaling": "strong", "basis": basis, "source": path,
               "m2l_op_count_cap": cfg.get("m2l_op_count_cap", ""),
               "order": cfg.get("order", "")}
+    common.update({k: cfg.get(k, "unrecorded") for k in CONFIG_FIELDS})
     calls = [dict(d, **common) for d in calls.values()]
     timers = [dict(t, **common) for t in timers]
     ranks = [dict(r, **common) for r in ranks]
@@ -216,7 +224,8 @@ def main():
     spath = os.path.join(a.out_dir, "profile_steps.csv")
     with open(spath, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=head + list(END_FIELDS) +
-                           ["order", "complete"] + tail,
+                           ["order", "complete"] + list(CONFIG_FIELDS) +
+                           tail,
                            extrasaction="ignore", restval="")
         w.writeheader()
         for c in all_c:

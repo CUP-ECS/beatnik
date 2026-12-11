@@ -40,7 +40,14 @@ says so.
 
 Each figure CSV ends, per np, with an "other" row: the total (--total keys,
 default Canopy's solve total upward_total + downward_total + p2p_total) less
-the plotted bars. A phase key that is absent from a sample is an error.
+the plotted bars. A phase key that is absent from a sample is an error, unless
+--absent-as-zero is given: then it counts as 0. Canopy prints a timer key only
+once the run has hit it, so the maintain set (one run never records
+`redistribute`, another never `repartition`) is plotted with the flag and every
+other set without it.
+
+phase_stats and phase_row are the definition of a bar; compare_profile.py
+imports them.
 """
 import argparse
 import csv
@@ -130,21 +137,67 @@ def load_ranks(path, basis):
     return d
 
 
-def phase_stats(keys, timers, ranks, minus, where):
-    """(min, max, mean, exact) of the summed keys, less `minus`, for one sample."""
-    for k in list(keys) + list(minus):
-        if k not in timers:
-            raise SystemExit(f"error: timer key {k} absent at {where}")
+def phase_stats(keys, timers, ranks, minus, where, absent_as_zero=False):
+    """(min, max, mean, exact) of the summed keys, less `minus`, for one sample.
+
+    A key absent from the sample is an error, or counts as 0 on every rank
+    with absent_as_zero (Canopy prints a key only once the run has hit it).
+    """
+    if not absent_as_zero:
+        for k in list(keys) + list(minus):
+            if k not in timers:
+                raise SystemExit(f"error: timer key {k} absent at {where}")
     if minus and ranks is None:
         raise SystemExit("a phase that subtracts keys needs --ranks")
     if (len(keys) == 1 and not minus) or ranks is None:
-        vals = [timers[k] for k in keys]
+        vals = [timers.get(k, (0.0, 0.0, 0.0)) for k in keys]
         return (sum(v[0] for v in vals), sum(v[1] for v in vals),
                 sum(v[2] for v in vals), len(keys) == 1)
     nr = max(len(ranks.get(k, {})) for k in list(keys) + list(minus))
+    if nr == 0:
+        # Every key of the phase is absent (absent_as_zero): the sample's
+        # rank count is that of any key it does hold.
+        nr = max((len(v) for v in ranks.values()), default=1)
     per = [sum(ranks.get(k, {}).get(i, 0.0) for k in keys) -
            sum(ranks.get(k, {}).get(i, 0.0) for k in minus) for i in range(nr)]
     return min(per), max(per), sum(per) / len(per), True
+
+
+def phase_row(phases, total_keys, timers, ranks, evals, scaling, np_, state,
+              stat="mean", absent_as_zero=False):
+    """The bars of one (scaling, np, state), or None if it has no samples.
+
+    Returns (row, other, evals_seen): row maps each phase label to
+    (height, lo, hi, nsamples, exact) in ms per evaluation; other is the
+    total less the plotted bars.
+    """
+    samples = sorted(k[3] for k in timers if k[:3] == (scaling, np_, state))
+    if not samples:
+        return None
+    row = {}
+    evals_seen = set()
+    for label, keys, *minus in phases + [["Total", total_keys]]:
+        minus = minus[0] if minus else ()
+        st = []
+        for s in samples:
+            k = (scaling, np_, state, s)
+            if k not in evals:
+                raise SystemExit(f"error: no profile_steps.csv row for {k}")
+            e = evals[k]
+            evals_seen.add(e)
+            mn, mx, mean, ex = phase_stats(
+                keys, timers[k], ranks[k] if ranks else None, minus,
+                f"np={np_} state={state} sample={s}", absent_as_zero)
+            st.append((mn / e, mx / e, mean / e, ex))
+        mn = statistics.median(x[0] for x in st)
+        mx = statistics.median(x[1] for x in st)
+        mean = statistics.median(x[2] for x in st)
+        h = mx if stat == "max" else mean
+        row[label] = (h * 1e3, mn * 1e3, mx * 1e3, len(samples),
+                      all(x[3] for x in st))
+    plotted = sum(row[p[0]][0] for p in phases)
+    other = row.pop("Total")[0] - plotted
+    return row, other, evals_seen
 
 
 def main():
@@ -170,6 +223,9 @@ def main():
                          "holds more than one")
     ap.add_argument("--scalings", default="strong")
     ap.add_argument("--states", default="first,steady")
+    ap.add_argument("--absent-as-zero", action="store_true",
+                    help="count a phase or total key absent from a sample as 0 "
+                         "instead of failing (the maintain set only)")
     a = ap.parse_args()
 
     ranks_list = [int(x) for x in a.np.split(",")]
@@ -204,34 +260,12 @@ def main():
             other = {}
             evals_seen = set()
             for np_ in ranks_list:
-                samples = sorted(k[3] for k in timers
-                                 if k[:3] == (scaling, np_, state))
-                if not samples:
+                got = phase_row(phases, total_keys, timers, ranks, evals,
+                                scaling, np_, state, a.stat, a.absent_as_zero)
+                if got is None:
                     continue
-                row = {}
-                for label, keys, *minus in phases + [["Total", total_keys]]:
-                    minus = minus[0] if minus else ()
-                    st = []
-                    for s in samples:
-                        k = (scaling, np_, state, s)
-                        if k not in evals:
-                            raise SystemExit(f"error: no profile_steps.csv row "
-                                             f"for {k}")
-                        e = evals[k]
-                        evals_seen.add(e)
-                        mn, mx, mean, ex = phase_stats(
-                            keys, timers[k], ranks[k] if ranks else None,
-                            minus, f"np={np_} state={state} sample={s}")
-                        st.append((mn / e, mx / e, mean / e, ex))
-                    mn = statistics.median(x[0] for x in st)
-                    mx = statistics.median(x[1] for x in st)
-                    mean = statistics.median(x[2] for x in st)
-                    h = mx if a.stat == "max" else mean
-                    row[label] = (h * 1e3, mn * 1e3, mx * 1e3, len(samples),
-                                  all(x[3] for x in st))
-                plotted = sum(row[p[0]][0] for p in phases)
-                other[np_] = row.pop("Total")[0] - plotted
-                table[np_] = row
+                table[np_], other[np_], seen = got
+                evals_seen |= seen
             if not table:
                 print(f"skip {scaling}/{state}: no data")
                 continue

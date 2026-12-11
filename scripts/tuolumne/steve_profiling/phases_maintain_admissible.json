@@ -1,0 +1,10 @@
+[
+  ["Escape check", ["maint_rebuild_check"]],
+  ["Policy decision", ["maint_admissibility"], ["redistribute"]],
+  ["Redistribute", ["redistribute"]],
+  ["Tree build / re-key", ["builder_build"]],
+  ["Repartition", ["repartition", "partition"]],
+  ["Sort by leaf", ["sort_by_leaf"]],
+  ["Comm plan build", ["comm_plan_build"]],
+  ["Sweep setup / refresh", ["maint_sweep_setup"]]
+]
