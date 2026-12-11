@@ -253,3 +253,72 @@ Both are recorded under `## T1`, and both follow from README-sync.
 
 **Affects:** T1r (new: fixes finding 1). T2 now depends on T1r, and checks out
 T1r's commit, not `d23dd63`, in the profiling env's Beatnik clone.
+
+## T1r
+
+**Commits:** `1a05df2` (code: `FmmParams` class comment), and the docs commit
+that marks T1r DONE and adds this section.
+
+Fixes finding 1 of `## T1 review`. The sentence at `src/Beatnik_Params.hpp:141-143`
+of the `FmmParams` class comment now names the four FMM-only members with a CLI
+option and their options: `m2l_op_count_cap` (`--br-fmm-m2l-op-count-cap`),
+`maintain_policy` (`--br-fmm-maintain-policy`), `complete_octants`
+(`--br-fmm-complete-octants`) and `empty_leaf_pairs`
+(`--br-fmm-empty-leaf-pairs`). The sentence grew from two lines to five
+(`:142-146`); no other line of the block was reflowed.
+
+Decisions (made before the session, recorded here):
+
+- Only the sentence at `:140-143` changes; each option name sits whole on one
+  line so the exit criterion's `git grep` finds it.
+- The following sentence ("**The numbers do not transfer uniformly**, and each
+  of the three fails differently") is left as it is: "the three" there is the
+  three treecode knobs, not the FMM-only members.
+- No reinstall and no build: the change is inside a comment, and T2's
+  profiling-env install builds this commit. Nothing was run, and no
+  clang-format.
+
+Design-doc edit (cosmetic, mine): "Current state", T1 bullet, now states that
+the class comment (`:141-146`) names the four members, and that T2 moves the
+profiling env's Beatnik clone to T1r's commit `1a05df2`.
+
+Exit criterion, at `1a05df2`:
+
+```
+$ git grep -nE 'only .m2l_op_count_cap. has' src/; echo "rc=$?"
+rc=1
+
+$ git grep -nE 'br-fmm-(maintain-policy|complete-octants|empty-leaf-pairs)' src/Beatnik_Params.hpp
+src/Beatnik_Params.hpp:144: * (`--br-fmm-maintain-policy`), `complete_octants`
+src/Beatnik_Params.hpp:145: * (`--br-fmm-complete-octants`) and `empty_leaf_pairs`
+src/Beatnik_Params.hpp:146: * (`--br-fmm-empty-leaf-pairs`). **The numbers do not transfer uniformly**,
+src/Beatnik_Params.hpp:473:    /// `--br-fmm-maintain-policy exact|admissible`.
+src/Beatnik_Params.hpp:482:    /// `--br-fmm-complete-octants 0|1`.
+src/Beatnik_Params.hpp:489:    /// 02 sets it with `--br-fmm-empty-leaf-pairs all|near-occupied`.
+
+$ git diff d23dd63 1a05df2 -- . ':!tasks'
+diff --git a/src/Beatnik_Params.hpp b/src/Beatnik_Params.hpp
+index 7e86007..4c8b849 100644
+--- a/src/Beatnik_Params.hpp
++++ b/src/Beatnik_Params.hpp
+@@ -139,8 +139,11 @@ struct ZModelParams
+  * which Beatnik replaces with Canopy's FMM. The three treecode knobs are still
+  * accepted at the CLI (so a Python command line runs) and are mapped onto the
+  * three members below that have a counterpart; everything else here is
+- * FMM-only, and of it only `m2l_op_count_cap` has a CLI option
+- * (`--br-fmm-m2l-op-count-cap`). **The numbers do not transfer uniformly**,
++ * FMM-only, and of it four members have a CLI option: `m2l_op_count_cap`
++ * (`--br-fmm-m2l-op-count-cap`), `maintain_policy`
++ * (`--br-fmm-maintain-policy`), `complete_octants`
++ * (`--br-fmm-complete-octants`) and `empty_leaf_pairs`
++ * (`--br-fmm-empty-leaf-pairs`). **The numbers do not transfer uniformly**,
+  * and each of the three fails differently — the per-knob comments say which
+  * way. `mac_theta` and `ncrit` denote the same quantity in both algorithms and
+  * keep the reference's values; `order` denotes the same quantity but not the
+```
+
+The diff touches only `src/Beatnik_Params.hpp`, and only lines inside the
+`/** … */` block preceding `struct FmmParams` (`:134-171`).
+
+**Affects:** T2 checks out this commit, `1a05df2`, in the profiling env's
+Beatnik clone.

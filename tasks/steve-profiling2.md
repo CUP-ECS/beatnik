@@ -372,9 +372,11 @@ the repository root.
   and `--br-fmm-empty-leaf-pairs`, and printed in `profile_bubble`'s `config`
   record. The defaults are Canopy's (`ExactTopology`, no complete octants,
   `EmptyLeafPairs::All`). The dev env is installed at that commit; the
-  profiling env's Beatnik clone is still at `fe26605` (T2 moves it). The
-  `FmmParams` class comment (`src/Beatnik_Params.hpp:141-143`) still says
-  that only `m2l_op_count_cap` has a CLI option (T1r corrects it).
+  profiling env's Beatnik clone is still at `fe26605` (T2 moves it to T1r's
+  commit `1a05df2`). The `FmmParams` class comment
+  (`src/Beatnik_Params.hpp:141-146`) names the four FMM-only members with a
+  CLI option: `m2l_op_count_cap`, `maintain_policy`, `complete_octants` and
+  `empty_leaf_pairs`.
 - `profile_bubble`, `sp_run.flux` and the steve-profiling analysis scripts
   exist as steve-profiling left them, except that `sp_run.flux:207` matches
   `done` anchored, `^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]` (T1). `check_profile.py:131-132` prints 0 for a missing steady series.
@@ -476,7 +478,7 @@ lines and the new `config` format (md5 `61465d3f2a9dc3e3b6f3a111f783972a`).
 Canopy-include, `switch` and `beatnik_exe|rev-parse|/view` checks print what
 they require (outputs in the log, `## T1`). No binary ran.
 
-### T1r — Resolve the T1 review — **NOT STARTED**
+### T1r — Resolve the T1 review — **DONE**
 
 **Depends on:** T1.
 
@@ -506,6 +508,15 @@ option.
 - `git diff d23dd63 <T1r commit> -- . ':!tasks'` touches only
   `src/Beatnik_Params.hpp`, and only lines inside the `/** … */` block that
   precedes `struct FmmParams`.
+
+**Met.** At commit `1a05df2`: `git grep -nE 'only .m2l_op_count_cap. has' src/`
+prints nothing (rc 1); the `br-fmm-(maintain-policy|complete-octants|empty-leaf-pairs)`
+grep shows the class comment at `src/Beatnik_Params.hpp:144-146` naming all
+three options, besides the per-member comments at `:473`, `:482` and `:489`;
+and `git diff d23dd63 1a05df2 -- . ':!tasks'` touches only
+`src/Beatnik_Params.hpp`, replacing two comment lines (`:142-143`) with five
+(`:142-146`) inside the `/** … */` block before `struct FmmParams`. Nothing
+was built or run (outputs in the log, `## T1r`).
 
 ### T2 — Beatnik into the profiling env, stage, smoke and refusals — **NOT STARTED**
 
