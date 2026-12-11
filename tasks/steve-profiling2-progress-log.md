@@ -895,3 +895,61 @@ counter non-negative, `v_owned_min = v_owned_max` at np 1, and the
 steady samples (so the per-np action fractions there are migrate 1.0,
 rebalance 0.0). Each `rss.log` is empty, so `rss_kb` comes from the launch
 log. T5 — R3 margin: `C − D` = 456,850 keys.
+
+## T3 review
+
+**Verdict:** Passed
+**Reviewed:** `56b97f8^..a687622` (code-side: `56b97f8`, the two args files;
+`a687622` is `tasks/`-only). No commit after `56b97f8` touches anything outside
+`tasks/`.
+**Evidence:** implementing session's jobs, output read (all four checks pass).
+Flux accounting (`flux jobs -a`), script
+`sp2/stage/jobs/sp_run.n1.pdebug-15m.flux` (its diff against the committed
+`sp_run.flux` is the `--output` line alone):
+
+| tag | job | state / rc | queue wait | run |
+| --- | --- | --- | --- | --- |
+| `demand_exact_np01` | `f3qNzo18PXJF` | CD / 0 | 0 s | 77.0 s |
+| `demand_exact_np04` | `f3qNzoG4CHsd` | CD / 0 | 0 s | 45.9 s |
+| `demand_adm_np01` | `f3qNzoXhWiLf` | CD / 0 | 0 s | 73.6 s |
+| `demand_adm_np04` | `f3qNzonjFS3R` | CD / 0 | 1 s | 46.6 s |
+| `verify_exact_np04` | `f3qP1hLWd5vX` | CD / 0 | 1 s | 47.6 s |
+| `verify_adm_np04` | `f3qP1haxG69M` | CD / 0 | 1 s | 47.0 s |
+
+Re-read here:
+
+- Provenance: every job log echoes `spack_env = …/tuolumne_beatnik_profiling`,
+  `4425v4b beatnik@develop`, and `exe md5 = a0a6e413…` for
+  `sp2/stage/bin/profile_bubble`, whose md5 is still that value. The binary is
+  T2's (reviewed); T3 changes no code. The verify jobs were submitted at
+  15:04:13–14, after `56b97f8` (15:03:52).
+- Completion: all six `[sp_run] <tag> rc=0 … end=done`, and each launch log
+  carries a timestamped `### BEATNIK_PROFILE done np=<n> N=483074 steps=3`
+  record matching the anchored test.
+- Demand: each of the four demand logs has three `end` lines, all
+  `demand_saturated=0`; `demanded_max` values are exactly the log's table
+  (57572/57626/57600, 46967/46962/47086, 67438 ×3, 61647 ×3). `D` = 67,438;
+  4D = 269,752; `C` = 2¹⁹ = 524,288 satisfies
+  max(4D, 262,144) ≤ C ≤ 671,088. Config records show cap 671088 for the
+  demand runs and 524288 for the verify runs, each with its own policy fields.
+- Verify (passing direction): `grep -ci exceeded` = 0 on both launch logs;
+  `fb_count_cap=0`, `overflow_clears_max=0`, `fb_dropped=0` on all three `end`
+  lines of each.
+- Failure direction: cited, as the criterion states, from
+  `sp/t2_check/smoke.launch.log`: `op_cap_min=32768`, 24 `M2L op count
+  exceeded` lines, `fb_count_cap` 1834924 / 1836200. Confirmed.
+- Args files: `diff <(grep -v '^#' profile.args) <(grep -v '^#' profile_<policy>.args)`
+  shows only the cap value (262144 → 524288) and the appended policy line, for
+  both; each carries the SPDX block; each `cmp`s equal to its `sp2/stage/`
+  copy. The staged `t3_demand_*` differ from `t2_*` only in `--steps` and the
+  cap; `t3_verify_*` differ from the staged `profile_*` only in `--steps`.
+- Do 4 numbers: peak `rss_kb` per launch log and the `-t` table's arithmetic
+  (30, 21, 22, 19 min) reproduce.
+
+`review_checks.py` over `56b97f8^..56b97f8`: no candidates. Scope is the
+**Fill in** exactly. The **Do** 3 rewording in the design (verify args named
+`t3_verify_<policy>.args`) is recorded in `## T3` and is a clarification, not a
+departure. No prompt file `tasks/steve-profiling2_T3.md` remains. **Removes:**
+nothing.
+
+**Affects:** none (T4 and T5j may start).
