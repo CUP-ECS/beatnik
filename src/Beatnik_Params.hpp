@@ -139,8 +139,11 @@ struct ZModelParams
  * which Beatnik replaces with Canopy's FMM. The three treecode knobs are still
  * accepted at the CLI (so a Python command line runs) and are mapped onto the
  * three members below that have a counterpart; everything else here is
- * FMM-only, and of it only `m2l_op_count_cap` has a CLI option
- * (`--br-fmm-m2l-op-count-cap`). **The numbers do not transfer uniformly**,
+ * FMM-only, and of it four members have a CLI option: `m2l_op_count_cap`
+ * (`--br-fmm-m2l-op-count-cap`), `maintain_policy`
+ * (`--br-fmm-maintain-policy`), `complete_octants`
+ * (`--br-fmm-complete-octants`) and `empty_leaf_pairs`
+ * (`--br-fmm-empty-leaf-pairs`). **The numbers do not transfer uniformly**,
  * and each of the three fails differently — the per-knob comments say which
  * way. `mac_theta` and `ncrit` denote the same quantity in both algorithms and
  * keep the reference's values; `order` denotes the same quantity but not the
