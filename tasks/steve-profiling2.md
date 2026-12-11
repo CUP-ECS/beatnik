@@ -325,7 +325,7 @@ the repository root.
 | The new `FmmParams` fields default to Canopy's defaults; `buildConfig` maps every enumerator with a `switch` that has no `default:` | No behaviour change for any existing caller; `-Wswitch` catches a new enumerator | `git diff src/` by reading; the build log has no `-Wswitch` warning |
 | Beatnik enums mirror Canopy's; `Beatnik_Params.hpp` and `Beatnik_Types.hpp` include no Canopy header | Canopy is optional (`BEATNIK_ENABLE_CANOPY`) | `grep -n Canopy src/Beatnik_Params.hpp src/Beatnik_Types.hpp` shows comments only |
 | The cross-option constraints are Canopy's alone; no Beatnik re-check | One source of truth; Canopy's message names both members | `grep -n complete_octants examples/02_adaptive_mesh_bubble/InputFile.hpp` shows no conditional on `maintain_policy`; T2 `bad_adm` |
-| An unknown option value throws `std::invalid_argument` naming the option, via `parseEnumValue` | Loud failure at parse | T2 `bad_policy` |
+| An unknown option value throws `std::runtime_error` naming the option, via `parseEnumValue` | Loud failure at parse | T2 `bad_policy` |
 | A new example option updates `InputFile.hpp`'s table, its `printSchema` text and the README FMM-tunables table in the same commit; the comment at `InputFile.hpp:495-500` names the knobs that still have no option | Example CMake header; "Keep README in sync" (CLAUDE.md) | `grep -n -E 'br-fmm-(maintain-policy\|complete-octants\|empty-leaf-pairs)' README.md examples/02_adaptive_mesh_bubble/InputFile.hpp` shows table, schema and README rows for all three |
 | `profile_bubble` changes only its `config` record and grammar text | It is the same measurement as the baseline's | `git diff examples/02_adaptive_mesh_bubble/profile_bubble.cpp` by reading |
 | Jobs export the profiling-env knobs, source `scripts/lib/beatnik_env.sh` first, and fail unless the active env ends in `tuolumne_beatnik_profiling` | Resolver-first rule; this design's env | `sp_run.flux` unchanged in that block (`git diff`) |
@@ -366,12 +366,16 @@ the repository root.
   is `/p/lustre5/stewartj/beatnik/sp2/logs/install_profiling_env.canopy-d6df8a2.log`,
   and the progress log has the details under `## Env setup`. T2 moves only the
   Beatnik clone, so its reinstall rebuilds Beatnik alone.
-- Beatnik has no option or `FmmParams` field for `maintain_policy`,
-  `complete_octants` or `empty_leaf_pairs`. Every Beatnik FMM run uses
-  `ExactTopology`, no complete octants and `EmptyLeafPairs::All`.
+- Beatnik has the three options at T1's commit `d23dd63`:
+  `FmmParams::maintain_policy`, `complete_octants` and `empty_leaf_pairs`,
+  set by example 02's `--br-fmm-maintain-policy`, `--br-fmm-complete-octants`
+  and `--br-fmm-empty-leaf-pairs`, and printed in `profile_bubble`'s `config`
+  record. The defaults are Canopy's (`ExactTopology`, no complete octants,
+  `EmptyLeafPairs::All`). The dev env is installed at that commit; the
+  profiling env's Beatnik clone is still at `fe26605` (T2 moves it).
 - `profile_bubble`, `sp_run.flux` and the steve-profiling analysis scripts
-  exist as steve-profiling left them. `sp_run.flux:207` matches `done`
-  unanchored. `check_profile.py:131-132` prints 0 for a missing steady series.
+  exist as steve-profiling left them, except that `sp_run.flux:207` matches
+  `done` anchored, `^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]` (T1). `check_profile.py:131-132` prints 0 for a missing steady series.
 - The baseline's parsed CSVs are in `/p/lustre5/stewartj/beatnik/sp/results/`,
   and its figures in `reports/steve_profiling/`.
 - `/p/lustre5/stewartj/beatnik/sp2/logs/` exists. Nothing else under `sp2/`
@@ -390,7 +394,7 @@ question this design treats as settled.
 
 ## Task sequence
 
-### T1 — the three options, the `config` fields, the anchored `done` test — **NOT STARTED**
+### T1 — the three options, the `config` fields, the anchored `done` test — **DONE**
 
 **Depends on:** none.
 
@@ -455,6 +459,20 @@ wherever it appears (`InputFile.hpp:495-500`, `README.md:452`).
 - The SPDX, README-sync, Canopy-include, `switch` and
   `beatnik_exe|rev-parse|/view` checks of Conventions print what they require.
 - No binary runs in this task. Behaviour is T2's, from the profiling env.
+
+**Met.** At commit `d23dd63`, the dev `spack install` exited 0 (log
+`/p/lustre5/stewartj/beatnik/sp2/logs/install_dev_env.T1.log`; Beatnik built
+in 16m50s) into
+`/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-ckhvawfcsuwhhgyltu2jhd3w7qh5zqfg`.
+Its build log compiled `adaptive_mesh_bubble.cpp`, `profile_bubble.cpp` and
+`refine_checkpoint.cpp`; the exit-criterion warning grep over the five files
+printed nothing at all, and the log's only compile warnings are 85 of Kokkos'
+`Kokkos_HIP_KernelLaunch.hpp:59` occupancy warnings, with no `-Wswitch`.
+`strings bin/profile_bubble` shows the three option names, their `--help`
+lines and the new `config` format (md5 `61465d3f2a9dc3e3b6f3a111f783972a`).
+`bash -n scripts/tuolumne/sp_run.flux` passes, and the SPDX, README-sync,
+Canopy-include, `switch` and `beatnik_exe|rev-parse|/view` checks print what
+they require (outputs in the log, `## T1`). No binary ran.
 
 ### T2 — Beatnik into the profiling env, stage, smoke and refusals — **NOT STARTED**
 

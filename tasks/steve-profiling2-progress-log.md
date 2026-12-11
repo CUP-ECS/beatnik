@@ -84,3 +84,128 @@ This binary has none of T1's options. It is not staged and no job uses it.
 **Affects:** T1 — R1 is unlikely, since `fe26605` already builds against
 `d6df8a2`. T2 — only the Beatnik clone moves, so the reinstall rebuilds
 Beatnik alone, into the same prefix `beatnik-develop-4425v4b…`.
+
+## T1
+
+**Commits:** `d23dd63` (code, README, `sp_run.flux`), and the commit that
+adds this section and marks T1 DONE. No job ran; no binary was executed.
+
+What landed:
+
+- `src/Beatnik_Types.hpp`: `FmmMaintainPolicy { ExactTopology,
+  AdmissibleTopology }` and `FmmEmptyLeafPairs { All, NearOccupied }` after
+  `FarFieldBasis`, each documented as mirroring `Canopy::MaintainPolicy` /
+  `Canopy::EmptyLeafPairs` in comments only.
+- `src/Beatnik_Params.hpp`: `FmmParams::maintain_policy`
+  (`ExactTopology`), `complete_octants` (`false`), `empty_leaf_pairs`
+  (`All`) after `quantize_root_half_width`, each naming its `FmmConfig`
+  member, its default (Canopy's) and the `complete_octants` requirement.
+- `src/Beatnik_FarFieldInterface.hpp` `buildConfig`: two exhaustive
+  `switch`es, no `default:`, in `autoMaintain`'s style, plus a plain copy of
+  `complete_octants`.
+- `examples/02_adaptive_mesh_bubble/InputFile.hpp`: the three options after
+  `--br-fmm-m2l-op-count-cap`, their `printSchema` lines, and the rewritten
+  comment naming the knobs that still have no option (including Canopy's
+  `max_leaf_occupancy_factor` and `rebalance_imbalance_tolerance`).
+- `profile_bubble.cpp`: `maintain_policy=<exact|admissible>
+  complete_octants=<0|1> empty_leaf_pairs=<all|near_occupied>` after
+  `m2l_op_count_cap` in the `config` `printf`, the grammar comment and the
+  `--help` grammar. The enum names are printed by inline ternaries in the
+  `printf` arguments, so no helper was added.
+- `README.md`: the `config` grammar line, the FMM-tunables sentence and three
+  option rows, the "FMM-only members" sentence (it said only
+  `m2l_op_count_cap` had an option) and three `FmmParams` rows before
+  `quantize_root_half_width`.
+- `scripts/tuolumne/sp_run.flux:207`:
+  `grep -qE '^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]'`.
+
+Decisions (made before the session, recorded as given):
+
+- Option spellings are Canopy `maintain_replay`'s with the `br-fmm-` prefix:
+  `exact|admissible`, `0|1`, `all|near-occupied`. The `config` record spells
+  `empty_leaf_pairs` `all|near_occupied`, with an underscore.
+- `--br-fmm-complete-octants` takes exactly `0` or `1`, through
+  `parseEnumValue<bool>` with `{"0", false}, {"1", true}`; anything else
+  throws naming the option. Canopy's `atoi != 0` is not copied.
+- Beatnik does not re-check `AdmissibleTopology`/`NearOccupied` without
+  `complete_octants`; Canopy's `Solver` constructor does.
+- `max_leaf_occupancy_factor` and `rebalance_imbalance_tolerance` get no
+  field and no option; the `InputFile.hpp` comment and README sentence list
+  them among the knobs without one.
+
+Session decisions:
+
+- Design doc Conventions row corrected: `parseEnumValue` throws
+  `std::runtime_error`, not `std::invalid_argument` (`InputFile.hpp:133`).
+  T2's `bad_policy` check still holds, since `profile_bubble` catches
+  `std::exception`.
+- The README "FMM-only members" sentence (`:490` before the change) was not
+  cited by the task but stated that only `m2l_op_count_cap` had an option;
+  rewritten in the same commit as README-sync.
+- `adaptive_mesh_bubble.cpp` was `touch`ed before the install (header-only
+  caveat); all three example drivers recompiled.
+
+Build. Mode confirmed `spack (from profile.local.sh)`. HIPCC flags cleared;
+`concretize -f` then `install`, both into
+`/p/lustre5/stewartj/beatnik/sp2/logs/install_dev_env.T1.log`: rc 0. Cabana,
+Tessera and Canopy (`canopy-develop-hdvkqdz…`) reinstalled in 17–40 s each;
+Beatnik built in 16m50s into
+`/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-ckhvawfcsuwhhgyltu2jhd3w7qh5zqfg`.
+No R1 failure: no Canopy call site needed a change.
+New dev `bin/profile_bubble` md5: `61465d3f2a9dc3e3b6f3a111f783972a`.
+
+Checks:
+
+```
+$ zcat <prefix>/.spack/spack-build-out.txt.gz | grep -nE 'profile_bubble.cpp|InputFile.hpp|Beatnik_FarFieldInterface.hpp|Beatnik_Params.hpp|Beatnik_Types.hpp' | grep -i warning
+(nothing — not even Kokkos occupancy lines)
+$ zcat ... | grep -c -- '-Wswitch'
+0
+$ zcat ... | grep -i warning   (tally)
+85 Kokkos_HIP_KernelLaunch.hpp:59:1: warning; 17 "5 warnings generated when compiling for gfx942."; 2 CMake (FindHDF5)
+$ zcat ... | grep -oE 'Building [A-Z]+ object [^ ]*(adaptive_mesh_bubble|profile_bubble|refine_checkpoint)[^ ]*'
+Building CXX object examples/02_adaptive_mesh_bubble/CMakeFiles/adaptive_mesh_bubble.dir/adaptive_mesh_bubble.cpp.o
+Building CXX object examples/02_adaptive_mesh_bubble/CMakeFiles/refine_checkpoint.dir/refine_checkpoint.cpp.o
+Building CXX object examples/02_adaptive_mesh_bubble/CMakeFiles/profile_bubble.dir/profile_bubble.cpp.o
+$ strings <prefix>/bin/profile_bubble | grep -E 'br-fmm-(maintain-policy|complete-octants|empty-leaf-pairs)|maintain_policy=%s' | sort -u
+### BEATNIK_PROFILE config np=%d ... m2l_op_count_cap=%d maintain_policy=%s complete_octants=%d empty_leaf_pairs=%s steps=%d ...
+br-fmm-complete-octants
+  --br-fmm-complete-octants {0,1}      emit all eight children of every
+br-fmm-empty-leaf-pairs
+  --br-fmm-empty-leaf-pairs {all,near-occupied}
+br-fmm-maintain-policy
+  --br-fmm-maintain-policy {exact,admissible}
+$ bash -n scripts/tuolumne/sp_run.flux && echo BASH_N_OK
+BASH_N_OK
+$ git diff --name-status --diff-filter=A f60d25c d23dd63      (SPDX: no new file)
+(nothing)
+$ grep -L SPDX-License-Identifier <the six changed source/script files>
+(nothing)
+$ grep -n Canopy src/Beatnik_Params.hpp src/Beatnik_Types.hpp | grep -i include
+(nothing; every Canopy mention is a comment — the one non-// line, Types.hpp:166, is a trailing ///< comment)
+$ grep -n complete_octants examples/02_adaptive_mesh_bubble/InputFile.hpp
+498:    // `maintain_policy`, `complete_octants` and `empty_leaf_pairs`. The
+553:            fmm.complete_octants = parseEnumValue<bool>(
+(no conditional on maintain_policy)
+$ grep -n -E 'br-fmm-(maintain-policy|complete-octants|empty-leaf-pairs)' README.md examples/02_adaptive_mesh_bubble/InputFile.hpp
+README.md:453-454 (sentence), :468-470 (option rows), :510-512 (FmmParams rows)
+InputFile.hpp:496-497 (comment), :541/:545, :550/:554, :558/:562 (table), :1178, :1182, :1184 (printSchema)
+$ grep -nE 'beatnik_exe|rev-parse|/view' scripts/tuolumne/sp_run.flux
+(nothing)
+$ git diff f60d25c d23dd63 -- src/Beatnik_FarFieldInterface.hpp | grep -nE 'switch|default:'
+9:+        switch ( _params.maintain_policy )
+19:+        switch ( _params.empty_leaf_pairs )
+(no default:)
+```
+
+Removes: `grep -n "grep -q '### BEATNIK_PROFILE done'" sp_run.flux` prints
+nothing; "One FMM-only knob", "Only `m2l_op_count_cap` has" and the old
+README "`--br-fmm-m2l-op-count-cap` are the only" sentence are gone.
+
+Not done: clang-format and clang-tidy (not run, per CLAUDE.md).
+
+Observation for T4: `scripts/tuolumne/steve_profiling/parse_profile.py`
+parses the `config` record; it must accept (or read) the three new fields.
+
+**Affects:** T2 checks out T1's commit `d23dd63` in the profiling env's
+Beatnik clone. T4 (`parse_profile.py` reads the three new `config` fields).
