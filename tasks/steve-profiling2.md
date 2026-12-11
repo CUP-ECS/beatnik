@@ -359,21 +359,20 @@ the repository root.
 
 - The profiling env's Canopy clone is at `d6df8a2` (branch `develop`). Its
   Tessera (`308885b`) and Cabana (`a62b012`) are at the dev env's commits. Its
-  Beatnik clone is at `fe26605`, steve-profiling's commit, which has none of
-  the three options. The env is installed with Canopy `d6df8a2` and Beatnik
-  `fe26605` (rc 0, no Beatnik warnings), in place over steve-profiling's
-  prefixes `canopy-develop-tmlhwf3…` and `beatnik-develop-4425v4b…`. The log
-  is `/p/lustre5/stewartj/beatnik/sp2/logs/install_profiling_env.canopy-d6df8a2.log`,
-  and the progress log has the details under `## Env setup`. T2 moves only the
-  Beatnik clone, so its reinstall rebuilds Beatnik alone.
+  Beatnik clone is on `large-rollup` at `9c22369`, which equals T1r's commit
+  `1a05df2` outside `tasks/`. The env is installed with Canopy `d6df8a2` and
+  that Beatnik (rc 0, no Beatnik warnings), in place over steve-profiling's
+  prefixes `canopy-develop-tmlhwf3…` and `beatnik-develop-4425v4b…`. Its
+  `bin/profile_bubble` md5 is `a0a6e413c38047af16862e4929db0757`. The log
+  is `/p/lustre5/stewartj/beatnik/sp2/logs/install_profiling_env.T2.log`,
+  and the progress log has the details under `## T2`.
 - Beatnik has the three options at T1's commit `d23dd63`:
   `FmmParams::maintain_policy`, `complete_octants` and `empty_leaf_pairs`,
   set by example 02's `--br-fmm-maintain-policy`, `--br-fmm-complete-octants`
   and `--br-fmm-empty-leaf-pairs`, and printed in `profile_bubble`'s `config`
   record. The defaults are Canopy's (`ExactTopology`, no complete octants,
-  `EmptyLeafPairs::All`). The dev env is installed at that commit; the
-  profiling env's Beatnik clone is still at `fe26605` (T2 moves it to T1r's
-  commit `1a05df2`). The `FmmParams` class comment
+  `EmptyLeafPairs::All`). The dev env is installed at that commit, and the
+  profiling env at T1r's commit `1a05df2`. The `FmmParams` class comment
   (`src/Beatnik_Params.hpp:141-146`) names the four FMM-only members with a
   CLI option: `m2l_op_count_cap`, `maintain_policy`, `complete_octants` and
   `empty_leaf_pairs`.
@@ -382,8 +381,12 @@ the repository root.
   `done` anchored, `^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]` (T1). `check_profile.py:131-132` prints 0 for a missing steady series.
 - The baseline's parsed CSVs are in `/p/lustre5/stewartj/beatnik/sp/results/`,
   and its figures in `reports/steve_profiling/`.
-- `/p/lustre5/stewartj/beatnik/sp2/logs/` exists. Nothing else under `sp2/`
-  does.
+- Under `/p/lustre5/stewartj/beatnik/sp2/`, `logs/`, `stage/` and
+  `t2_check/` exist. `stage/` holds `COMMIT`, `bin/profile_bubble` and
+  `bin/adaptive_mesh_bubble` (copied from the prefix), the five
+  `t2_<variant>.args` and `jobs/sp_run.n1.pdebug-15m.flux`. `t2_check/`
+  holds T2's five launch logs. The committed `profile_{exact,admissible}.args`
+  do not exist yet (T3).
 
 ## Progress log
 
@@ -518,7 +521,7 @@ and `git diff d23dd63 1a05df2 -- . ':!tasks'` touches only
 (`:142-146`) inside the `/** … */` block before `struct FmmParams`. Nothing
 was built or run (outputs in the log, `## T1r`).
 
-### T2 — Beatnik into the profiling env, stage, smoke and refusals — **NOT STARTED**
+### T2 — Beatnik into the profiling env, stage, smoke and refusals — **DONE**
 
 **Depends on:** T1r.
 
@@ -575,6 +578,24 @@ touched. The log records the rest.
   `--br-fmm-maintain-policy`, and prints no `BEATNIK_PROFILE begin`.
 - `bad_adm` exits non-zero, and its launch log carries Canopy's
   `maintain_policy AdmissibleTopology requires FmmConfig::complete_octants`.
+
+**Met.** The profiling env was reinstalled (rc 0, Beatnik 16m42s) in place
+at `beatnik-develop-4425v4b…`; its `profile_bubble` md5 is
+`a0a6e413c38047af16862e4929db0757`, differing from `4d453207…` and
+`0a757218…`, and `strings` shows all three options. It is staged in
+`sp2/stage/`. All five np-4 jobs ran from the staged binary, and each job's
+exe md5 matches the staged copy. `help`: `rc=0 … end=failure`, with
+`Usage: profile_bubble` and the three option names. `smoke_exact` and
+`smoke_adm`: `rc=0 … end=done`, with `config` lines carrying the required
+fields and their own policy fields, and two `end` lines each with `evals=3`,
+`fb_count_cap=0` and `demanded_max` of 46967/46962 (exact) and 61647/61647
+(admissible). `smoke_adm` has `maint_migrate` = 2 and 3. Step 2002 of
+`smoke_exact` equals `verify_np04`'s in all five fields (and in `volRel`);
+`smoke_adm`'s also equals them in all five. `bad_policy` gives `rc=1` with
+`profile_bubble: error: while parsing '--br-fmm-maintain-policy'` and no
+`begin`. `bad_adm` gives `rc=1` with Canopy's `maintain_policy
+AdmissibleTopology requires FmmConfig::complete_octants`. The jobs, lines and
+the mpibind check are in the log's `## T2`.
 
 ### T3 — the M2L key demand under both policies, and `C` — **NOT STARTED**
 

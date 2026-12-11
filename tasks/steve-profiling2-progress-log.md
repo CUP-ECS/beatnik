@@ -344,3 +344,228 @@ treecode knobs and reads correctly. `review_checks.py` over the range reported
 no candidates; no prompt file `tasks/steve-profiling2_T1r.md` remains.
 
 **Affects:** none (T2 already depends on T1r and checks out `1a05df2`).
+
+## T2
+
+**Commits:** the one `tasks/`-only commit carrying T2's **DONE** and this
+section. No code change. The code under test is T1r's `1a05df2`, built from
+the profiling env's Beatnik clone.
+
+**Jobs:** all from `/p/lustre5/stewartj/beatnik/sp2/stage/jobs/sp_run.n1.pdebug-15m.flux`
+(np 4, 1 node, `-q pdebug`, `-t 15m`: within the queue rule), restart
+`rb/restart/split4/checkpoint_t00003p000000_step0002001.h5`, job logs
+`sp2/logs/sp_run.<jobid>.log`:
+
+| tag | jobid | args file | launch log | summary line | direction |
+| --- | --- | --- | --- | --- | --- |
+| `help` | `f3qNwGE6q8wR` | `sp2/stage/t2_help.args` | `sp2/t2_check/help.launch.log` | `[sp_run] help rc=0 wall=10.8 end=failure` | succeeds (usage; anchored test rejects it) |
+| `smoke_exact` | `f3qNwGWfX7Ys` | `sp2/stage/t2_exact.args` | `sp2/t2_check/smoke_exact.launch.log` | `[sp_run] smoke_exact rc=0 wall=25.2 end=done` | succeeds |
+| `smoke_adm` | `f3qNwGkxGC5d` | `sp2/stage/t2_admissible.args` | `sp2/t2_check/smoke_adm.launch.log` | `[sp_run] smoke_adm rc=0 wall=25.1 end=done` | succeeds |
+| `bad_policy` | `f3qNwH3N4F11` | `sp2/stage/t2_bad_policy.args` | `sp2/t2_check/bad_policy.launch.log` | `[sp_run] bad_policy rc=1 wall=10.0 end=failure` | refuses |
+| `bad_adm` | `f3qNwHLihqM9` | `sp2/stage/t2_bad_adm.args` | `sp2/t2_check/bad_adm.launch.log` | `[sp_run] bad_adm rc=1 wall=18.7 end=failure` | refuses |
+
+Flux states: `help`, `bad_policy` and `bad_adm` are `F` with job rc 1, by
+design, since `sp_run` returns 1 for `end=failure`. The two smokes are `CD`
+with rc 0. All five started at once; none queued.
+
+Decisions (made before the session, recorded as given):
+
+- **The clone gets `1a05df2` from GitHub.** The user pushed `large-rollup`.
+  The profiling clone (origin `github.com/CUP-ECS/beatnik`) ran `git fetch
+  origin`, with no fetch from the dev checkout and no push.
+- **Check args files** live in `sp2/stage/` (since `sp_run.flux:117-126` takes
+  the stage to be the args file's directory):
+  - `t2_help.args` is `--help`.
+  - `t2_exact.args` is `profile.args`'s non-comment lines with `--steps 2`
+    (cap 262144), plus
+    `--br-fmm-maintain-policy exact --br-fmm-complete-octants 0 --br-fmm-empty-leaf-pairs all`.
+  - `t2_admissible.args` is the same with
+    `--br-fmm-maintain-policy admissible --br-fmm-complete-octants 1 --br-fmm-empty-leaf-pairs near-occupied`.
+  - `t2_bad_policy.args` is `t2_exact.args` plus `--br-fmm-maintain-policy fast`.
+  - `t2_bad_adm.args` is `t2_exact.args` plus
+    `--br-fmm-maintain-policy admissible --br-fmm-complete-octants 0`.
+
+  The last occurrence wins (`parseCommandLine`). Each file starts with the
+  SPDX block and a `#` comment naming its purpose and source.
+- **Nothing in the tree changes.** `systems/tuolumne/claude.md` §1 (`:18-29`)
+  names no Canopy commit, so the conditional edit does not apply, and
+  steve-profiling `## Sweep` follow-up 3 stays open.
+
+User rulings this session (path-access questions from the loop's guard):
+
+- Write access to `~/spack_envs/tuolumne_beatnik_profiling` was granted, for
+  moving the clone and for the install. The guard refused `git checkout
+  --detach` as a branch switch, so the clone's own `large-rollup` was
+  fast-forwarded with `git merge --ff-only 1a05df2` instead. That is the
+  prompt's "as `large-rollup` tracking origin" form.
+- Write access to `/p/lustre5/stewartj/beatnik/sp2` was granted, for the
+  stage, the install log and the job outputs.
+
+Do 1. `git fetch origin` in the clone: `fe26605..9c22369  large-rollup ->
+origin/large-rollup`. Then `git cat-file -e 1a05df2^{commit}` gave rc 0, and
+`git ls-remote origin large-rollup` gave `9c223693…`. `merge --ff-only
+1a05df2` gave a fast-forward to `1a05df2fb2bd…` (reflog 14:35:23).
+
+**Found by running:** the clone's reflog then shows `9c22369
+HEAD@{2026-12-11 14:37:24}: pull: Fast-forward`. Something other than this
+session ran `git pull` in the clone during the install, which had started at
+14:35:38. `git diff 1a05df2 9c22369 -- . ':!tasks'` is empty (the two commits
+after `1a05df2` are `tasks/`-only), so the built source is `1a05df2`'s
+whichever HEAD the build saw. The clone was left at `9c22369`, and
+`sp2/stage/COMMIT` records that HEAD with a note saying so.
+
+Clone HEADs (from `sp2/stage/COMMIT`):
+
+```
+profiling clone beatnik: 9c223693b5a37c85d7950723c9ca64b916e917a7 (large-rollup)   [= 1a05df2 outside tasks/]
+profiling clone canopy: d6df8a2e093bc08812c570242b46479f1f64fd57 (develop)
+profiling clone tessera: 308885beaddbd820b041f00392f37a8ad625be0a (develop)
+profiling clone cabana: a62b01249864122317b0dc14d9e36619ffecbdd3 ()               [detached, unchanged]
+dev HEAD: 9c223693b5a37c85d7950723c9ca64b916e917a7 (large-rollup)
+```
+
+`flux jobs` before the install (2026-12-11T14:35, also the install log's
+first lines), with only completed `canopy-*` jobs in `flux jobs -a`:
+
+```
+       JOBID USER     NAME       ST NTASKS NNODES     TIME INFO
+```
+
+Do 2. HIPCC flags unset (the log records `no HIPCC_ vars`), then `spack -e
+~/spack_envs/tuolumne_beatnik_profiling concretize -f && spack -e … install`,
+all into `/p/lustre5/stewartj/beatnik/sp2/logs/install_profiling_env.T2.log`
+(14:35:38 to 14:53:53). The result was `INSTALL_RC=0`. Cabana (44 s), Canopy
+(20 s) and Tessera (22 s) were reinstalled in place as develop specs. Beatnik
+was a real build, not a no-op, so the header-only caveat did not arise:
+`[+] 4425v4b beatnik@develop …beatnik-develop-4425v4bigozj2xlxcx7tsu4oyl72zjmj (16m42s)`.
+
+```
+$ spack -e ~/spack_envs/tuolumne_beatnik_profiling find -lv beatnik canopy
+4425v4b beatnik@develop+canopy~cuda+examples~ipo~openmp+profiling+rocm+testing amdgpu_target:=gfx942 build_system=cmake build_type=RelWithDebInfo dev_path=/g/g20/stewartj/spack_envs/tuolumne_beatnik_profiling/beatnik generator=make profiling_level=2
+tmlhwf3 canopy@develop~cuda~examples~ipo~openmp~openmptarget+profiling+rocm~testing~threads amdgpu_target:=gfx942 build_system=cmake build_type=Release dev_path=/g/g20/stewartj/spack_envs/tuolumne_beatnik_profiling/canopy generator=make profiling_level=2
+$ spack -e … location -i beatnik
+/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-4425v4bigozj2xlxcx7tsu4oyl72zjmj
+$ md5sum <prefix>/bin/{profile_bubble,adaptive_mesh_bubble}
+a0a6e413c38047af16862e4929db0757  profile_bubble        (baseline 4d453207…, Env setup 0a757218…: differs from both)
+68d2882e1279136cbbbfd48051b96472  adaptive_mesh_bubble
+$ strings <prefix>/bin/profile_bubble | grep -E 'br-fmm-(maintain-policy|complete-octants|empty-leaf-pairs)|maintain_policy=%s'
+### BEATNIK_PROFILE config np=%d … m2l_op_count_cap=%d maintain_policy=%s complete_octants=%d empty_leaf_pairs=%s steps=%d …
+br-fmm-complete-octants / --br-fmm-complete-octants {0,1} …
+br-fmm-empty-leaf-pairs / --br-fmm-empty-leaf-pairs {all,near-occupied}
+br-fmm-maintain-policy  / --br-fmm-maintain-policy {exact,admissible}
+$ zcat <prefix>/.spack/spack-build-out.txt.gz | grep 'warning:' | grep -vc Kokkos_HIP_KernelLaunch
+0        (85 warning: lines, all Kokkos occupancy)
+```
+
+The build log compiles `adaptive_mesh_bubble.cpp`, `refine_checkpoint.cpp`
+and `profile_bubble.cpp`.
+
+Do 3. `sp2/stage/` holds:
+
+- `bin/profile_bubble` and `bin/adaptive_mesh_bubble`, copied (`cp -p`) from
+  `<prefix>/bin`, not from the view. Their md5s equal the prefix's.
+- `COMMIT`, in `sp/stage/COMMIT`'s format: the dev HEAD, the four clone HEADs
+  and branches, `find -lv`, the prefix, and the staged and prefix md5s side by
+  side. It also carries the clone-pull note above.
+- The five `t2_*.args`.
+- `jobs/sp_run.n1.pdebug-15m.flux`.
+
+The restart's MD5SUMS entry is `ed1d7438…`. The job copy's `bash -n` passes,
+and its diff against the committed script is the `--output` directive alone:
+
+```
+$ diff scripts/tuolumne/sp_run.flux sp2/stage/jobs/sp_run.n1.pdebug-15m.flux
+6c6
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+---
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+```
+
+Provenance. Each of the five job logs prints `spack_env =
+…/tuolumne_beatnik_profiling (PRODUCTION)` and `exe md5 =
+a0a6e413c38047af16862e4929db0757 …/sp2/stage/bin/profile_bubble`, equal to
+the staged one.
+
+Results against the exit criterion:
+
+- **`help`**: `rc=0` and `end=failure`. Its launch log has `Usage:
+  profile_bubble` once and each of `--br-fmm-maintain-policy`,
+  `--br-fmm-complete-octants` and `--br-fmm-empty-leaf-pairs` once. The
+  grammar line `### BEATNIK_PROFILE done np= N= steps=` is at
+  `help.launch.log:271`, and T1's anchored test rejects it, as designed.
+  steve-profiling's `help` read `end=done`.
+- **`smoke_exact` / `smoke_adm`**: both `rc=0 … end=done`. Their `config` and
+  `end` lines:
+
+  ```
+  smoke_exact config: np=4 N=483074 F=966144 basis=cartesian_taylor order=3 theta=0.29999999999999999 ncrit=64 quantize_root=1 m2l_op_count_cap=262144 maintain_policy=exact complete_octants=0 empty_leaf_pairs=all steps=2 restart=…step0002001.h5 t0=3 step0=2001 exec_space=HIP canopy_profiling_level=2 beatnik_profiling_level=2
+  smoke_adm   config: np=4 N=483074 F=966144 basis=cartesian_taylor order=3 theta=0.29999999999999999 ncrit=64 quantize_root=1 m2l_op_count_cap=262144 maintain_policy=admissible complete_octants=1 empty_leaf_pairs=near_occupied steps=2 restart=…step0002001.h5 t0=3 step0=2001 exec_space=HIP canopy_profiling_level=2 beatnik_profiling_level=2
+
+  smoke_exact end: np=4 N=483074 state=first sample=1 step=2002 evals=3 maint_setup=1 maint_migrate=0 maint_rebalance=2 maint_rebuild=0 keys_built_max=47140 op_cache_size_max=47140 op_cap_min=262144 demanded_max=46967 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90248 fb_count_cap=0 fb_dropped=0 m2l_pairs=8021396 m2l_fallback=90248 p2p_frac=1.270866956e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=3.841973341e+00
+  smoke_exact end: np=4 N=483074 state=steady sample=2 step=2003 evals=3 maint_setup=0 maint_migrate=0 maint_rebalance=3 maint_rebuild=0 keys_built_max=245 op_cache_size_max=47216 op_cap_min=262144 demanded_max=46962 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90192 fb_count_cap=0 fb_dropped=0 m2l_pairs=8026338 m2l_fallback=90192 p2p_frac=1.268267129e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=1.959466416e+00
+  smoke_adm   end: np=4 N=483074 state=first sample=1 step=2002 evals=3 maint_setup=1 maint_migrate=2 maint_rebalance=0 maint_rebuild=0 keys_built_max=61647 op_cache_size_max=61647 op_cap_min=262144 demanded_max=61647 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=930200 fb_count_cap=0 fb_dropped=0 m2l_pairs=24247900 m2l_fallback=930200 p2p_frac=1.269855867e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=4.298612112e+00
+  smoke_adm   end: np=4 N=483074 state=steady sample=2 step=2003 evals=3 maint_setup=0 maint_migrate=3 maint_rebalance=0 maint_rebuild=0 keys_built_max=0 op_cache_size_max=61647 op_cap_min=262144 demanded_max=61647 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=930200 fb_count_cap=0 fb_dropped=0 m2l_pairs=24247900 m2l_fallback=930200 p2p_frac=1.270055226e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=1.519078422e+00
+  ```
+
+  All four `end` lines have `evals=3`, `fb_count_cap=0` and `demanded_max ≥ 0`.
+  `smoke_adm` has `maint_migrate` = 2 and 3: the admissible path kept the tree
+  on every non-setup evaluation, so there is no T5 finding. Both runs print
+  `done np=4 N=483074 steps=2` and no `exceeded cap` warning.
+- **Step 2002**, cut after `minEdge`, in the order `verify_np04`
+  (steve-profiling log `:635`), `smoke_exact`, `smoke_adm`:
+
+  ```
+  step= 2002 t=3.0001 dt=7.86e-05 V=483074 F=966144 centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-3.89e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+  step= 2002 t=3.0001 dt=7.86e-05 V=483074 F=966144 centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-3.89e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+  step= 2002 t=3.0001 dt=7.86e-05 V=483074 F=966144 centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-1.33e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+  ```
+
+  `smoke_exact` equals `verify_np04` in `centroid_z`, `zmax`, `max|S|`, `minQ`
+  and `minEdge`, and in `volRel` too. So the optimized Canopy under `exact`
+  reproduces the baseline to the printed digits. `smoke_adm` equals both in
+  the five fields, and only `volRel` (roundoff) differs. Step 2003 agrees
+  between the smokes in every printed field except `volRel`.
+- **`bad_policy`**: `profile_bubble: error: while parsing
+  '--br-fmm-maintain-policy': invalid value for 'br-fmm-maintain-policy':
+  'fast' (expected one of: exact, admissible)`. `rc=1`, and `BEATNIK_PROFILE
+  begin` appears 0 times.
+- **`bad_adm`**: `profile_bubble: error: Canopy::Solver:
+  FmmConfig::maintain_policy AdmissibleTopology requires
+  FmmConfig::complete_octants`, then `Command exited with non-zero status 1`
+  from each rank, and `rc=1`. Its launch log has the `config` line and one
+  `begin`, since the check fires at the first evaluation's solver
+  construction, after the restart. The criterion asks for no `begin` only of
+  `bad_policy`.
+- **mpibind**, both smokes: tasks 0–3 on `gpus 0`, `1`, `2` and `3`, four
+  distinct devices, `nths 24` each.
+
+Measured, for T3 (np 4, one sample each, so indicative only):
+
+| | `smoke_exact` | `smoke_adm` |
+| --- | --- | --- |
+| setup (start stamp to `restarted from`) | 18.8 s | 18.7 s |
+| `step_wall_max_s` first / steady | 3.842 / 1.959 s | 4.299 / 1.519 s |
+| `demanded_max` (sample 1 / 2) | 46967 / 46962 | 61647 / 61647 |
+| `op_cache_size_max` | 47140 → 47216 | 61647 |
+| `m2l_pairs` | 8.02 M | 24.25 M |
+| `fb_range_guard` = `m2l_fallback` | 90248 | 930200 |
+| peak `rss_kb` per rank | ≈ 2.20 GB | ≈ 2.20 GB |
+
+Complete octants with near-occupied empty-leaf pairs triple the M2L pair count
+and raise the np-4 key demand by 31 % (61,647 against 46,967). 4 × 61,647 =
+246,588 is still under the 262,144 floor at np 4. Exact's np-4 steady step,
+1.959 s, is under the baseline `verify_np04`'s 2.157 s, but that is a single
+sample.
+
+Implementation choices (mine): the install ran as one shell group, not
+through `sp/stage/install_profiling_env.sh`, which stays read-only. It runs the
+same commands and adds the `flux jobs` paste and `INSTALL_RC` to the log.
+`sp2/stage/COMMIT` carries the pull note. No job was cancelled, none is left
+running, and no formatter was run.
+
+**Affects:** T3 — the admissible np-4 demand is 61,647, 31 % above exact's
+46,967. Steve-profiling's np-1 exact demand was 57,626, so if admissible
+scales the same way at np 1 (≈ 75k), 4D ≈ 300k exceeds the 262,144 floor and
+`C` becomes 524,288 for both policies. The np-4 steady s/step is ≈ 1.96 s
+(exact) and ≈ 1.52 s (admissible), and setup is ≈ 19 s for both; T3's limit
+inputs should start from these. T5: none (`maint_migrate > 0` was seen).
