@@ -462,6 +462,30 @@ struct FmmParams
     /// default is `false`.
     bool quantize_root_half_width = true;
 
+    /// How Canopy's automatic maintenance decides whether to keep the tree.
+    /// Reaches `FmmConfig::maintain_policy`. Default `ExactTopology`,
+    /// Canopy's default. `AdmissibleTopology` requires `complete_octants`
+    /// below; Canopy's `Solver` constructor rejects it without, naming both
+    /// members, and Beatnik does not repeat the check. Example 02 sets it with
+    /// `--br-fmm-maintain-policy exact|admissible`.
+    FmmMaintainPolicy maintain_policy = FmmMaintainPolicy::ExactTopology;
+
+    /// Emit all eight children of every split cell at every tree build, so
+    /// that an empty child is a leaf with zero particles. Reaches
+    /// `FmmConfig::complete_octants`. Default `false`, Canopy's default. The
+    /// empty leaves add M2L and P2P pairs (work, not accuracy); they are what
+    /// `FmmMaintainPolicy::AdmissibleTopology` and
+    /// `FmmEmptyLeafPairs::NearOccupied` require. Example 02 sets it with
+    /// `--br-fmm-complete-octants 0|1`.
+    bool complete_octants = false;
+
+    /// Which pairs naming an empty leaf the communication plan keeps.
+    /// Reaches `FmmConfig::empty_leaf_pairs`. Default `All`, Canopy's
+    /// default. `NearOccupied` requires `complete_octants` above; Canopy's
+    /// `Solver` constructor rejects it without, naming both members. Example
+    /// 02 sets it with `--br-fmm-empty-leaf-pairs all|near-occupied`.
+    FmmEmptyLeafPairs empty_leaf_pairs = FmmEmptyLeafPairs::All;
+
     /// Assemble Canopy's per-tree M2L operator table on the device. Reaches
     /// `FmmConfig::device_op_table_assembly`. No CLI option and no Python
     /// counterpart, like `quantize_root_half_width` above.

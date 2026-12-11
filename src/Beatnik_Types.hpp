@@ -192,6 +192,37 @@ enum class FarFieldBasis
     SolidHarmonic,   ///< Solid-harmonic expansion of the bare 1/r kernel.
 };
 
+/// How the FMM far field's automatic maintenance decides whether the current
+/// tree can be kept. Mirrors `Canopy::MaintainPolicy`
+/// (`Canopy_Solver.hpp`) enumerator for enumerator; it is a separate type so
+/// that `FmmParams` needs no Canopy header, which is optional
+/// (`BEATNIK_ENABLE_CANOPY`). `FmmParams::maintain_policy` holds it and
+/// `--br-fmm-maintain-policy` sets it.
+enum class FmmMaintainPolicy
+{
+    /// Rebuild the tree from the current positions and keep the topology
+    /// only if the cell-key set is unchanged. Canopy's default.
+    ExactTopology,
+    /// Keep the existing tree while it is admissible: every particle re-bins
+    /// into an existing leaf and the leaf occupancy and per-rank imbalance
+    /// stay within Canopy's bounds. Requires `FmmParams::complete_octants`.
+    AdmissibleTopology,
+};
+
+/// Which pairs naming an empty leaf the FMM communication plan keeps.
+/// Mirrors `Canopy::EmptyLeafPairs` (`Canopy_CommunicationPlan.hpp`)
+/// enumerator for enumerator, for the same reason as `FmmMaintainPolicy`.
+/// `FmmParams::empty_leaf_pairs` holds it and `--br-fmm-empty-leaf-pairs`
+/// sets it.
+enum class FmmEmptyLeafPairs
+{
+    /// Every cell is live; the plan has every pair. Canopy's default.
+    All,
+    /// Drop every pair that names an empty leaf touching no occupied leaf.
+    /// Requires `FmmParams::complete_octants`.
+    NearOccupied,
+};
+
 /// `--bernoulli-scalar-mode` (default `normal-speed`).
 /// Port of run_adaptive_mesh_bubble.py::parse_args (lines 252-257)
 enum class BernoulliScalarMode

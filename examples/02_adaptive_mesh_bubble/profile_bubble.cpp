@@ -49,7 +49,9 @@
  *
  *   ### BEATNIK_PROFILE config np=<n> N=<V> F=<F> basis=cartesian_taylor
  *       order=<p> theta=<t> ncrit=<n> quantize_root=<0|1>
- *       m2l_op_count_cap=<C> steps=<n> restart=<path> t0=<t> step0=<n>
+ *       m2l_op_count_cap=<C> maintain_policy=<exact|admissible>
+ *       complete_octants=<0|1> empty_leaf_pairs=<all|near_occupied>
+ *       steps=<n> restart=<path> t0=<t> step0=<n>
  *       exec_space=<name> canopy_profiling_level=<L>
  *       beatnik_profiling_level=<L>
  *   ### BEATNIK_PROFILE begin <ctx>
@@ -230,8 +232,9 @@ void printUsage( std::ostream& os )
 "evaluations; <ctx> is np=<n> N=<V> state=<first|steady> sample=<k>\n"
 "step=<solver step>):\n"
 "  ### BEATNIK_PROFILE config np= N= F= basis= order= theta= ncrit=\n"
-"      quantize_root= m2l_op_count_cap= steps= restart= t0= step0=\n"
-"      exec_space= canopy_profiling_level= beatnik_profiling_level=\n"
+"      quantize_root= m2l_op_count_cap= maintain_policy= complete_octants=\n"
+"      empty_leaf_pairs= steps= restart= t0= step0= exec_space=\n"
+"      canopy_profiling_level= beatnik_profiling_level=\n"
 "  ### BEATNIK_PROFILE begin <ctx>\n"
 "  PROFILE_RANKS <ctx> key=<k> v=<rank0>,<rank1>,...\n"
 "  PROFILE_TIMER <ctx> key=<k> min_s= max_s= mean_s=\n"
@@ -315,11 +318,22 @@ void runProfile( const Beatnik::Example::ClArgs& cl, int rank, int comm_size )
         std::printf(
             "### BEATNIK_PROFILE config np=%d N=%lld F=%lld basis=%s order=%d "
             "theta=%.17g ncrit=%d quantize_root=%d m2l_op_count_cap=%d "
+            "maintain_policy=%s complete_octants=%d empty_leaf_pairs=%s "
             "steps=%d restart=%s t0=%.17g step0=%lld exec_space=%s "
             "canopy_profiling_level=%d beatnik_profiling_level=%d\n",
             comm_size, n_vertices, n_faces, basisName( fp.basis ), fp.order,
             static_cast<double>( fp.mac_theta ), fp.ncrit,
-            fp.quantize_root_half_width ? 1 : 0, fp.m2l_op_count_cap, steps,
+            fp.quantize_root_half_width ? 1 : 0, fp.m2l_op_count_cap,
+            fp.maintain_policy ==
+                    Beatnik::FmmMaintainPolicy::AdmissibleTopology
+                ? "admissible"
+                : "exact",
+            fp.complete_octants ? 1 : 0,
+            fp.empty_leaf_pairs ==
+                    Beatnik::FmmEmptyLeafPairs::NearOccupied
+                ? "near_occupied"
+                : "all",
+            steps,
             solver.params().checkpoint.restart_from.c_str(),
             static_cast<double>( solver.time() ), solver.step(),
             ExecutionSpace::name(), kCanopyLevel, BEATNIK_PROFILING_LEVEL );

@@ -492,12 +492,16 @@ inline OptionTable buildOptionTable( ClArgs& cl )
     //          live far field needs N >> pi*(sqrt3/theta)^2 * ncrit, i.e.
     //          N >> 6720 at these defaults. Below that the FMM is a direct
     //          sum with bookkeeping, silently and at full accuracy.
-    // One FMM-only knob has an option: `--br-fmm-m2l-op-count-cap` sets
-    // `FmmParams::m2l_op_count_cap`, below. The others (basis, max_depth, the
-    // softening floor, the partitioner and bounding-box tolerances, the
-    // operator byte budget, `quantize_root_half_width` and the remaining
-    // switches) have no CLI option by design; they are defaulted in
-    // `FmmParams`.
+    // Four FMM-only knobs have an option, below: `--br-fmm-m2l-op-count-cap`
+    // sets `FmmParams::m2l_op_count_cap`, and `--br-fmm-maintain-policy`,
+    // `--br-fmm-complete-octants` and `--br-fmm-empty-leaf-pairs` set
+    // `maintain_policy`, `complete_octants` and `empty_leaf_pairs`. The
+    // others (basis, max_depth, the softening floor, the partitioner and
+    // bounding-box tolerances, the operator byte budget,
+    // `quantize_root_half_width`, Canopy's `max_leaf_occupancy_factor` and
+    // `rebalance_imbalance_tolerance`, and the remaining switches) have no
+    // CLI option by design; they are defaulted in `FmmParams` or in Canopy's
+    // `FmmConfig`.
     t["br-treecode-theta"] = { OptionArity::Value,
                                [&fmm]( const std::vector<std::string>& v ) {
                                    fmm.mac_theta = parseDoubleValue(
@@ -528,6 +532,36 @@ inline OptionTable buildOptionTable( ClArgs& cl )
                 throw std::invalid_argument(
                     "--br-fmm-m2l-op-count-cap must be >= 0, got " + v[0] );
             fmm.m2l_op_count_cap = cap;
+        },
+        false };
+    // Canopy's maintenance knobs, spelled as Canopy's maintain_replay spells
+    // them. No Python counterpart. Each takes exactly the listed values; the
+    // cross-option requirement (admissible and near-occupied need complete
+    // octants) is Canopy's, checked by its Solver constructor.
+    t["br-fmm-maintain-policy"] = {
+        OptionArity::Value,
+        [&fmm]( const std::vector<std::string>& v ) {
+            fmm.maintain_policy = parseEnumValue<FmmMaintainPolicy>(
+                "br-fmm-maintain-policy", v[0],
+                { { "exact", FmmMaintainPolicy::ExactTopology },
+                  { "admissible", FmmMaintainPolicy::AdmissibleTopology } } );
+        },
+        false };
+    t["br-fmm-complete-octants"] = {
+        OptionArity::Value,
+        [&fmm]( const std::vector<std::string>& v ) {
+            fmm.complete_octants = parseEnumValue<bool>(
+                "br-fmm-complete-octants", v[0],
+                { { "0", false }, { "1", true } } );
+        },
+        false };
+    t["br-fmm-empty-leaf-pairs"] = {
+        OptionArity::Value,
+        [&fmm]( const std::vector<std::string>& v ) {
+            fmm.empty_leaf_pairs = parseEnumValue<FmmEmptyLeafPairs>(
+                "br-fmm-empty-leaf-pairs", v[0],
+                { { "all", FmmEmptyLeafPairs::All },
+                  { "near-occupied", FmmEmptyLeafPairs::NearOccupied } } );
         },
         false };
     t["bernoulli-scalar-mode"] = {
@@ -1141,6 +1175,16 @@ inline void printSchema( std::ostream& os )
 "  --br-fmm-m2l-op-count-cap INT        per-rank M2L operator-key cap; keys\n"
 "                                       past it take the per-pair fallback;\n"
 "                                       0 = no table, <0 rejected (32768)\n"
+"  --br-fmm-maintain-policy {exact,admissible}\n"
+"                                       Canopy tree-maintenance policy;\n"
+"                                       admissible needs complete octants\n"
+"                                       (exact)\n"
+"  --br-fmm-complete-octants {0,1}      emit all eight children of every\n"
+"                                       split cell (0)\n"
+"  --br-fmm-empty-leaf-pairs {all,near-occupied}\n"
+"                                       pairs naming an empty leaf the plan\n"
+"                                       keeps; near-occupied needs complete\n"
+"                                       octants (all)\n"
 "  --br-cluster-count INT               IGNORED (Python `clustered` only)\n"
 "  --br-near-radius FLOAT               IGNORED (Python local/clustered only)\n"
 "  --br-near-factor FLOAT               IGNORED (Python local/clustered only)\n"

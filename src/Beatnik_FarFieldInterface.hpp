@@ -1178,6 +1178,25 @@ class FarFieldSolver
         cfg.device_op_table_assembly = _params.device_op_table_assembly;
         cfg.indexed_comm_plan = _params.indexed_comm_plan;
         cfg.dense_key_classify = _params.dense_key_classify;
+        switch ( _params.maintain_policy )
+        {
+        case FmmMaintainPolicy::ExactTopology:
+            cfg.maintain_policy = Canopy::MaintainPolicy::ExactTopology;
+            break;
+        case FmmMaintainPolicy::AdmissibleTopology:
+            cfg.maintain_policy = Canopy::MaintainPolicy::AdmissibleTopology;
+            break;
+        }
+        cfg.complete_octants = _params.complete_octants;
+        switch ( _params.empty_leaf_pairs )
+        {
+        case FmmEmptyLeafPairs::All:
+            cfg.empty_leaf_pairs = Canopy::EmptyLeafPairs::All;
+            break;
+        case FmmEmptyLeafPairs::NearOccupied:
+            cfg.empty_leaf_pairs = Canopy::EmptyLeafPairs::NearOccupied;
+            break;
+        }
         return cfg;
     }
 

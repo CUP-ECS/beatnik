@@ -204,7 +204,7 @@ if grep -qE 'type=timeout|expired' "${LAUNCH_LOG}" \
    || awk -v w="${_wall}" -v c="${CAP_DETECT}" 'BEGIN { exit !(w >= c) }'; then
     _capped=1
 fi
-if grep -q '### BEATNIK_PROFILE done' "${LAUNCH_LOG}"; then
+if grep -qE '^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]' "${LAUNCH_LOG}"; then
     _end=done; _status=0
 elif [ "${_capped}" -eq 1 ]; then
     _end=cap; _status=1
