@@ -419,6 +419,12 @@ the repository root.
   output), `check_profile_<config>.txt`, `figures/compare/` (`make_compare.sh`
   output), `shared/` (the projected CSVs of the shared-column `cmp`) and
   `exact_ncrit32/` (Step 4's edited input).
+- `sp2/stage/jobs/` holds T5j's eight `sp_run.flux` copies
+  (`sp_run.n1.pdebug-{30,21,22,19}m`, `sp_run.n4.pdebug-{21,19}m`,
+  `sp_run.n8.pbatch-45m`, `sp_run.n16.pbatch-45m`) beside T2's
+  `sp_run.n1.pdebug-15m.flux`. The ten T5j jobs (IDs in the progress log,
+  `## T5j`) write to `sp2/runs/<tag>/` and their job logs to
+  `sp2/logs/sp_run.<jobid>.log`.
 
 ## Progress log
 
@@ -768,7 +774,7 @@ dir with `admissible` exits 1 with `error: maintain policy mismatch: …`, and
 differ in ncrit: baseline=64, exact=32, admissible=64`. `check_profile.py`'s
 0-for-missing defaults are gone; a missing steady series exits 1 naming it.
 
-### T5j — submit the ten 200-step runs — **NOT STARTED**
+### T5j — submit the ten 200-step runs — **DONE**
 
 **Depends on:** T3.
 
@@ -801,6 +807,17 @@ differ in ncrit: baseline=64, exact=32, admissible=64`. `check_profile.py`'s
 **Exit criterion:** `flux jobs` lists ten accepted jobs, each with the nodes,
 queue and limit the log's table gives for its tag. The log's `**Jobs:**` line
 carries each ID with its tag.
+
+**Met.** The four pre-submit checks passed: the staged and prefix
+`profile_bubble`/`adaptive_mesh_bubble` md5s equal `COMMIT`'s
+(`a0a6e413…`, `68d2882e…`); the split4 restart's `MD5SUMS` line checks `OK`;
+both `profile_{exact,admissible}.args` `cmp`-equal their committed copies;
+`flux jobs` showed nothing active. Eight job copies were `cp`'d from
+`sp_run.flux`, and each `diff` shows only the `--nodes`, `-t`, `--output`
+(`sp2/logs/`) and `-q` lines; `bash -n` passed on all. All ten submissions
+returned rc 0, and `flux jobs` lists the ten (`f3qPCLuK7JbR` …
+`f3qPCPJiuma7`) in `SCHED`, each with its row's nodes, queue and limit in
+seconds. The jobs were not waited on.
 
 ### T5 — audit, figures, comparison, findings — **NOT STARTED**
 

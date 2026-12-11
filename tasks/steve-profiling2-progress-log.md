@@ -1279,3 +1279,191 @@ remains.
 
 **Affects:** none (T5 may start once T5j's runs end; T4's own **Affects**
 on T5 stands).
+
+## T5j
+
+**Commits:** the one `tasks/`-only commit carrying this section and T5j's
+**DONE** in `tasks/steve-profiling2.md`. No code changed. The binary under
+test is T2's staged `bin/profile_bubble` (md5
+`a0a6e413c38047af16862e4929db0757`, built from `1a05df2`). Nothing was
+compiled and **Removes:** is empty, so the clean-rebuild and clang-tidy steps
+do not apply.
+
+**Jobs:** submitted 2026-12-11 15:27 PT from the repository root through
+`$TASKLOOP_SUBMIT`. Stage `/p/lustre5/stewartj/beatnik/sp2/stage/`; args
+`sp2/stage/profile_exact.args` (`exact_*`) and
+`sp2/stage/profile_admissible.args` (`adm_*`), both cap 524288 and
+`--steps 200`; restart
+`/p/lustre5/stewartj/beatnik/rb/restart/split4/checkpoint_t00003p000000_step0002001.h5`.
+Paths below are under `/p/lustre5/stewartj/beatnik/`; job copies are in
+`sp2/stage/jobs/`.
+
+| job ID | tag | np | job copy | nodes | queue | `-t` | output | job log | staged dir | status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `f3qPCLuK7JbR` | `exact_np01` | 1 | `sp_run.n1.pdebug-30m.flux` | 1 | pdebug | 30m | `sp2/runs/exact_np01/exact_np01.launch.log` | `sp2/logs/sp_run.f3qPCLuK7JbR.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCMAXDwGb` | `exact_np04` | 4 | `sp_run.n1.pdebug-21m.flux` | 1 | pdebug | 21m | `sp2/runs/exact_np04/exact_np04.launch.log` | `sp2/logs/sp_run.f3qPCMAXDwGb.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCMSSrDqR` | `exact_np16` | 16 | `sp_run.n4.pdebug-21m.flux` | 4 | pdebug | 21m | `sp2/runs/exact_np16/exact_np16.launch.log` | `sp2/logs/sp_run.f3qPCMSSrDqR.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCNW6kMZ9` | `exact_np32` | 32 | `sp_run.n8.pbatch-45m.flux` | 8 | pbatch | 45m | `sp2/runs/exact_np32/exact_np32.launch.log` | `sp2/logs/sp_run.f3qPCNW6kMZ9.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCNkVRPDH` | `exact_np64` | 64 | `sp_run.n16.pbatch-45m.flux` | 16 | pbatch | 45m | `sp2/runs/exact_np64/exact_np64.launch.log` | `sp2/logs/sp_run.f3qPCNkVRPDH.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCMhT6xFq` | `adm_np01` | 1 | `sp_run.n1.pdebug-22m.flux` | 1 | pdebug | 22m | `sp2/runs/adm_np01/adm_np01.launch.log` | `sp2/logs/sp_run.f3qPCMhT6xFq.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCMyi15V9` | `adm_np04` | 4 | `sp_run.n1.pdebug-19m.flux` | 1 | pdebug | 19m | `sp2/runs/adm_np04/adm_np04.launch.log` | `sp2/logs/sp_run.f3qPCMyi15V9.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCNE6g79H` | `adm_np16` | 16 | `sp_run.n4.pdebug-19m.flux` | 4 | pdebug | 19m | `sp2/runs/adm_np16/adm_np16.launch.log` | `sp2/logs/sp_run.f3qPCNE6g79H.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCP2R3fn7` | `adm_np32` | 32 | `sp_run.n8.pbatch-45m.flux` | 8 | pbatch | 45m | `sp2/runs/adm_np32/adm_np32.launch.log` | `sp2/logs/sp_run.f3qPCP2R3fn7.log` | `sp2/stage/` | pending: read by T5 |
+| `f3qPCPJiuma7` | `adm_np64` | 64 | `sp_run.n16.pbatch-45m.flux` | 16 | pbatch | 45m | `sp2/runs/adm_np64/adm_np64.launch.log` | `sp2/logs/sp_run.f3qPCPJiuma7.log` | `sp2/stage/` | pending: read by T5 |
+
+Submission order: the six pdebug jobs, then the four pbatch. Each `--purpose`
+was `steve-profiling2 T5j: 200-step <policy> profile at np <n> (<tag>)`. All
+ten returned rc 0 on the first try; no cancellation.
+
+Acceptance, `flux jobs --no-header -o "{id.f58} {name} {status} {nnodes} {queue} {duration}" <ids…>`:
+
+```
+f3qPCLuK7JbR sp_run SCHED 1 pdebug 1800.0
+f3qPCMAXDwGb sp_run SCHED 1 pdebug 1260.0
+f3qPCMSSrDqR sp_run SCHED 4 pdebug 1260.0
+f3qPCNW6kMZ9 sp_run SCHED 8 pbatch 2700.0
+f3qPCNkVRPDH sp_run SCHED 16 pbatch 2700.0
+f3qPCMhT6xFq sp_run SCHED 1 pdebug 1320.0
+f3qPCMyi15V9 sp_run SCHED 1 pdebug 1140.0
+f3qPCNE6g79H sp_run SCHED 4 pdebug 1140.0
+f3qPCP2R3fn7 sp_run SCHED 8 pbatch 2700.0
+f3qPCPJiuma7 sp_run SCHED 16 pbatch 2700.0
+```
+
+Each matches its row: nodes, queue, and limit (30m = 1800 s, 21m = 1260 s,
+22m = 1320 s, 19m = 1140 s, 45m = 2700 s).
+
+**Decisions** (made before this session; recorded as instructed):
+
+- Limits and queues are `## T3`'s table, unchanged: pdebug for every run with
+  `-t` ≤ 45m and np ≤ 16 (np 16 on 4 nodes in pdebug, as steve-profiling's
+  np-16 run), pbatch at 45m for np 32 and 64. Eight job copies, since both
+  policies share the two pbatch copies.
+- Args `sp2/stage/profile_exact.args` for `exact_*`,
+  `sp2/stage/profile_admissible.args` for `adm_*`; nothing edited, restaged or
+  rebuilt; no code change; no `spack install` in any env.
+- Restart is the split4 checkpoint above; outputs `sp2/runs/<tag>/`.
+  `sp2/runs/` did not exist before submission, so no tag directory was
+  overwritten.
+- The jobs are not waited on; T5 reads their output.
+
+**Pre-submit checks** (all passed):
+
+1. Staged binaries against `COMMIT` and the profiling prefix
+   (`/usr/WS2/stewartj/spack/opt/spack/linux-zen4/beatnik-develop-4425v4bigozj2xlxcx7tsu4oyl72zjmj/bin/`):
+   ```
+   a0a6e413c38047af16862e4929db0757  /p/lustre5/stewartj/beatnik/sp2/stage/bin/profile_bubble
+   68d2882e1279136cbbbfd48051b96472  /p/lustre5/stewartj/beatnik/sp2/stage/bin/adaptive_mesh_bubble
+   a0a6e413c38047af16862e4929db0757  <prefix>/bin/profile_bubble
+   68d2882e1279136cbbbfd48051b96472  <prefix>/bin/adaptive_mesh_bubble
+   ```
+   Both pairs equal the md5s `sp2/stage/COMMIT` records.
+2. Restart md5, run in `rb/restart/` (`grep` of the file's line in `MD5SUMS`
+   piped to `md5sum -c -`):
+   ```
+   split4/checkpoint_t00003p000000_step0002001.h5: OK
+   ```
+3. `cmp sp2/stage/profile_<policy>.args scripts/tuolumne/steve_profiling/profile_<policy>.args`
+   for `exact` and `admissible`: no output, rc 0 for both.
+4. `flux jobs` (active jobs): header only, so no install and no other job of
+   this design was active.
+
+**Job copies.** Each was `cp`'d from the committed `scripts/tuolumne/sp_run.flux`
+into `sp2/stage/jobs/` and its directive lines changed with the editor tool
+(the guard rejects `sed -i` on lustre files). `diff scripts/tuolumne/sp_run.flux <copy>`:
+
+```
+=== n1.pdebug-30m
+5,6c5,6
+< # flux: -t 15m
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+---
+> # flux: -t 30m
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+=== n1.pdebug-21m
+5,6c5,6
+< # flux: -t 15m
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+---
+> # flux: -t 21m
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+=== n4.pdebug-21m
+3c3
+< # flux: --nodes=1
+---
+> # flux: --nodes=4
+5,6c5,6
+< # flux: -t 15m
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+---
+> # flux: -t 21m
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+=== n8.pbatch-45m
+3c3
+< # flux: --nodes=1
+---
+> # flux: --nodes=8
+5,7c5,7
+< # flux: -t 15m
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+< # flux: -q pdebug
+---
+> # flux: -t 45m
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+> # flux: -q pbatch
+=== n16.pbatch-45m
+3c3
+< # flux: --nodes=1
+---
+> # flux: --nodes=16
+5,7c5,7
+< # flux: -t 15m
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+< # flux: -q pdebug
+---
+> # flux: -t 45m
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+> # flux: -q pbatch
+=== n1.pdebug-22m
+5,6c5,6
+< # flux: -t 15m
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+---
+> # flux: -t 22m
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+=== n1.pdebug-19m
+5,6c5,6
+< # flux: -t 15m
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+---
+> # flux: -t 19m
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+=== n4.pdebug-19m
+3c3
+< # flux: --nodes=1
+---
+> # flux: --nodes=4
+5,6c5,6
+< # flux: -t 15m
+< # flux: --output=/p/lustre5/stewartj/beatnik/sp/logs/{{name}}.{{jobid}}.log
+---
+> # flux: -t 19m
+> # flux: --output=/p/lustre5/stewartj/beatnik/sp2/logs/{{name}}.{{jobid}}.log
+```
+
+`bash -n` passed on all eight. T2's `sp_run.n1.pdebug-15m.flux` is left in
+place.
+
+**Wait estimate: 610 min.** The pbatch pair dominates. At submission pbatch
+had 1000+ pending jobs (the listing cap) and 226 running; the 19 running
+pbatch jobs of 8 or more nodes had waited a mean of 560 min from submit to
+start (median 24 min, so the mean is driven by a few long waits). The user's
+own pbatch history is steve-profiling's: its T5j np-32/np-64 pair waited
+about 37.4 h (2026-12-02 12:50 → 2026-12-04 02:12/02:23), and two 8/16-node
+jobs on 2026-12-04 waited 2.7 h and 7.9 h. pdebug had 17 pending and recent
+pdebug jobs started within about 1 s. Estimate: 560 min mean queue + 45 min
+limit = 605 min, rounded up to 610 min. A repeat of steve-profiling's
+37.4 h is possible (R5).
+
+**Affects:** T5 starts when all ten jobs end; the pdebug six should finish
+within the hour, the pbatch four may queue for many hours (R5).
