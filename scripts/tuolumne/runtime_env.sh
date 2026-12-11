@@ -38,8 +38,8 @@ export MPICH_SMP_SINGLE_COPY_MODE=NONE
 
 # GTL registration-cache capacity. The default (10000 simultaneous regions) is
 # exhausted by many-way device-buffer scatters at high rank counts, which
-# manifests as `dreg_evict returned NO_SPACE` and a hung job. See README
-# "Known Issues" — this is out-provisioning, not a fix.
+# manifests as `dreg_evict returned NO_SPACE` and a hung job. See
+# Known_issues.md — this is out-provisioning, not a fix.
 export GTL_DREG_CACHE_SIZE=262144
 
 # OpenMP: 24 cores per task, 4 tasks per node on tuolumne.

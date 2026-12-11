@@ -158,7 +158,7 @@ s/step from 137,000 to about 170,000 and so checks the first part of it.
 | Every launch inside a job carries its own `flux run -t` cap, and prints one summary line `[large_rollup] <tag> rc=<rc> wall=<s>` after it. | One hung launch must not eat the job, and the post-job task reads the summary lines. | By reading the script; the job log has one summary line per launch. |
 | Never run clang-format, `clangformat.sh` or `cabana-format`; edit C++ in the surrounding style. | CLAUDE.md. | The diff touches no line the task did not change. |
 | Comments and docs describe the code as it is now: no "previously", "no longer", "used to". | CLAUDE.md. | `git diff \| grep -nE 'previously\|no longer\|used to\|is gone'` is empty. |
-| A change to an example's accepted arguments or behaviour updates `README.md` in the same change; a fixed Known Issue is deleted from README "Known Issues" in the change that fixes it. | CLAUDE.md. | By reading the diff of `README.md`. |
+| A change to an example's accepted arguments or behaviour updates `README.md` in the same change; a fixed known issue is deleted from `Known_issues.md` in the change that fixes it. | CLAUDE.md. | By reading the diff of `README.md` and `Known_issues.md`. |
 | Restart code takes its communicator from the mesh (`mesh.comm()`) and names no `MPI_COMM_WORLD`. | Library code is communicator-agnostic. | `git diff src/ \| grep MPI_COMM_WORLD` is empty. |
 | Every collective in `read`/`load` is reached by every rank in the same order. A check that can fail is decided on every rank from replicated data (or reduced first), and the throw follows the decision on every rank. | A throw that only some ranks reach deadlocks the rest. | By reading: no collective sits after a rank-dependent branch or return. |
 | Restart failures the code can detect throw `std::runtime_error` naming the path and the reason, **before** `Tessera::readMesh` is called. A silent cold start is never a fallback. | A structural mismatch inside `readMesh` is an uncatchable `MPI_Abort` ([src/Beatnik_IOInterface.hpp:936-942](../src/Beatnik_IOInterface.hpp#L936-L942)), and a silent cold start produces a plausible run of the wrong thing ([src/Beatnik_Restart.hpp:185-190](../src/Beatnik_Restart.hpp#L185-L190)). | The unit test's failure directions (T5b). |
@@ -927,7 +927,7 @@ the Production configuration table), refined by V1's re-derived estimate.
 
 **Depends on:** R1j.
 **Fill in:** the log's `## R1`; this document's Status and Current state;
-README "Known Issues" if the run exposes a defect.
+`Known_issues.md` if the run exposes a defect.
 **Removes:** nothing.
 **Do:**
 - Record V1's quantities at production size.

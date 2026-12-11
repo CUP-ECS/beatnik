@@ -27,13 +27,13 @@
 #               manifest line format -- and deliberately NOT part of the ship
 #               gate: these runs are far too long to sit in front of every
 #               change. A milestone test that fails is a
-#               real failure and gets a README "Known Issues" entry; it is not
+#               real failure and gets a `Known_issues.md` entry; it is not
 #               a reason to touch the gate.
 #
 #   unit        Utilities, kernels, single-component and single-phase tests.
 #               Diagnostic: useful for locating a fault, but not gating.
 #               A test that is failing or flaky belongs HERE plus an entry in
-#               README "Known Issues" — never silently dropped from the lists
+#               `Known_issues.md` — never silently dropped from the lists
 #               to make the gate green.
 #
 # Test names carry the active Kokkos backend as a suffix, e.g.

@@ -172,7 +172,7 @@ leftover interactive shell state.
 `Beatnik` is a CMake INTERFACE library that does not track `HEADERS_PUBLIC` as
 dependencies, so when only a header changes `spack install` can report a
 sub-second no-op build. Workaround: `touch` a consumer `.cpp` (e.g. the example
-driver) first. See README "Future Optimizations" for the real fix.
+driver) first. See `Optimizations.md` for the real fix.
 
 ## 4. Run command for binaries
 

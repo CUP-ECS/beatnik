@@ -871,8 +871,8 @@ This presents as comm bars that grow with np. It is a finding, not a defect. **P
 from np 16 to np 64 and stops shrinking; `first` comm grows with nodes. It is
 in the README's findings.
 
-**R6 — Canopy's multi-node exit segfault.** Canopy's README Known Issues
-describe a segfault at exit after `done` on multi-node runs. This presents as
+**R6 — Canopy's multi-node exit segfault.** Canopy's `Known_issues.md`
+describes a segfault at exit after `done` on multi-node runs. This presents as
 `rc=139` with the `done` line present. `sp_run.flux`'s `end=done` keys on the
 `done` line, so the data counts as complete. The README notes the rc. **Did not present (T5):** no multi-node run ended
 rc 139.

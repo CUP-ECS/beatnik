@@ -1724,8 +1724,8 @@ deleted; the new `RefineSplitEdges` check 6 reports cumulative flips 58 or 60
 **Depends on:** T4d6j.
 
 **Fill in:** the progress log's `## T4d6` section; a launch selector in
-`scripts/tuolumne/t4d6_gid_cadence.flux` and its `diag` row (below); a README
-"Known Issues" entry if the diagnostic attributes the growth to checkpoints. If
+`scripts/tuolumne/t4d6_gid_cadence.flux` and its `diag` row (below); a
+`Known_issues.md` entry if the diagnostic attributes the growth to checkpoints. If
 the output shows a defect, fix it inside T4d6j's **Fill in** and resubmit:
 restage into `/p/lustre5/stewartj/beatnik/T4d6/stage/` and submit
 `t4d6_gid_cadence.flux` again.
@@ -1753,7 +1753,7 @@ over 600 steps at constant face count, only on checkpoint steps (every 10th),
 while both 1-rank runs, which write the same checkpoints, stay flat between
 face-count changes. Submit the `diag` launch to attribute it. If per-rank RSS
 is flat at constant face count without checkpoints, the gid space is not the
-cause: record the checkpoint-step growth as a README "Known Issues" entry
+cause: record the checkpoint-step growth as a `Known_issues.md` entry
 (pre-existing, 4-rank checkpoint writes) and as a follow-up in the log's
 `**Affects:**` line. If RSS still grows without checkpoints, the per-rank RSS
 clause fails: stop and report.
@@ -2201,7 +2201,7 @@ job's table for those steps.
 - the `milestone` entry in [docs/testing.md](../docs/testing.md#the-tiers): what
   the member asserts. Reword its `time` sentence to "at most twice the gold's"
   (M1-T2j review, nit 1);
-- README "Known Issues": Beatnik's collapse pass runs one Tessera
+- `Known_issues.md`: Beatnik's collapse pass runs one Tessera
   independent-set round per pass and accepts fewer collapses than the
   reference's serial walk (8 against 31 of 44 at step 2, log `## M1-D2`),
   pre-existing, by design.
@@ -2263,7 +2263,7 @@ and `[m1final]` lines.
   Valence 5/6/7 counts and the minimum and mean edge length are printed beside
   the gold's at each such checkpoint, not asserted.
 - **Collapse stays one independent-set round per pass.** The accepted-collapse
-  difference is recorded in README "Known Issues", not changed.
+  difference is recorded in `Known_issues.md`, not changed.
 - **`--steps 1610`**, against M1-G3's steps 0–1610 gold set.
 - Failure direction (a) is unchanged. Failure direction (b),
   `--no-isotropic-cleanup`, must fail on a statistics check, which the face
@@ -2398,7 +2398,7 @@ waited on inside this task.
   (`:46-96`): the band sentence states the piecewise bands. Replace the note
   that the walls run "missed two statistics bands" with this task's job, and
   its walls if they differ.
-- README "Known Issues", the one-round collapse entry M1-A1j added: add the
+- `Known_issues.md`, the one-round collapse entry M1-A1j added: add the
   measured late-time drift (area `1.063e-2`, rise `2.545e-3` at gold step
   1610). Say it is a mesh-selection discretisation gap that the reference shows
   from Beatnik's step-10 mesh (log `## M1-D3`), pre-existing, by design.

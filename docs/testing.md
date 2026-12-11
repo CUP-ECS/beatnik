@@ -113,8 +113,8 @@ does not cover.
   runnable, or if a member stem matches nothing, exactly as the gate runner does
   for an empty gate. Its rank sweep comes from `BEATNIK_MILESTONE_MPI_RANKS`
   (default `1;4`) for ctest and `BEATNIK_MILESTONE_RANKS` in the runner.
-  A `milestone` failure is a real failure: fix it or record it in README
-  "Known Issues" — it is never a reason to change the gate.
+  A `milestone` failure is a real failure: fix it or record it in
+  [Known_issues.md](../Known_issues.md) — it is never a reason to change the gate.
 - **`unit`** — utilities, kernels, single-component and single-phase tests.
   Diagnostic: it tells you *where* a fault is, but does not gate. Run the whole
   tier with `ctest -L unit`, or through the wrapper
@@ -133,7 +133,7 @@ definition as a comment block.
 **Promoting a test into the `regression` tier changes what must pass before
 anything ships — confirm with the user first.** Conversely, a failing or flaky
 test must never be quietly removed from the lists to green the gate: label it
-`unit`, record it in README "Known Issues", and tell the user.
+`unit`, record it in [Known_issues.md](../Known_issues.md), and tell the user.
 
 ## Running tests in `spack` mode: there is no build tree, so there is no ctest
 

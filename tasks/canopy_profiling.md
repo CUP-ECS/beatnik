@@ -125,7 +125,7 @@ Per-step cost grows along the trajectory as the bubble deforms and the tree
 deepens. Occupied depths go from 5 to 8 at level 4
 (`../canopy/tasks/tree-opt.md`, "Measured on a downstream application's
 configuration"). A short run therefore under-predicts a long one by up to 2.7x,
-and README Known Issues records that as a budgeting hazard. Every comparison in
+and `Known_issues.md` records that as a budgeting hazard. Every comparison in
 this document is made **at the same (level, step) states**, and every
 measurement job carries a remaining-budget guard rather than trusting an
 estimate. The canonical guard is `scripts/tuolumne/t5_divergence.flux`'s
@@ -195,7 +195,7 @@ build on.
 | --- | --- | --- |
 | Where sessions run | This checkout, `beatnik/`, in `spack` build mode (`BEATNIK_ENV_DRY_RUN=1 source scripts/lib/beatnik_env.sh` reports `profile.local.sh`) | Profiling Canopy needs Beatnik's binary; the dev env builds both. |
 | Where Canopy is edited | `../canopy`, branch **`profiling-canopy`** | The dev env's `canopy@=develop` develop spec has no `path:`, so it builds `<env>/canopy` (`/g/g20/stewartj/spack_envs/tuolumne_beatnik/spack.yaml:36-37`). |
-| Canopy conventions | `../canopy/CLAUDE.md` applies to every Canopy file: build only named targets, no clang-format, README "Future Optimizations" and "Known Issues" discipline, KaTeX math. License banner is "Copyright (c) 2025 by the Canopy authors" (`../canopy/src/Canopy_Solver.hpp:1-10`) | Canopy is its own project; its rules govern its files. Beatnik files follow this repo's `CLAUDE.md`. |
+| Canopy conventions | `../canopy/CLAUDE.md` applies to every Canopy file: build only named targets, no clang-format, `Optimizations.md` and `Known_issues.md` discipline, KaTeX math. License banner is "Copyright (c) 2025 by the Canopy authors" (`../canopy/src/Canopy_Solver.hpp:1-10`) | Canopy is its own project; its rules govern its files. Beatnik files follow this repo's `CLAUDE.md`. |
 | Commits | Separate commits in each repo. A Canopy change is **committed before** the Beatnik build that measures it. Every measurement job logs `git -C ../canopy rev-parse HEAD` and `git -C ../canopy status --porcelain`, and the Beatnik log entry names the Canopy hash | A `spack develop` build compiles the working tree, so an uncommitted Canopy edit is otherwise an unrecorded variable in every number. |
 | Beatnik build | `spack env activate ~/spack_envs/tuolumne_beatnik && spack install` (see `systems/tuolumne/claude.md` §3, including the `HIPCC_*_FLAGS_APPEND` unset) | `spack` mode; never `cmake`/`make` in this checkout. Canopy is header-only and is included by every Beatnik TU that creates a BR solver, so **any Canopy edit is a full Beatnik rebuild, about 10–11 min wall** ([canopy/add-canopy-progress-log.md](canopy/add-canopy-progress-log.md) `## T5`, "Cost and mechanics"). |
 | Canopy standalone build | Out-of-tree tree `../canopy/build-profiling/`, configured once by T1 with `../canopy/run_cmake_tuolumne.sh` under `spack env activate ${HOME}/spack_envs/tuolumne_trilinos`. Build **only the stems a task names**: `make -j Canopy_Test_<Stem>_MPI_<DEVICE>` | `../canopy/systems/tuolumne/claude.md` §1–3. ccache makes a re-build of a named stem cheap. |
@@ -264,7 +264,7 @@ and jobs are the dominant cost of this programme.
   much of the far field becomes P2P and would hide the unoptimized code this
   document exists to fix. It costs accuracy above level 4: the Python reference
   holds about 9.3e-4 at L5 and L6, while Beatnik at `ncrit 8` reaches 1.6e-3
-  and 2.7e-3 (README Known Issues). V1 re-measures the final speedup at
+  and 2.7e-3 (`Known_issues.md`). V1 re-measures the final speedup at
   `ncrit 64` as well, because README's claim is about production.
 - **The milestone tier is not re-run per optimization.** Each O task's accuracy
   evidence is the probe's per-state claim-A metric on the SMS, which covers the
@@ -509,8 +509,8 @@ partition, `refresh_ownership` and `p2p_inter_leaf_pairs` lines too.
   `systems/tuolumne/spack.yaml`, and update `systems/tuolumne/claude.md` §1's
   sentence on the canopy variant. Then run `spack concretize -f`.
 - README: the probe is a test driver, not an example, so no example arguments
-  move. Add a line under "Future Optimizations" → "Higher profiling levels"
-  only if the user approves.
+  move. Extend `Optimizations.md`'s "Higher profiling levels" entry with
+  what this task leaves for levels 1 and 3.
 
 **Reference:**
 - `Beatnik_Probe_FmmKeyDemand.cpp` is the closest existing driver to copy from:
@@ -635,7 +635,7 @@ The log records the reporting ratio (1.02) and the L5/L6 sizing rates
 - The progress log.
 - This document's [Phase O](#phase-o--optimize-single-node) ordering, and an
   **SMS definition** subsection appended under T3 below.
-- README Known Issues: update the "FMM per-step cost grows" entry's pointer to
+- `Known_issues.md`: update the "FMM per-step cost grows" entry's pointer to
   this document.
 
 **Do:**
@@ -1475,7 +1475,7 @@ handshake) and `parallel_p2p_pair_count`. Verified:
   `ff_diagnostics` slower in every run** (+10–101 %). That falsifies the
   premise that the np1 diagnostics cost is the lookup loop. By the user's
   ruling it defaults off (log, "Decision: `parallel_p2p_pair_count` off by
-  default"), and the phase's cost is a README "Future Optimizations" entry.
+  default"), and the phase's cost is an `Optimizations.md` entry.
 - **Gain claimed only where the adapter phases account for it above R2:** L4
   HIP np4 3.2 % of the step and L5 HIP np4 1.9 %. The same-job step-wall
   differences were −9.5 % and −2.5 %; L4 np1's −8.9 % is mostly the off
@@ -1694,9 +1694,9 @@ criterion's "16/16 green" is then met at the raised bound.
    final one, in one job each. README states both.
 4. Update README:
    - "FMM accuracy (measured)" with the new claim-A figures;
-   - the speedup and crossover statement (add-canopy T8's README obligation);
-   - "Known Issues" → "FMM per-step cost grows" with the post-optimization
-     growth factor.
+   - the speedup and crossover statement (add-canopy T8's README obligation).
+   Update `Known_issues.md`'s "FMM per-step cost grows" entry with the
+   post-optimization growth factor.
 5. Update add-canopy.md's Current state numbers that Phase O changed (costs,
    walls).
 6. Bring the production env up to date: pull nothing (Canopy is a sibling

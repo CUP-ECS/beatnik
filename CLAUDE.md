@@ -10,7 +10,8 @@ the task calls for it.
 | [docs/environment-and-build.md](docs/environment-and-build.md) | New checkout; build mode in doubt; editing the resolver, a profile or a batch script. |
 | [docs/testing.md](docs/testing.md) | Running, adding or changing tests; tiers, the installed-path runners, CI. |
 | [docs/framework-maintenance.md](docs/framework-maintenance.md) | Adding a system; writing a system doc; changing the gate; other framework edits. |
-| [README.md](README.md) | Usage, API, examples, Known Issues, Future Optimizations. |
+| [README.md](README.md) | Usage, API, examples. |
+| [Known_issues.md](Known_issues.md), [Optimizations.md](Optimizations.md) | Deferred defects and untaken optimizations — check before debugging or tuning; update per [General guidelines](#general-guidelines). |
 | [docs/design.md](docs/design.md) | Algorithms and design decisions. |
 | `tasks/<topic>.md` | Working an ongoing multi-phase topic — read the topic file *first*, and log progress as work lands. |
 
@@ -155,10 +156,18 @@ spans more than one node. Tiers, the installed-path runners and CI:
   `tasks/*-progress-log.md` files, which are chronological by design and exempt.
 - **Keep `README.md` in sync.** When a public API changes, **or when an example's
   accepted arguments change**, update the README in the same change.
-- **Track optimization opportunities.** When you notice one, ask the user before
-  adding it to README "Future Optimizations".
-- **Record known issues** in README "Known Issues": what fails, how it
-  reproduces, and whether it is a regression from current work or pre-existing.
+- **Track optimization opportunities.** If, after completing a new
+  implementation, you notice an optimization opportunity (a performance or
+  scalability refinement that is not a correctness issue), add it to the task's
+  progress log and record it in [Optimizations.md](Optimizations.md) with a
+  reference to the task where it was observed. When an optimization is
+  implemented, remove it from `Optimizations.md`.
+- **Record known issues.** Known defects deferred to a later session are
+  tracked in [Known_issues.md](Known_issues.md). When a test failure or bug is
+  confirmed but not fixed this session, add it to the task's progress log and
+  record it in `Known_issues.md` (what fails, how it reproduces, and whether it
+  predates the current work) with a reference to the task where it was
+  observed. When an issue is fixed, remove it from `Known_issues.md`.
 - **Finalize the production env before submitting big jobs (any HPC system).**
   On any system with a separate production env, make "prod env up to date +
   built" a gate *before* `flux batch`/`sbatch`/`srun` of a large or long-running

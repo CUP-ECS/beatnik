@@ -123,7 +123,7 @@ string and an empty vector and no I/O.
   ([../tessera/src/Tessera_XdmfSeries.hpp:158-171](../../../tessera/src/Tessera_XdmfSeries.hpp#L158-L171)),
   leaving the two describing different frame lists. Unreachable today (fact 3 above),
   and the fix belongs with the restart path: framework.md **T5b** owns it. T3 records
-  it in README "Known Issues" so it is not discovered by surprise there.
+  it in `Known_issues.md` so it is not discovered by surprise there.
 - **The equal-time frame is still rewritten**, not skipped. Its content is expected to
   be byte-identical to the frame already on disk, but that follows from
   `recordLastFiniteState()` sitting where it does, and today's documented behaviour is
@@ -362,7 +362,7 @@ restamped as if a sweep had happened.
 What was verified: `grep -rn "xmf" README.md` shows the new
 "Checkpoint output: open `<prefix>.xmf`, with the *temporal* reader" subsection at
 line 176, including the file table, the `Xdmf3ReaderT` caveat and the
-`grep -c '<Time Value='` check. README "Known Issues" carries the
+`grep -c '<Time Value='` check. `Known_issues.md` carries the
 restart-versus-series inconsistency, stated as **new** with this work and **latent**
 (unreachable while `CheckpointIO::read` throws), with `tasks/framework.md` **T5b** named
 as owner. CLAUDE.md "Minimum test set" states that this work adds a `unit` member and no
@@ -387,7 +387,7 @@ rediscovering.
    a `--checkpoint-dir` run leaves and naming `<prefix>.xmf` as the file to open in
    Paraview, with the `Xdmf3ReaderT` caveat and the `grep -c '<Time Value='` check.
    The CLI surface does not change, so the option table needs no edit.
-2. README "Known Issues": the restart-versus-series inconsistency from
+2. `Known_issues.md`: the restart-versus-series inconsistency from
    [Deliberate deviations](#deliberate-deviations) — what it is, that it is unreachable
    while `CheckpointIO::read` throws, and that framework.md T5b owns it. State whether
    it is a regression from this work or pre-existing (it is new, and latent).

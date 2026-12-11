@@ -276,7 +276,7 @@ first in **M1**; `../canopy` first in **F1**. No earlier task should open either
 5. `ctest -L unit` in the spack build tree: `Beatnik_Test_PythonCompare` passes
    and `Beatnik_Test_PythonCompare_Negative` passes by failing (`WILL_FAIL`).
 
-**Exit criterion:** all five steps above succeed, and the README "Known Issues"
+**Exit criterion:** all five steps above succeed, and the `Known_issues.md`
 entry about the framework never having been compiled is deleted.
 
 **Met.** All five succeeded; step 2 was vacuous (zero compile

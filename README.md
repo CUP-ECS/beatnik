@@ -13,7 +13,7 @@ Beatnik is a benchmark for global communication based on Pandya and Shkoller's 3
 > that drove them. The build/run/test framework, the dependency set, and the
 > documentation below are current; the solver internals they describe are being
 > rewritten. Sections that document code that does not presently compile say so
-> explicitly. See [Known Issues](#known-issues).
+> explicitly. See [Known_issues.md](Known_issues.md).
 
 ## Documentation and design reference
 
@@ -153,7 +153,7 @@ accelerator. Its scaling rules are documented under
 > configuration, and then exits with a `std::logic_error` naming the first
 > unimplemented routine. That is the intended state of the framework — see
 > [tasks/framework.md](tasks/framework.md) and
-> [Known Issues](#known-issues).
+> [Known_issues.md](Known_issues.md).
 
 A C++/Kokkos/MPI port of `zmodel3d-amr`'s `examples/run_adaptive_mesh_bubble.py`.
 It evolves a closed triangulated interface under the higher-order 3D z-model with
@@ -505,7 +505,7 @@ The FMM-only members. Only `m2l_op_count_cap` has a CLI option:
 | `indexed_comm_plan` | `true` | `indexed_comm_plan` (`true`) | Builds Canopy's communication plan through per-cell index arrays: its dual-tree traversal reads children, owners and subtree relevance from arrays instead of a hash lookup at every step, and groups and de-duplicates its output once instead of inserting each send, receive and ghost into a `std::set`. The plan is rebuilt at every rebalance, which Canopy's `auto_maintain` picks on 77–98 % of evaluations. The plan is identical either way, so this moves cost and never a velocity; it exists as a switch for canopy_profiling O5's same-job comparison. |
 | `dense_key_classify` | `true` | `dense_key_classify` (`true`) | De-duplicates the M2L operator keys in stage 3 of Canopy's interaction-list build through one dense table indexed by the key, which each pair claims in first-occurrence order, instead of a `std::unordered_map` per host thread merged afterwards. Both admit the keys in the same order, so the interaction list, the operator table and every velocity are identical either way; this moves cost only, and exists as a switch for canopy_profiling O9's same-job comparison. Measured (O9, `ncrit 8`, cap 65536, the three knobs above on): stage 3 falls 58–72 % per run and the summed HIP step wall 13–32 % at level 4 and 23–28 % at level 5, with the far-field error bit-identical at every state; SERIAL's step is unchanged within noise. The table is 3.0 M four-byte slots per rank under `CartesianTaylor` at `max_depth` 10, of which a build touches only its own keys' slots. |
 | `forward_route_from_reverse` | `true` | none (Beatnik adapter only) | Routes each evaluation's forward migrate, which sends every owned row to the rank on which Canopy holds its tuple, from the ranks the previous evaluation's reverse migrate returned each row from. Nothing moves Canopy's tuples between the two, so those are the ranks. Off recovers them at every evaluation through a claims handshake: a second distributor and migrate that send each tuple's index back to its owner. The record is used only when the previous evaluation completed with every row returned once and the owned row count is unchanged, exactly the cases in which the claims validate; otherwise both paths rebuild the tree with `setup()`. The destinations are identical either way, so this moves cost and never a velocity; it exists as a switch for canopy_profiling O6's same-job comparison. Measured (O6, `ncrit 8`, cap 65536, the knobs above on): the forward distribute falls 74–80 % per HIP run and the adapter's phases 18–24 % at np 4, about 2–3 % of the HIP np 4 step; on SERIAL np 4 the forward distribute falls 47 % and the step 26 %. The far-field error is bit-identical at every state. Recording the route costs 0.1–0.3 ms per evaluation. |
-| `parallel_p2p_pair_count` | `false` | none (Beatnik adapter only) | Splits the adapter's near-field pair count (`FarFieldDiagnostics::global_p2p_pair_count`, and from it `p2p_pair_fraction`), one hash lookup per near-field neighbour of every owned leaf, over the host threads. Off does every lookup on one thread. The count is an integer sum, identical either way, so this moves cost only; it exists as a switch for canopy_profiling O6's same-job comparison. **Off by default, because it is slower** (O6): the adapter's diagnostics phase rose 10–101 % per run on HIP and SERIAL with it on, so the serial lookup loop is not that phase's cost. See "Future Optimizations". |
+| `parallel_p2p_pair_count` | `false` | none (Beatnik adapter only) | Splits the adapter's near-field pair count (`FarFieldDiagnostics::global_p2p_pair_count`, and from it `p2p_pair_fraction`), one hash lookup per near-field neighbour of every owned leaf, over the host threads. Off does every lookup on one thread. The count is an integer sum, identical either way, so this moves cost only; it exists as a switch for canopy_profiling O6's same-job comparison. **Off by default, because it is slower** (O6): the adapter's diagnostics phase rose 10–101 % per run on HIP and SERIAL with it on, so the serial lookup loop is not that phase's cost. See [Optimizations.md](Optimizations.md). |
 
 There is deliberately **no** `softening` member. Canopy's `FmmConfig::softening`
 is a length while `--eps` and `ZModelParams::blob()` are a squared length, so the
@@ -701,7 +701,7 @@ Non-obvious build constraints:
 - **Header-only rebuilds can be missed.** `Beatnik` is a CMake INTERFACE library
   that does not track `HEADERS_PUBLIC` as dependencies, so a header-only change
   can produce a sub-second no-op `spack install`. Workaround: `touch` a consumer
-  `.cpp` first. See [Future Optimizations](#future-optimizations).
+  `.cpp` first. See [Optimizations.md](Optimizations.md).
 - **`-march`** defaults to `native` in Release builds; override with
   `Beatnik_BUILD_MARCH` on a platform where that fails.
 - **`Beatnik_PROFILING_LEVEL` is gated by `Beatnik_ENABLE_PROFILING`.** With the
@@ -799,272 +799,13 @@ thesis work, was removed in `89ec015` and is preserved at `89ec015^:PROJECTS.md`
 
 ## Future Optimizations
 
-Opportunities noticed but deliberately not taken. These are *improvements*, not
-defects — defects belong in [Known Issues](#known-issues). Ask before adding to
-this list.
-
-- **Track header dependencies in the `Beatnik` INTERFACE target.**
-  `add_library(Beatnik INTERFACE)` in [src/CMakeLists.txt](src/CMakeLists.txt)
-  means consumer object files do not depend on `HEADERS_PUBLIC`. When only a
-  header changes, `make` sees nothing to rebuild and `spack install` reports a
-  sub-second build; the workaround is to `touch` a consumer `.cpp` first. Fix:
-  use `target_sources(Beatnik INTERFACE FILE_SET HEADERS BASE_DIRS
-  ${CMAKE_CURRENT_SOURCE_DIR} FILES ${HEADERS_PUBLIC})`, or attach a
-  `PUBLIC_HEADER` property, so consumers track them as real dependencies.
-- **Higher profiling levels (1, 3).** Level 2 now times the ten phases of
-  `FarFieldSolver::evaluate` (`src/Profiling.hpp`, `ff_*` keys, read by
-  `Beatnik_Probe_FmmCost`). Level 1 still compiles no timer, and level 3 is
-  reserved. Natural additions: an unfenced per-evaluation total at level 1,
-  cheap enough for production, and per-rank particle counts per phase at level
-  3. Mirror Canopy's `[Canopy Diagnostics] solve() phase breakdown` format for
-  consistency.
-- **Find and cut the cost of the far-field adapter's diagnostics phase.**
-  `FarFieldSolver::evaluate`'s last phase (`ff_diagnostics`:
-  `readDiagnostics`, `p2pPairCountLocal` and one 9-element `MPI_Allreduce`)
-  costs 2–9 ms per evaluation on HIP at np 1 (2.7 % of the step at icosphere
-  level 4 and 5.7 % at level 5, `ncrit 8`; canopy_profiling O6). Splitting the
-  pair count's neighbour lookups over the host threads
-  (`FmmParams::parallel_p2p_pair_count`) made the phase **slower**, so those
-  lookups are not where the time goes. The other candidates are the
-  `std::unordered_map` that `p2pPairCountLocal` builds over every cell of the
-  tree on each evaluation, and `readDiagnostics`. First step: Beatnik level-2
-  sub-timers inside `ff_diagnostics`. Then, depending on what they show:
-  - drop the per-evaluation map: build the key-to-count table only when the
-    tree changes, or look up counts in the key-sorted cell list;
-  - compute the count only on evaluations whose diagnostics a caller reads.
-    The readers are FmmVsDirect, Milestone0Fmm, FmmScan, FmmKeyDemand and
-    FmmCost, so each would need a way to request it.
+Optimization opportunities — performance and scalability refinements, not
+defects — are tracked in [Optimizations.md](Optimizations.md).
 
 ## Known Issues
 
-Deferred *defects*: what fails, how it reproduces, and whether it is a regression
-from current work or pre-existing. Distinct from
-[Future Optimizations](#future-optimizations) and from the design-limitation
-subsections above, which are intended behavior.
-
-- **`compare_output.py`'s vertex pairing fails silently once the two files
-  disagree by more than `--match-eps`, and the FMM path crosses that threshold
-  by step 25.** *Pre-existing in the comparator; first reached by current work
-  (task T5).* Neither a Beatnik checkpoint nor a Python `.npz` records a vertex
-  correspondence, so the comparator recovers one by quantizing coordinates onto
-  a grid of cell size `--match-eps` (default `1e-9`) and lexsorting. Its
-  docstring states the precondition — the cell must be much larger than the
-  coordinate disagreement between the files. A `direct` run satisfies it by nine
-  decades (it tracks the gold set to `8.5e-13`). An **`fmm`** run does not: at
-  the measured `5.0e-4` per-evaluation velocity error the trajectories separate
-  to `1.5e-7` by step 25, 100x the cell. The files then quantize into different
-  cells and **vertices pair with the wrong partners**, reporting `max|e| ≈ 0.5`
-  on a radius-0.25 sphere where the true disagreement is `1.5e-7`.
-  **Reproduce:** run `Beatnik_Test_Milestone0Run <L> 2000 25 fmm 8 3`, then
-  `milestone0_ladder.py pair --run <dir> --ref <gold>`; it reports a
-  first-failing step of 25 at every rung while the two meshes agree to `1e-7` in
-  centroid, bounding box and radial extent, and the run's volume drift is
-  `3.3e-9`. **The failure is silent**: `n_ambiguous` stays `0`, because it counts
-  rows sharing a cell with their predecessor *within one file* and so sees a
-  within-file collision but never a cross-file mis-pairing. **Raising
-  `--match-eps` is not a fix** — each step needs a larger cell than the last and
-  by step 1000 the window between "larger than the disagreement" and "smaller
-  than the vertex spacing" has closed. Workaround in tree:
-  `tests/regression_tests/fmm_divergence_ladder.py`, which pairs by bijective
-  nearest neighbour and refuses a step whose pairing is not a bijection; it
-  reproduces `pair`'s ladder exactly on a `direct` run. A durable fix wants
-  `gid` in the gold files, or a pairing that does not go through coordinates.
-- **The FMM per-step cost grows along the trajectory, so a short probe
-  under-predicts a long run.** *Not a correctness defect; a budgeting hazard
-  that has already cost one truncated sweep plan.* At level 4 with `ncrit = 8`
-  the `fmm` path measures `0.434` s/step over the first 25 steps and `1.14`
-  s/step cumulative by step 1700 of 2000 — a factor of 2.6 — as the bubble
-  deforms and the tree deepens. Any walltime estimate taken from a 25-step probe
-  is therefore low by that factor, which is how a budget-guarded sweep ends up
-  starting a row it cannot finish. The cost model is
-  `tasks/canopy_profiling.md` task T3: at level 4 HIP np1 the `fmm` step grows
-  from 0.33 s (step 50) to 1.2–1.25 s (steps 1000–2000), 38x then 120–140x the
-  estimated `direct` step; at levels 5 and 6 it is 16–84x. There is no
-  crossover between levels 4 and 6. Numbers, and the phases the growth sits in,
-  are in `tasks/canopy_profiling-progress-log.md`, `## T3`.
-- **The FMM's velocity error grows with vertex count at fixed `ncrit`; the
-  reference treecode's does not.** *Pre-existing; found by canopy_profiling.*
-  Claim A's metric (`max|u_fmm − u_direct| / max|u_direct|`) at order 3,
-  θ 0.3, on early states of the frozen-mesh bubble: at `ncrit 8` it is 5.1e-4
-  at level 4, **1.6e-3 at level 5 and 2.7e-3 at level 6**, past the milestone
-  bound τ_A = 1.5e-3, which was set at level 4. At production `ncrit 64` it is
-  1.7e-4, 5.4e-4 and 1.5e-3. The Python reference treecode (order 2, θ 0.3,
-  `ncrit 64`) holds 5e-4, 9.2e-4 and 9.3e-4 on the same states. Most of the gap
-  is leaf size; the remaining growth with N is consistent with the FMM's
-  two-sided truncation accumulating over a deeper tree, and order 4 removes it
-  (3.8e-4 at level 6, `ncrit 8`) for about 2x the cost, but order 4 waits on
-  Canopy's `tasks/02_oracle_extension.md`. **Reproduce:**
-  `scripts/tuolumne/cprof_ref_levels.flux` and
-  `scripts/tuolumne/cprof_knob_arms.flux`; numbers in
-  `tasks/canopy_profiling-progress-log.md`, "L5/L6 accuracy check". Accepted
-  for now: canopy_profiling optimizes at `ncrit 8` and guards every level
-  against regression: no optimization may raise the worst error over a
-  level's measured states. One ruled exception: O1's root-width quantization
-  (`FmmParams::quantize_root_half_width`, now default on) raised level 4's
-  worst state from 1.10e-3 to 1.40e-3 (still under τ_A) while lowering levels
-  5 and 6, and was adopted for its 1.3-2.2x HIP speedup. **Not yet
-  re-verified:** the `milestone` FMM members run at the default, so they now
-  run quantized, and their claim A (≤ 1.5e-3 at 81 states to step 2000) has
-  not been re-run; canopy_profiling V1 owns that and is deferred to the end of
-  Phase O. **They may fail, and that is accepted by ruling:** the fix is to
-  raise `kTauA` to the measured worst, not to turn quantization off.
-- **The ship gate covers everything up to a fixed-mesh timestep — there is no
-  adaptivity in it.** *Not a defect in the gate's construction; a statement of
-  how far the solver has been rebuilt.* The tier was **empty** from `89ec015`
-  (which removed
-  the pre-redesign solver and `tests/tstFmmVsExact.hpp`, its only end-to-end test)
-  until 2026-08-12, when task T1c registered
-  `tests/regression_tests/Beatnik_Test_InitialConditions.cpp` — a `--steps 0` run
-  compared against a Python gold checkpoint, passing at ranks 1-6 on SERIAL and
-  HIP. So `ctest -L regression -R SERIAL` and
-  `scripts/tuolumne/run_regression_minset.flux` no longer pass trivially. T2c
-  then added `Beatnik_Test_BirkhoffRott` (the vertex quadrature and the direct BR
-  sum), and T2d added regression test 2 (ten TVD-RK3 timesteps against the T2a
-  gold set), taking the gate to three members and 36 launches on tuolumne, all
-  green as of T2d. **T4a has since added a fourth member**
-  (`Beatnik_Test_RefineSplitEdges`, twenty timesteps with indicator-driven
-  refinement through `Tessera::splitEdges()`), and **T4b a fifth**
-  (`Beatnik_Test_DynamicRemeshSplit`, twenty timesteps of metric-driven dynamic
-  remeshing with only the split third live), taking the gate to **five members
-  and 60 launches**, all green as of T4b and **re-run green at T4c**, which
-  added no member: its tangential relaxation is covered by the `unit` tier
-  (`Beatnik_Test_TangentialRelaxation`), and the gate's role there was to show
-  that the two new `advanceOneStep` call sites perturb nothing at the gate's own
-  configuration (`--smooth-iters 0 --redistribute-every 0`) — the two sentinel
-  members' check counts, 86/86 and 377/377, are unmoved. A green gate proves that mesh
-  generation, the initial condition, the checkpoint write, the seven surface
-  operators, the direct Birkhoff-Rott sum, ten fixed-mesh timesteps and **both
-  adaptivity paths' refinement halves** reproduce the reference, and that the
-  refine branch's flips (`MeshQuality::improveConnectivityByFlips`, T4d3) flip
-  at `--flip-passes 2` without breaking Euler or conformity
-  (`Beatnik_Test_RefineSplitEdges` check 6). What it still does not cover is
-  **coarsening and the rest of the remesh repair**. Edge collapse
-  (`DynamicRemesh::collapseShortEdges`, T4d2), quality flips
-  (`DynamicRemesh::flipEdgesForQuality`, T4d3), guarded tangential smoothing
-  (`DynamicRemesh::tangentialSmooth`, T4d4) and the isotropic cleanup
-  (`MeshQuality::isotropicCleanup` and `valenceEqualizingFlips`, T4d5) are
-  implemented, run at the reference's defaults in a `Solver` run, and are
-  covered by the `unit` member `Beatnik_Test_MeshEdits`; the gate's dynamic-remesh
-  member configures all four off, because its gold counts were measured
-  that way. Every-step coverage of the default configuration is the milestone
-  comparison test, the `milestone` member `Beatnik_Test_Milestone1Bubble`
-  (`tasks/milestone1.md`, M1-T2j and M1-A1j: step 0 field-wise, then
-  time-matched mesh statistics against the reference through step 1610),
-  which also asserts the cleanup flipped (`Solver::cleanupFlips()`). The cleanup's valence flips test each
-  new face against the old one with the winding Tessera writes, where the
-  reference's literal `(c,d,a)`, `(d,c,b)` inverts the pair on every edge whose
-  first-indexed face runs `a -> b` and so never flips those edges; Beatnik
-  therefore accepts flips the reference does not (deliberate,
-  `tasks/milestone1.md`). Resolves progressively as T4 lands its remaining regression
-  tests. See
-  [CLAUDE.md](CLAUDE.md#minimum-test-set) and `tasks/framework.md`.
-
-- **The ship gate needs a shared filesystem for its scratch directory.** *Not a
-  defect in Beatnik; a launch requirement, found when T2d first ran the gate.*
-  `scripts/tuolumne/run_regression_minset.flux` writes checkpoints through
-  parallel HDF5 (MPI-IO), so `BEATNIK_TEST_SCRATCH` must be visible to every
-  rank. Pointing it at a node-local path (`/tmp` on tuolumne is a per-node
-  tmpfs) makes every launch that spans more than one node — ranks 5 and 6 — die
-  in `H5FD__mpio_open` with "File does not exist", while ranks 1-4 pass; the
-  failure therefore reads like a multi-rank solver bug and is not one. Use a
-  parallel filesystem path (`/p/lustre*/...`) or leave the default, which is the
-  submitting directory. Resolves if the wrapper ever validates the path.
-
-- **`examples/01_rising_bubble` does not build.** *Pre-existing as of the
-  redesign.* `rocketrig.cpp` includes `Solver.hpp` and `BoundaryCondition.hpp`,
-  removed in `89ec015`; `InputFile.hpp` targets the old parameter struct.
-  Reproduces with `-DBeatnik_ENABLE_EXAMPLES=ON
-  -DBeatnik_EXAMPLES_ALLOW_BROKEN=ON` (a compile error on the missing headers).
-  Without that opt-in the example is skipped with a status message, so an
-  examples-enabled build still succeeds. Resolves when the driver is ported to
-  the new solver API — and its accepted arguments must be re-synced into this
-  README at the same time.
-
-- **FMM large-scale crash: GTL dreg-cache exhaustion in the Canopy `Rebalance`
-  particle migrate (MITIGATED 2026-06-22; durable fix tracked in Canopy #22).**
-  *Pre-existing.* A 256-rank / 64-node 1536² full-rollup run deadlocked at step
-  307 of 8400 during the first significant `Rebalance`, with
-  `(GTL DEBUG) dreg_evict returned NO_SPACE ... more than 10000 active memory
-  regions`. One rank's GPU comm died and the other 255 blocked in the next
-  collective, so the job hung (flux still reported it running for ~19 h until
-  cancelled). **Root cause:** `dreg_evict NO_SPACE` is a peak-*simultaneity*
-  failure — all 10000 GTL registration-cache entries active at once — not a leak.
-  Canopy's `RegisteredBufferPool` bounds the `solve()` exchanges (coalesced M2L +
-  P2P) to one registered region per direction, but the `Rebalance` particle
-  migration (`TreePartitioner::migrate_particles` → `Cabana::Distributor` /
-  `Cabana::migrate`) is **not** pooled; at 256 ranks the many-way scatter hands
-  O(peers) device buffers to GPU-aware MPI at once, blowing the default.
-  **Stopgap (deployed):** `GTL_DREG_CACHE_SIZE=262144` (≈26× headroom), now set
-  in [scripts/tuolumne/runtime_env.sh](scripts/tuolumne/runtime_env.sh) so every
-  run on the system picks it up. This is out-provisioning only — the peak likely
-  grows as the core densifies, so it may not survive to full rollup. **Durable
-  fix:** route the rebalance migrate through a pool-backed coalesced exchange,
-  one registered region per direction, mirroring the `solve()` fix — **Canopy
-  #22**. Once that lands and Beatnik picks up the new Canopy, the env bump becomes
-  belt-and-suspenders.
-- **At 4 ranks on HIP, per-rank resident memory grows slowly at constant face
-  count during a dynamic-remesh run.** *Pre-existing; not the gid space and not
-  the gid-renumbering cadence (task T4d6).* Over a 600-step milestone-defaults
-  run (about 1040 faces), every rank's `VmRSS` rises in about 264 kB increments.
-  Without checkpoints it grows 6.4–9.5 MB per rank (3.7–7.7 MB of it while the face
-  count is unchanged, mostly after step 300, often on the same steps on every
-  rank and on steps that make no remesh edit). It grows as much with
-  renumbering off as at cadence 50, and the gid space stays flat. With a checkpoint every 10
-  steps it grows 12.8–21.7 MB per rank, 11.6–17.3 MB of that on checkpoint
-  steps. At 1 rank the same runs change RSS only 3–5 times in 600 steps
-  (about 1 MB in total). About 1 % of a rank's ~1 GB footprint over 600 steps;
-  whether it plateaus over a longer run is unmeasured.
-  **Reproduce:** `scripts/tuolumne/t4d6_gid_cadence.flux` — the `cadence_HIP_np4`
-  launch of the default `measure` selector (with checkpoints), or the `diag`
-  selector's `diag` and `diag0` launches (no checkpoints; renumbering every 50
-  and never), reading the `rss_kb=` field of the `[m1run]` lines.
-- **Beatnik's collapse pass accepts fewer collapses than the reference's in
-  one pass, so a dynamic-remesh run's mesh departs from the reference's from
-  step 2.** *Pre-existing, by design (Tessera's edit model; not a regression).*
-  `DynamicRemesh::collapseShortEdges` hands Tessera its whole candidate mask
-  and Tessera accepts one deterministic **independent set** per pass, one
-  round: no two accepted collapses share a vertex. The reference's serial walk
-  (`dynamic_remesh.py:388-401`) skips an edge only if an endpoint was already
-  removed, so it can collapse several edges into one surviving vertex in a
-  single pass. On the milestone-1 configuration at step 2 both see the same 44
-  candidates; Beatnik accepts 8 (36 lose the independent-set round, none fails
-  a geometric test) and the reference 31. The meshes then follow different
-  trajectories: Beatnik settles at 518/1032 (V/F) at step 3, the reference at
-  547/1090 at step 9, and the field-wise comparison against the reference
-  reaches step 0 only. Beatnik's mesh is a fixed point of the reference's own
-  remesh rules from step 3 on, so the difference is one of selection, not of
-  rules; the milestone test compares mesh statistics at matched time beyond
-  step 0 instead. A multi-round collapse would narrow the gap and is not
-  planned. Late in the run the different meshes carry a measurable drift in
-  the statistics: at gold step 1610 Beatnik's total area is `1.063e-2`
-  relative above the gold's and its rise `2.545e-3` behind. This is a
-  mesh-selection discretisation gap, not a defect: the reference's own
-  solver, restarted from Beatnik's step-10 mesh, misses its gold by area
-  `1.047e-2` and rise `2.808e-3` at the same step (`## M1-D3` in the progress
-  log). The milestone test's rise and area bands are therefore `1e-3` through
-  gold step 1050 and `4e-3` / `1.5e-2` from 1060. **Reproduce:** `scripts/tuolumne/m1d2_split_ab.flux` (part `diag`),
-  reading the step-2 `[m1rem]` line's `collapse_requested`,
-  `collapse_rejected_conflict` and `collapses`; the measurement is in
-  `tasks/milestone1-progress-log.md`, `## M1-D2`.
-
-Two further FMM defects — a Slingshot NIC registration exhaustion during Canopy
-`Rebalance` (RESOLVED 2026-06-17) and a premature FMM NaN at full rollup
-(RESOLVED 2026-06-18, root cause: the FMM far field used the unsoftened `1/r`
-Laplace kernel while softening was applied only in the near field) — were closed
-before the redesign. Their full investigation records are at
-`89ec015^:tasks/fmm_fullrollup_crash.md` and
-`89ec015^:tasks/fmm_premature_nan.md`.
-
-A third NIC registration exhaustion, in the **direct** Birkhoff-Rott solver, was
-RESOLVED 2026-10-14 in `b416c15`. `BRSolverDirect::ringAccumulate` allocated four
-fresh device views per call and handed them to GPU-aware MPI, so every rank
-registered ~63k short-lived regions over a long run. It reproduced as the level-3
-rising bubble (`adaptive_mesh_bubble`, `--br-approximation direct`, 16 ranks)
-dying at step ~5270 (t = 3.49) with thousands of `cxil_map: write error` lines
-and then `OFI tagged recv failed` in a tag-1401 `MPI_Sendrecv`. The ring buffers
-are now persistent, grow-only members. The same run reaches t = 5.30 and stops at a
-physical, nonfinite mesh state, with no `cxil_map` lines, and the
-per-step cost dropped about 6x.
+Deferred defects are tracked in [Known_issues.md](Known_issues.md): what fails,
+how it reproduces, and whether it predates the work that found it.
 
 ## Acknowledgment, Contributors, and Copyright Information
 
