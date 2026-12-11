@@ -211,8 +211,9 @@ in place. Each change is additive and keeps the baseline's logs parseable:
 
 | file | change |
 | --- | --- |
-| `parse_profile.py` | three new columns: `maintain_policy`, `complete_octants`, `empty_leaf_pairs`. Each is read from the `config` record; a log whose `config` record lacks the field gets `unrecorded`. The baseline binary prints none of the three. |
-| `make_figures.sh` | a third argument, `exact` or `admissible`. It fails if `profile_steps.csv`'s `maintain_policy` holds any value other than that argument, or `unrecorded` with `exact`. It adds the phase set `maintain` from `phases_maintain_<argument>.json` with `--total ff_maintain`. |
+| `parse_profile.py` | five new columns: `maintain_policy`, `complete_octants`, `empty_leaf_pairs`, `theta` and `ncrit`. Each is read from the `config` record, as `order` is (`parse_profile.py:132-135`); a log whose `config` record lacks the field gets `unrecorded`. The baseline binary prints `theta` and `ncrit` but none of the other three. |
+| `plot_profile.py` | an opt-in `--absent-as-zero` flag: a phase key absent from a sample counts as 0 instead of raising in `phase_stats` (`:133-137`). Without the flag a missing key is still an error. Only the `maintain` set passes it. |
+| `make_figures.sh` | a third argument, `exact` or `admissible`. It fails if `profile_steps.csv`'s `maintain_policy` holds any value other than that argument, or `unrecorded` with `exact`. It adds the phase set `maintain` from `phases_maintain_<argument>.json` with `--total ff_maintain --absent-as-zero`. |
 | `phases_maintain_exact.json`, `phases_maintain_admissible.json` | new: `ff_maintain` tiled by Canopy's maintenance timers. Both files use the labels below, so the comparison lines them up. |
 | `check_profile.py` | the `other` share for the `maintain` set; per-np step-action fractions (`maint_migrate`, `maint_rebalance`, `maint_rebuild` over `evals`, steady samples). A missing steady series raises an error naming the series (steve-profiling `## Sweep` follow-up 2, `check_profile.py:131-132`). |
 | `compare_profile.py` | new, described below. |
@@ -245,6 +246,16 @@ and on the first evaluation solver construction and `setup`
 in `other`. Before any job runs, T4 checks every nesting claim in this table
 against the Canopy source and records the line numbers in the log.
 
+Canopy prints a timer key only once the run has hit it; from then on it prints
+the key in every sample, as 0 when idle. A run under `exact` that rebalances on
+every step never records `redistribute` (the Migrate path,
+`Canopy_Solver.hpp:745`), and a run under `admissible` that never rebalances
+never records `repartition` (`:1049`, `:1063`). T3's runs show both, and the
+baseline CSVs hold no `redistribute`. A key first hit part-way through a run is
+absent from the samples before it. So the `maintain` set is plotted with
+`--absent-as-zero`, both JSONs keep every row of the table, and the other sets
+keep the absent-key error.
+
 **`compare_profile.py`.** It takes `--run LABEL=RESULTS_DIR`, repeated (the
 three labels in "Problem", in that order), plus `--out-dir`. It imports
 `plot_profile.py`'s loading and `phase_stats` (same directory; no copies). A
@@ -261,7 +272,8 @@ title. It writes to `<out>/compare/`:
 - `<set>_<state>.{pdf,png,csv}` for set ∈ {`beatnik`, `extended`, `maintain`}
   and state ∈ {`first`, `steady`}: one panel per np, phases on x, three bars
   per phase (one per label), with error bars from `plot_profile.py`.
-  `maintain` uses each label's own JSON, matched by label.
+  `maintain` uses each label's own JSON, matched by label, with absent keys
+  as 0, as `--absent-as-zero` does.
 - `maintain_actions.{pdf,png,csv}`: per np, the fraction of steady
   evaluations that were Migrate, Rebalance and Rebuild, as one stacked bar per
   label.
@@ -670,8 +682,8 @@ steve-profiling's 2.157 s.
 
 **Fill in:** `scripts/tuolumne/steve_profiling/`:
 
-- `parse_profile.py`, `make_figures.sh` and `check_profile.py`, changed as in
-  Approach, "Analysis tooling";
+- `parse_profile.py`, `plot_profile.py`, `make_figures.sh` and
+  `check_profile.py`, changed as in Approach, "Analysis tooling";
 - new: `phases_maintain_exact.json`, `phases_maintain_admissible.json`,
   `compare_profile.py` and `make_compare.sh`. `make_compare.sh` takes
   `<baseline results> <exact results> <admissible results> <output dir>`.
