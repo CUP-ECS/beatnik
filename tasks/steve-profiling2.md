@@ -1,6 +1,6 @@
 # FMM phase profiling of the rising bubble under the optimized Canopy: `ExactTopology` against `AdmissibleTopology`
 
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 
 ## Problem
 
@@ -385,8 +385,13 @@ the repository root.
   `t2_check/` exist. `stage/` holds `COMMIT`, `bin/profile_bubble` and
   `bin/adaptive_mesh_bubble` (copied from the prefix), the five
   `t2_<variant>.args` and `jobs/sp_run.n1.pdebug-15m.flux`. `t2_check/`
-  holds T2's five launch logs. The committed `profile_{exact,admissible}.args`
-  do not exist yet (T3).
+  holds T2's five launch logs.
+- `scripts/tuolumne/steve_profiling/profile_exact.args` and
+  `profile_admissible.args` exist (T3, commit `56b97f8`), with
+  `--br-fmm-m2l-op-count-cap 524288`. `sp2/stage/` holds `cmp`-equal copies
+  of both, beside T3's `t3_demand_{exact,admissible}.args` and
+  `t3_verify_{exact,admissible}.args`. `sp2/t3_cap/` holds T3's six launch
+  logs, one directory per tag.
 
 ## Progress log
 
@@ -597,7 +602,7 @@ fields and their own policy fields, and two `end` lines each with `evals=3`,
 AdmissibleTopology requires FmmConfig::complete_octants`. The jobs, lines and
 the mpibind check are in the log's `## T2`.
 
-### T3 — the M2L key demand under both policies, and `C` — **NOT STARTED**
+### T3 — the M2L key demand under both policies, and `C` — **DONE**
 
 **Depends on:** T2.
 
@@ -616,8 +621,10 @@ the mpibind check are in the log's `## T2`.
    `demand_saturated=1` anywhere, stop and log it (R2). Set
    `C` = smallest power of two ≥ max(4D, 262,144), at most 671,088. Write and
    commit both args files. Copy them to `sp2/stage/`.
-3. Two verify jobs, np 4, `--steps 3`, from the staged args files:
-   `verify_exact_np04` and `verify_adm_np04`.
+3. Two verify jobs, np 4, from `sp2/stage/t3_verify_<policy>.args` (the
+   staged `profile_<policy>.args` with `--steps 3` for `--steps 200`, since
+   `sp_run.flux` cannot override `--steps`): `verify_exact_np04` and
+   `verify_adm_np04`.
 4. Record per run, in a table:
    - s/step (median of samples 2–3 of `step_wall_max_s`);
    - setup wall (launch start to the first `begin`);
@@ -639,6 +646,23 @@ the mpibind check are in the log's `## T2`.
   warnings, `fb_count_cap` ≈ 1.83e6.
 - The non-comment diff of each args file against `profile.args` is the cap
   value plus the one appended line.
+
+**Met.** All six jobs ran from T2's staged `profile_bubble` (md5
+`a0a6e413…`, echoed by every job log), pdebug, 1 node, each `CD` rc 0 with
+`end=done` and a real `done np=<n> N=483074 steps=3` record. The 12 `end`
+lines of the four demand runs all have `demand_saturated=0` and
+`demanded_max` ≥ 46,962; the largest is **`D` = 67,438** (`demand_adm_np01`,
+every sample), so 4D = 269,752 and **`C` = 524,288 = 2¹⁹**, with
+max(4D, 262,144) = 269,752 ≤ 524,288 ≤ 671,088. R2 did not present. Both
+committed args files (`56b97f8`) differ from `profile.args` outside comments
+by exactly the cap value and the appended policy line, and their stage copies
+`cmp` equal. `verify_exact_np04` and `verify_adm_np04` (cap 524,288 in their
+`config` records) print no `M2L op count exceeded` line and have
+`fb_count_cap=0 overflow_clears_max=0 fb_dropped=0` on all three `end` lines.
+The failure direction is cited from `sp/t2_check/smoke.launch.log` (cap
+32,768: 24 warnings, `fb_count_cap` 1,834,924 / 1,836,200), not re-run.
+Steady s/step at np 4 is 1.960 s (exact) and 1.520 s (admissible), against
+steve-profiling's 2.157 s.
 
 ### T4 — maintain phase sets, comparison script, tested on T3's runs — **NOT STARTED**
 

@@ -627,3 +627,271 @@ Re-read here:
 nothing to scan; no prompt file `tasks/steve-profiling2_T2.md` remains.
 
 **Affects:** none (T3 may start).
+
+## T3
+
+**Commits:** `56b97f8` (the two args files,
+`scripts/tuolumne/steve_profiling/profile_{exact,admissible}.args`, committed
+before the verify jobs), and the `tasks/`-only commit carrying T3's **DONE**
+and this section. No code change. The binary under test is T2's staged
+`sp2/stage/bin/profile_bubble`, md5 `a0a6e413c38047af16862e4929db0757`, equal
+to `sp2/stage/COMMIT`'s staged and prefix md5 (checked before the first
+submission). `COMMIT` is unchanged.
+
+**Jobs:** all from `/p/lustre5/stewartj/beatnik/sp2/stage/jobs/sp_run.n1.pdebug-15m.flux`
+(1 node, `-q pdebug`, `-t 15m`: within the queue rule for np 1 and np 4; its
+diff against the committed `sp_run.flux` is the `--output` line alone, per
+`## T2`), restart `rb/restart/split4/checkpoint_t00003p000000_step0002001.h5`
+(md5 `ed1d743881227ea607981f84aaa93ea7`, echoed by every job), job logs
+`sp2/logs/sp_run.<jobid>.log`. Flux: all six `CD`, rc 0, queue wait ≤ 1 s.
+
+| tag | jobid | args file | np | launch log | summary line | direction |
+| --- | --- | --- | --- | --- | --- | --- |
+| `demand_exact_np01` | `f3qNzo18PXJF` | `sp2/stage/t3_demand_exact.args` | 1 | `sp2/t3_cap/demand_exact_np01/demand_exact_np01.launch.log` | `[sp_run] demand_exact_np01 rc=0 wall=55.4 end=done` | measures |
+| `demand_exact_np04` | `f3qNzoG4CHsd` | `sp2/stage/t3_demand_exact.args` | 4 | `sp2/t3_cap/demand_exact_np04/demand_exact_np04.launch.log` | `[sp_run] demand_exact_np04 rc=0 wall=28.0 end=done` | measures |
+| `demand_adm_np01` | `f3qNzoXhWiLf` | `sp2/stage/t3_demand_admissible.args` | 1 | `sp2/t3_cap/demand_adm_np01/demand_adm_np01.launch.log` | `[sp_run] demand_adm_np01 rc=0 wall=53.2 end=done` | measures |
+| `demand_adm_np04` | `f3qNzonjFS3R` | `sp2/stage/t3_demand_admissible.args` | 4 | `sp2/t3_cap/demand_adm_np04/demand_adm_np04.launch.log` | `[sp_run] demand_adm_np04 rc=0 wall=28.1 end=done` | measures |
+| `verify_exact_np04` | `f3qP1hLWd5vX` | `sp2/stage/t3_verify_exact.args` | 4 | `sp2/t3_cap/verify_exact_np04/verify_exact_np04.launch.log` | `[sp_run] verify_exact_np04 rc=0 wall=28.3 end=done` | shows the cap holds |
+| `verify_adm_np04` | `f3qP1haxG69M` | `sp2/stage/t3_verify_admissible.args` | 4 | `sp2/t3_cap/verify_adm_np04/verify_adm_np04.launch.log` | `[sp_run] verify_adm_np04 rc=0 wall=26.8 end=done` | shows the cap holds |
+
+Provenance, every job log: `spack_env =
+/g/g20/stewartj/spack_envs/tuolumne_beatnik_profiling (PRODUCTION)`, `find -lv`
+naming `4425v4b beatnik@develop … profiling_level=2` and `tmlhwf3 canopy@develop
+… profiling_level=2`, and `exe md5 = a0a6e413c38047af16862e4929db0757
+…/sp2/stage/bin/profile_bubble`. Every launch log ends with a real `done
+np=<n> N=483074 steps=3` record. `mpibind`: the four np-4 runs bound tasks 0–3
+to `gpus 0`, `1`, `2` and `3` (four distinct devices, `nths 24` each); both
+np-1 runs gave the lone task `gpus 0,1,2,3`, as expected (steve-profiling
+`## T3`). Each `config` record names the run's own cap and policy fields
+(`m2l_op_count_cap=671088` for the demand runs, `524288` for the verify runs;
+`maintain_policy=exact complete_octants=0 empty_leaf_pairs=all` or
+`maintain_policy=admissible complete_octants=1 empty_leaf_pairs=near_occupied`).
+
+Decisions, made before the session and recorded here as instructed:
+
+- **Every args file a job reads lives in `sp2/stage/`**, because
+  `sp_run.flux` takes the stage to be the args file's directory (steve-profiling
+  T3's scheme). Each carries the SPDX block and a `#` comment naming its source
+  and its edits:
+  - `t3_demand_exact.args`, `t3_demand_admissible.args`: `t2_<policy>.args`
+    with `--steps 3` for `--steps 2` and the cap value on the FMM line changed
+    from 262144 to 671088 (edited in place, no second flag);
+  - `profile_exact.args`, `profile_admissible.args`: byte-identical copies of
+    the committed files (`cmp` passes for both);
+  - `t3_verify_exact.args`, `t3_verify_admissible.args`: the staged
+    `profile_<policy>.args` with `--steps 3` for `--steps 200`, no other edit.
+- **The committed args files** are `profile.args` with the cap value replaced
+  by `C` and the policy line of Approach, "Runs", appended as a new last line,
+  each with its own SPDX header and a comment in `profile.args`'s style.
+  `profile.args` is unchanged.
+- **No rebuild, no restage of binaries, no install.** `COMMIT` stays as T2
+  wrote it.
+- **One job copy** (`sp2/stage/jobs/sp_run.n1.pdebug-15m.flux`) for all six
+  jobs; outputs in `sp2/t3_cap/<tag>/`.
+- **Setup wall** is given two ways: start stamp to `restarted from` (as in
+  `## T2`) and start stamp to the first `begin` (the design's wording).
+
+Non-comment diffs of the staged check files against their sources:
+
+```
+$ diff <(grep -v '^#' t2_exact.args) <(grep -v '^#' t3_demand_exact.args)        # admissible: the same two hunks
+9c9
+< --steps 2 --stride 1000000 --progress-time-interval 1e-12
+---
+> --steps 3 --stride 1000000 --progress-time-interval 1e-12
+11c11
+< --br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64 --br-fmm-m2l-op-count-cap 262144
+---
+> --br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64 --br-fmm-m2l-op-count-cap 671088
+$ diff <(grep -v '^#' profile_exact.args) <(grep -v '^#' t3_verify_exact.args)   # admissible: the same hunk
+9c9
+< --steps 200 --stride 1000000 --progress-time-interval 1e-12
+---
+> --steps 3 --stride 1000000 --progress-time-interval 1e-12
+```
+
+Do 1 and Do 2, the demand. Every `end` line of the four runs:
+
+| run | sample | `demanded_max` | `demand_saturated` | `keys_built_max` | `op_cache_size_max` | `fb_count_cap` | `overflow_clears_max` | `maint_migrate` / `maint_rebalance` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `demand_exact_np01` | 1 | 57572 | 0 | 57642 | 57642 | 0 | 0 | 0 / 2 |
+| `demand_exact_np01` | 2 | 57626 | 0 | 42 | 57684 | 0 | 0 | 0 / 3 |
+| `demand_exact_np01` | 3 | 57600 | 0 | 18 | 57702 | 0 | 0 | 0 / 3 |
+| `demand_exact_np04` | 1 | 46967 | 0 | 47140 | 47140 | 0 | 0 | 0 / 2 |
+| `demand_exact_np04` | 2 | 46962 | 0 | 245 | 47216 | 0 | 0 | 0 / 3 |
+| `demand_exact_np04` | 3 | 47086 | 0 | 209 | 47360 | 0 | 0 | 0 / 3 |
+| `demand_adm_np01` | 1 | **67438** | 0 | 67438 | 67438 | 0 | 0 | 2 / 0 |
+| `demand_adm_np01` | 2 | **67438** | 0 | 0 | 67438 | 0 | 0 | 3 / 0 |
+| `demand_adm_np01` | 3 | **67438** | 0 | 0 | 67438 | 0 | 0 | 3 / 0 |
+| `demand_adm_np04` | 1 | 61647 | 0 | 61647 | 61647 | 0 | 0 | 2 / 0 |
+| `demand_adm_np04` | 2 | 61647 | 0 | 0 | 61647 | 0 | 0 | 3 / 0 |
+| `demand_adm_np04` | 3 | 61647 | 0 | 0 | 61647 | 0 | 0 | 3 / 0 |
+
+Every line has `evals=3`, `maint_rebuild=0`, `width_changes_max=0` and
+`fb_dropped=0`. The worst `end` line, `demand_adm_np01` sample 2:
+
+```
+### BEATNIK_PROFILE end np=1 N=483074 state=steady sample=2 step=2003 evals=3 maint_setup=0 maint_migrate=3 maint_rebalance=0 maint_rebuild=0 keys_built_max=0 op_cache_size_max=67438 op_cap_min=671088 demanded_max=67438 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=930200 fb_count_cap=0 fb_dropped=0 m2l_pairs=24247900 m2l_fallback=930200 p2p_frac=1.270055226e-02 occupied_depths_max=9 v_owned_min=483074 v_owned_max=483074 step_wall_max_s=2.163013459e+00
+```
+
+- **`D` = 67,438**, at `demand_adm_np01`. 4D = 269,752 > 262,144, so the
+  floor does not bind, and the smallest power of two ≥ 269,752 is 2¹⁹ =
+  524,288 ≤ 671,088. **`C` = 524,288** for both policies, and
+  **max(4D, 262,144) = 269,752 ≤ C = 524,288 ≤ 671,088**. R2 did not present
+  (`demand_saturated=0` everywhere; 4D < 671,088). This is the value `## T2`'s
+  **Affects:** predicted (it estimated D ≈ 75k at np 1; the measured np-1/np-4
+  ratio under `admissible` is 1.09, against exact's 1.23).
+- The exact runs reproduce steve-profiling T3's demand exactly: every
+  counter of `demand_exact_np01` and `demand_exact_np04` equals
+  `sp/t3_cap/demand_np0{1,4}`'s (57572/57626/57600 and 46967/46962/47086).
+  Only the walls differ.
+- Under `admissible` the cache does not grow: `keys_built_max=0` on both
+  steady samples at both np, so `op_cache_size_max` stays at sample 1's value
+  (`maint_migrate` keeps the tree, so no new offsets). Under `exact` it grows
+  as in steve-profiling (+60 keys at np 1, +220 at np 4 over three samples).
+  The margin `C − D` is 456,850 keys, against about 22k of accumulation
+  expected over 200 steps at np 4 under `exact` (steve-profiling `## T3`) and
+  none under `admissible` (R3).
+- `m2l_fallback` equals `fb_range_guard` on every line: the only fallback left
+  is the range guard. Under `admissible` it is 930,200 (10.3× exact's ≈ 90k),
+  with 3.0× the M2L pairs (24.25 M against 8.02 M), as in `## T2`.
+
+The committed files against `profile.args`, non-comment lines
+(`diff <(grep -v '^#' profile.args) <(grep -v '^#' profile_<policy>.args)`):
+
+```
+== profile_exact.args
+11c11,12
+< --br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64 --br-fmm-m2l-op-count-cap 262144
+---
+> --br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64 --br-fmm-m2l-op-count-cap 524288
+> --br-fmm-maintain-policy exact --br-fmm-complete-octants 0 --br-fmm-empty-leaf-pairs all
+== profile_admissible.args
+11c11,12
+< --br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64 --br-fmm-m2l-op-count-cap 262144
+---
+> --br-approximation fmm --br-treecode-theta 0.3 --br-treecode-order 3 --br-treecode-ncrit 64 --br-fmm-m2l-op-count-cap 524288
+> --br-fmm-maintain-policy admissible --br-fmm-complete-octants 1 --br-fmm-empty-leaf-pairs near-occupied
+```
+
+Exactly the cap value and the appended policy line.
+
+Do 3, the verify runs. Their `end` lines:
+
+```
+verify_exact_np04 end: np=4 N=483074 state=first sample=1 step=2002 evals=3 maint_setup=1 maint_migrate=0 maint_rebalance=2 maint_rebuild=0 keys_built_max=47140 op_cache_size_max=47140 op_cap_min=524288 demanded_max=46967 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90248 fb_count_cap=0 fb_dropped=0 m2l_pairs=8021396 m2l_fallback=90248 p2p_frac=1.270866956e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=3.909736079e+00
+verify_exact_np04 end: np=4 N=483074 state=steady sample=2 step=2003 evals=3 maint_setup=0 maint_migrate=0 maint_rebalance=3 maint_rebuild=0 keys_built_max=245 op_cache_size_max=47216 op_cap_min=524288 demanded_max=46962 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90192 fb_count_cap=0 fb_dropped=0 m2l_pairs=8026338 m2l_fallback=90192 p2p_frac=1.268267129e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=1.970139310e+00
+verify_exact_np04 end: np=4 N=483074 state=steady sample=3 step=2004 evals=3 maint_setup=0 maint_migrate=0 maint_rebalance=3 maint_rebuild=0 keys_built_max=209 op_cache_size_max=47360 op_cap_min=524288 demanded_max=47086 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=90392 fb_count_cap=0 fb_dropped=0 m2l_pairs=8030062 m2l_fallback=90392 p2p_frac=1.267728634e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=1.949111448e+00
+verify_adm_np04   end: np=4 N=483074 state=first sample=1 step=2002 evals=3 maint_setup=1 maint_migrate=2 maint_rebalance=0 maint_rebuild=0 keys_built_max=61647 op_cache_size_max=61647 op_cap_min=524288 demanded_max=61647 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=930200 fb_count_cap=0 fb_dropped=0 m2l_pairs=24247900 m2l_fallback=930200 p2p_frac=1.269855867e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=4.311472945e+00
+verify_adm_np04   end: np=4 N=483074 state=steady sample=2 step=2003 evals=3 maint_setup=0 maint_migrate=3 maint_rebalance=0 maint_rebuild=0 keys_built_max=0 op_cache_size_max=61647 op_cap_min=524288 demanded_max=61647 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=930200 fb_count_cap=0 fb_dropped=0 m2l_pairs=24247900 m2l_fallback=930200 p2p_frac=1.270055226e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=1.521157246e+00
+verify_adm_np04   end: np=4 N=483074 state=steady sample=3 step=2004 evals=3 maint_setup=0 maint_migrate=3 maint_rebalance=0 maint_rebuild=0 keys_built_max=0 op_cache_size_max=61647 op_cap_min=524288 demanded_max=61647 demand_saturated=0 width_changes_max=0 overflow_clears_max=0 fb_range_guard=930200 fb_count_cap=0 fb_dropped=0 m2l_pairs=24247900 m2l_fallback=930200 p2p_frac=1.269382489e-02 occupied_depths_max=9 v_owned_min=118767 v_owned_max=122355 step_wall_max_s=1.518082020e+00
+```
+
+- Both `end=done`. `grep -c 'M2L op count exceeded'` is 0 on both launch
+  logs (and `grep -ci exceeded` is 0). `fb_count_cap=0`,
+  `overflow_clears_max=0` and `fb_dropped=0` on all six lines.
+- Each verify run equals its policy's np-4 demand run in every counter field
+  but `op_cap_min` (524288 against 671088): neither cap binds.
+- Failure direction, cited from steve-profiling T2's
+  `/p/lustre5/stewartj/beatnik/sp/t2_check/smoke.launch.log` (not re-run):
+  `op_cap_min=32768`, `grep -c 'M2L op count exceeded'` = 24, `fb_count_cap`
+  1,834,924 / 1,836,200.
+
+Do 4, measurements. s/step is the median of samples 2–3 of
+`step_wall_max_s`. Peak `rss_kb` is the largest `rss_kb=` value over ranks in
+the launch log: each `rss.log` holds only its first, empty sample, because
+`sp_run.flux` samples every 60 s and every run here ended under 60 s
+(steve-profiling's `sp/t3_cap/*/rss.log` is the same).
+
+| run | np | cap | setup to `restarted from` | setup to first `begin` | s/step sample 1 / 2 / 3 | **s/step (median 2–3)** | `op_cache_size_max` 1 / 2 / 3 | `keys_built_max` 1 / 2 / 3 | `maint_migrate` / `maint_rebalance` 1 / 2 / 3 | peak `rss_kb` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `demand_exact_np01` | 1 | 671088 | 42.54 s | 42.54 s | 4.908 / 3.622 / 3.632 | **3.627** | 57642 / 57684 / 57702 | 57642 / 42 / 18 | 0/2, 0/3, 0/3 | 3489736 |
+| `demand_exact_np04` | 4 | 671088 | 19.69 s | 19.70 s | 3.774 / 1.960 / 1.936 | 1.948 | 47140 / 47216 / 47360 | 47140 / 245 / 209 | 0/2, 0/3, 0/3 | 2209196 |
+| `demand_adm_np01` | 1 | 671088 | 42.08 s | 42.09 s | 6.038 / 2.163 / 2.165 | **2.164** | 67438 / 67438 / 67438 | 67438 / 0 / 0 | 2/0, 3/0, 3/0 | 3489476 |
+| `demand_adm_np04` | 4 | 671088 | 20.09 s | 20.10 s | 4.280 / 1.531 / 1.531 | 1.531 | 61647 / 61647 / 61647 | 61647 / 0 / 0 | 2/0, 3/0, 3/0 | 2201396 |
+| `verify_exact_np04` | 4 | 524288 | 19.78 s | 19.79 s | 3.910 / 1.970 / 1.949 | **1.960** | 47140 / 47216 / 47360 | 47140 / 245 / 209 | 0/2, 0/3, 0/3 | 2210436 |
+| `verify_adm_np04` | 4 | 524288 | 18.83 s | 18.83 s | 4.311 / 1.521 / 1.518 | **1.520** | 61647 / 61647 / 61647 | 61647 / 0 / 0 | 2/0, 3/0, 3/0 | 2202952 |
+
+Stamps (start → `restarted from` → first `begin`): `demand_exact_np01`
+`1797030155.828` → `.198.366` → `.198.372`; `demand_exact_np04`
+`1797030152.859` → `.172.552` → `.172.562`; `demand_adm_np01`
+`1797030156.013` → `.198.089` → `.198.100`; `demand_adm_np04`
+`1797030154.706` → `.174.798` → `.174.804`; `verify_exact_np04`
+`1797030273.120` → `.292.903` → `.292.910`; `verify_adm_np04`
+`1797030274.179` → `.293.006` → `.293.012`. The two setup definitions differ by
+≤ 11 ms.
+
+- **`verify_exact_np04`'s 1.960 s/step is 9.1 % under steve-profiling's
+  2.157 s** (`sp/t3_cap/verify_np04`, same counters, cap 262144), beyond R7's
+  3 % tie band. It is two samples, so T5 decides. `demand_exact_np04` gives
+  1.948 s, so the two np-4 exact runs agree within 0.6 %.
+- **Exact at np 1 is 3.627 s against steve-profiling's 4.585 s** (21 % less),
+  with identical counters: the optimized Canopy's gain is larger at np 1.
+- **Admissible is faster than exact in the steady state**: 1.520 against
+  1.960 s at np 4 (1.29×), and 2.164 against 3.627 s at np 1 (1.68×), despite
+  3× the M2L pairs and 10× the range-guard fallbacks. Its first step is slower
+  (4.31 against 3.91 s at np 4; 6.04 against 4.91 s at np 1): the complete-
+  octant tree costs more to set up. Its np-1 / np-4 steady ratio is 1.42,
+  against exact's 1.85. These are three-step indications; T5 measures them.
+- R4 did not present in three steps: `admissible` migrated on every non-setup
+  evaluation (`maint_rebalance=0`), and `exact` rebalanced on every one, as in
+  `## T2`.
+
+Step 2002, cut after `minEdge`, all six runs:
+
+```
+demand_exact_np01: centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-3.89e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+demand_exact_np04: centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-3.89e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+demand_adm_np01:   centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-1.44e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+demand_adm_np04:   centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-1.33e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+verify_exact_np04: centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-3.66e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+verify_adm_np04:   centroid_z=+8.28938e-01 zmax=+1.07104e+00 volRel=-1.33e-15 max|S|=7.01937e-01 minQ=0.692 minEdge=0.000718
+```
+
+All six agree in `centroid_z`, `zmax`, `max|S|`, `minQ` and `minEdge`.
+**Found by running:** `volRel` (roundoff, not compared) differs between
+`verify_exact_np04` (−3.66e-15) and `demand_exact_np04` (−3.89e-15), though
+the two have identical counters and neither cap binds. So `volRel`'s last
+digits are not run-to-run reproducible on this binary at np 4, and T2's
+`smoke_exact` = baseline `volRel` match was not guaranteed. This is
+roundoff-level and changes no conclusion.
+
+Limit inputs for T5j, per Approach, "Runs" (`-t = ceil((1.5 × (setup +
+200 × s/step) + 600 s) / 60)` minutes, at least 15), setup to the first
+`begin`; np 1 from the demand runs, np 4 from the verify runs (cap `C`):
+
+| policy | np | setup | steady s/step | `-t` |
+| --- | --- | --- | --- | --- |
+| `exact` | 1 | 42.5 s | 3.627 s | ceil((1.5 × 767.9 + 600) / 60) = ceil(29.2) = **30 min** |
+| `exact` | 4 (and 16) | 19.8 s | 1.960 s | ceil((1.5 × 411.8 + 600) / 60) = ceil(20.3) = **21 min** |
+| `admissible` | 1 | 42.1 s | 2.164 s | ceil((1.5 × 474.9 + 600) / 60) = ceil(21.9) = **22 min** |
+| `admissible` | 4 (and 16) | 18.8 s | 1.520 s | ceil((1.5 × 322.8 + 600) / 60) = ceil(18.1) = **19 min** |
+
+All are ≤ 45 min, so np 1, 4 and 16 go to `pdebug` under the queue rule. The
+formula's 200 × steady s/step leaves out the slower first step (+2–4 s), which
+the 1.5× factor covers.
+
+Cosmetic corrections to `tasks/steve-profiling2.md` (my authority, as the
+prompt listed): `**Status:**` set to `IN PROGRESS`; the last "Current state"
+bullet split, with a new bullet saying the args files exist (`56b97f8`), are
+staged with the `t3_*.args` files, and that `sp2/t3_cap/` holds the six
+launch logs; T3 **Do** 3 reworded to name `t3_verify_<policy>.args`.
+
+Implementation choices (mine): the staged check files were written in full
+with the Write tool and checked with non-comment `diff`s; the committed files
+were generated from `profile.args` and checked the same way; the stage copies
+were made with `cp` and checked with `cmp`. T3 compiles nothing, so the
+clean-rebuild and clang-tidy steps do not apply. **Removes:** empty. No job was
+cancelled or left running (`flux jobs` shows none active). No formatter was
+run.
+
+**Affects:** T5j — use `profile_exact.args` and `profile_admissible.args`
+(cap 524288) and the `-t` table above: `exact` 30 min at np 1 and 21 min at np
+4 and 16; `admissible` 22 min at np 1 and 19 min at np 4 and 16; np 32 and 64
+at `-t 45m` in `pbatch` as the design says. T4 — its test inputs are in
+`sp2/t3_cap/<tag>/`; each run has 3 samples (one `first`, two `steady`), every
+counter non-negative, `v_owned_min = v_owned_max` at np 1, and the
+`admissible` runs have `keys_built_max=0` and `maint_rebalance=0` on their
+steady samples (so the per-np action fractions there are migrate 1.0,
+rebalance 0.0). Each `rss.log` is empty, so `rss_kb` comes from the launch
+log. T5 — R3 margin: `C − D` = 456,850 keys.
