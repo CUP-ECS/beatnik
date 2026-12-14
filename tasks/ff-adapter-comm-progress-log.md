@@ -242,3 +242,45 @@ corrected in `## T1` above.
 
 **Affects:** T2, T3 — the `launch_env` / `OMP_NUM_THREADS` decision for their
 SERIAL legs is open and is the user's.
+
+## T1 re-review
+
+**Verdict:** Passed
+**Reviewed:** `e7932a2` (the fix: `plot_profile.py`, `compare_profile.py`,
+`make_figures.sh`) and the `## T1` corrections in `e7932a2`/`42fd74e`, against
+the T1 review's findings; `a98f7bd` as reviewed in `## T1 review`.
+`git diff a98f7bd..HEAD -- src tests examples CMakeLists.txt cmake` is still
+only `37a5ce2` (comments), so the job evidence of `## T1 review` stands. No
+install and no job.
+**Evidence:** pure Python on the login node, on the steve-profiling2 results
+in `/p/lustre5/stewartj/beatnik/sp2/results/{baseline,exact,admissible}`
+(none carries `ff_fwd_wait`):
+- `plot_profile.py --basis cartesian_taylor_quantized --phases
+  phases_beatnik.json --total ff_evaluate_total` on `baseline`: rc 0, both
+  figures written, the four wait rows (np 1 and 4, both waits) 0; every
+  non-wait row of `fmm_strong_steady.csv` is identical to the output of the
+  `a98f7bd^` `phases_beatnik.json` on the same data.
+- Failure direction: the same call on a copy of `baseline` with the
+  `ff_evaluate_total` rows removed exits 1 with `error: timer key
+  ff_evaluate_total absent at np=1 state=first sample=1`; with the `ff_pack`
+  rows removed, `error: timer key ff_pack absent …`. Only the two waits are
+  optional.
+- `compare_profile.py --run baseline=… --run exact=… --run admissible=…`:
+  rc 0, all eight figure sets written, `beatnik_first`/`beatnik_steady`
+  included.
+- In `phase_stats`, an absent optional key reaches only `timers.get(k, 0s)`
+  (single-key path) or `ranks.get(k, {})` (multi-key path), so no lookup can
+  raise on it.
+The `## T1` nits (824x; T3 in **Affects:**) are corrected as the review asked.
+
+1. [nit] `scripts/tuolumne/steve_profiling/plot_profile.py:43-47` — the module
+   docstring still says an absent phase key is an error unless
+   `--absent-as-zero` is given, and that every set but `maintain` runs without
+   it; it does not name `OPTIONAL_KEYS`, which `phase_stats`, the
+   `compare_profile.py` docstring and the `make_figures.sh` header now do.
+   CLAUDE.md, "Describe the code as it is now". One sentence fixes it; fold
+   into the next edit of the file.
+
+**Affects:** T2 — ready for `write-prompt` (T1 Passed; no `T1r` task is
+needed, the fix landed as `e7932a2`); T2, T3 — the `launch_env` /
+`OMP_NUM_THREADS` decision for their SERIAL legs stays open for the user.
