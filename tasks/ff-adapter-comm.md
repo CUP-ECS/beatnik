@@ -213,7 +213,7 @@ merge:
 | Convention | Why | Check |
 |---|---|---|
 | The plan lives in `src/Beatnik_FarFieldCommPlan.hpp`, namespace `Beatnik`, and includes no Canopy header | Its unit test must compile without instantiating Canopy's six arms | `grep -n "Canopy" src/Beatnik_FarFieldCommPlan.hpp` is empty |
-| Every kernel in the plan runs on `Kokkos::RangePolicy<ExecutionSpace>`, never on `MemorySpace::execution_space` or a default space | The SERIAL slowdown candidate is Cabana running OpenMP kernels inside a Serial program | `grep -n "RangePolicy<" src/Beatnik_FarFieldCommPlan.hpp`: every hit names `ExecutionSpace` |
+| Every kernel in the plan runs on `Kokkos::RangePolicy<ExecutionSpace>`, never on `MemorySpace::execution_space` or a default space | The SERIAL slowdown is Cabana running 24-thread OpenMP kernels inside a Serial program | `grep -n "RangePolicy<" src/Beatnik_FarFieldCommPlan.hpp`: every hit names `ExecutionSpace` |
 | Kernels capture by value (`KOKKOS_LAMBDA`); members are copied to locals first | A captured `this` faults on HIP and passes on SERIAL | By reading: no member access inside a lambda body |
 | Every View in the plan is labelled `beatnik_ff_comm_plan_*` and allocated only in the constructor, in `build()`, or on growth in `migrate()` | No allocation in the per-evaluation hot path except on growth | `grep -n "View<" src/Beatnik_FarFieldCommPlan.hpp` and read each allocation site |
 | `ExecutionSpace().fence()` precedes every hand-off of a send or receive buffer to MPI, and every host read of a device count | GPU-aware MPI reads device memory the kernel may not have finished | By reading each `MPI_Isend`/`MPI_Irecv`/`create_mirror_view_and_copy` site |
@@ -229,7 +229,7 @@ merge:
 | Comments state the present behaviour; no history, no "previously" | CLAUDE.md | `grep -n "previously\|used to\|no longer" ` over the diff is empty |
 | The formatter is never run; new code matches the surrounding style by hand | CLAUDE.md, user memory | The diff touches no line the task did not need to change |
 | Build with `spack install` in the dev env after `touch`ing every `.cpp` under `src tests examples` and `unset HIPCC_LINK_FLAGS_APPEND HIPCC_COMPILE_FLAGS_APPEND`, and only when `flux jobs` shows none of this user's jobs reading the dev env | Spack mode; the header caveat; a reinstall under a live job SIGBUSes it (CLAUDE.md) | The log's install line records all three |
-| Measurement jobs use `scripts/tuolumne/canopy_profiling_baseline.flux` with a `BEATNIK_CPS_SWEEP` override; every row passes `quantize_root_half_width=1,device_op_table_assembly=1,indexed_comm_plan=1,dense_key_classify=1,forward_route_from_reverse=1,parallel_p2p_pair_count=0` plus the task's arm knob | Same-job A/B against the current defaults; the probe's own default for an unnamed knob can change under another design | Read the `[cpb] submit` and `[fmmcost] header` lines |
+| Measurement jobs use `scripts/tuolumne/canopy_profiling_baseline.flux` with a `BEATNIK_CPS_SWEEP` override; every row passes `quantize_root_half_width=1,device_op_table_assembly=1,indexed_comm_plan=1,dense_key_classify=1,forward_route_from_reverse=1,parallel_p2p_pair_count=0` plus the task's arm knob; every SERIAL row, in both arms, carries `launch_env` `OMP_NUM_THREADS=1` | Same-job A/B against the current defaults; the probe's own default for an unnamed knob can change under another design. At the default 24 threads Cabana's host kernels run on `Kokkos::OpenMP` and cost about 800x more than at one (T1), so a 24-thread Cabana arm would credit the plan with a thread-count effect | Read the `[cpb] submit` and `[fmmcost] header` lines; every SERIAL launch's `mpibind: task … nths  1` line |
 | A gain is claimed only from a same-job pair, and only above T3's run-level spread (0.6 % of step wall at HIP L4, 1.7 % at HIP L5; `tasks/canopy_profiling.md`, "SMS definition") | Cross-job SERIAL varies ±25 % per state | By reading the log's tables |
 | **A reviewing session does not recompile.** It runs `git diff <last implementing commit>..HEAD -- src tests examples CMakeLists.txt cmake scripts/tuolumne` (commit from the log's `**Commits:**` line). If it is empty, the reviewer reuses the installed binaries and the job outputs on the log's `**Jobs:**` line and re-reads those outputs instead of re-running them. It installs and re-runs only when that diff is non-empty, and then only the jobs whose binaries changed | Builds are the bottleneck; an untouched tree reproduces the same binary | The review section quotes the diff command and its (empty) output |
 
@@ -272,13 +272,18 @@ merge:
   the evaluation completes (`:1912`).
 - Both forward builders return a `Cabana::Distributor`; their only caller is
   `evaluate` at `:1626-1628`. `recordForwardRoute`'s only caller is `:1808-1810`.
-- There is no `ff_fwd_wait`/`ff_rev_wait` key, no `persistent_comm_plan`, and
-  no `src/Beatnik_FarFieldCommPlan.hpp`.
+- `ff_fwd_wait` and `ff_rev_wait` exist (T1); there is no
+  `persistent_comm_plan` and no `src/Beatnik_FarFieldCommPlan.hpp`.
 - `canopy_profiling_baseline.flux`'s rows have eight columns
-  (`label level ranks steps sample_every space knob estimate`,
-  `scripts/tuolumne/canopy_profiling_baseline.flux:179-202`); `launch()` binds
-  24 cores per task (`:93-108`) and takes no per-row environment, and
-  `runtime_env.sh:46` exports `OMP_NUM_THREADS=24` unconditionally.
+  (`label level ranks steps sample_every space knob estimate`) and an optional
+  ninth, `launch_env` (`-` or `NAME=VALUE[,NAME=VALUE]`), passed to `flux run` as
+  `--env=` pairs; `launch()` binds 24 cores per task. `runtime_env.sh:46`
+  exports `OMP_NUM_THREADS=24`; a row's `launch_env` `OMP_NUM_THREADS=1`
+  overrides it for that launch, and mpibind then binds one thread per task
+  (T1).
+- At one OpenMP thread the Cabana route's SERIAL L4 step is 450.3 ms at np 1
+  and 172.7 ms at np 4, with the four distribute/migrate phases at 0.41 and
+  0.93 ms per evaluation (`tasks/ff-adapter-comm-progress-log.md`, `## T1`).
 - The baseline: canopy_profiling O6's SERIAL `o1` rows (jobs `f3gpoMCibuNo`
   np 1, `f3gpoMgdYP7M` np 4; logs `beatnik_o6_*.f3gpo*.log` at the repo root)
   and HIP shares (`tasks/canopy_profiling-progress-log.md`, `## O6`). Every
@@ -475,8 +480,9 @@ return type and old names are replaced, not kept beside the new ones.
    a HIP probe job, rows L4 np 1 and np 4, 200 steps, `sample_every 25`, each
    with `persistent_comm_plan=1` and `=0` (four launches, about 2.5 min);
    a SERIAL probe job, rows L4 np 1 and np 4, 100 steps, `sample_every 25`,
-   on and off (about 15 min). Alternate which arm goes first between rank
-   counts, as canopy_profiling O6 did.
+   on and off, every row with `launch_env` `OMP_NUM_THREADS=1` (about 3 min:
+   T1 measured 50 s and 25 s per launch at one thread). Alternate which arm
+   goes first between rank counts, as canopy_profiling O6 did.
 3. Record per run: the four distribute/migrate phases and both waits, summed
    and per evaluation, on against off, and step wall on against off; `[acc]`
    per state for both arms.
@@ -488,8 +494,8 @@ as printed, between the two arms at every state of every run (any difference
 fails the task: it is an ordering change reaching Canopy's sums, see R2); and
 the sum `ff_fwd_distribute + ff_fwd_migrate + ff_rev_distribute +
 ff_rev_migrate` is lower in the `=1` arm than in the `=0` arm in every one of
-the four runs, by more than 0.6 % of the `=0` arm's step wall in the HIP L4
-np 4 run. If the phases fall only on SERIAL, or only on HIP, the task records
+the four runs (the SERIAL runs at `OMP_NUM_THREADS=1`), by more than 0.6 % of
+the `=0` arm's step wall in the HIP L4 np 4 run. If the phases fall only on SERIAL, or only on HIP, the task records
 which and still meets the criterion only if the HIP L4 np 4 condition holds.
 
 ### T3 — Forward plan by transposing the reverse plan (conditional) — **NOT STARTED**
@@ -497,8 +503,9 @@ which and still meets the criterion only if the HIP L4 np 4 condition holds.
 **Depends on:** T2.
 
 **Taken only if** T2's `=1` arm leaves `ff_fwd_distribute` at ≥ 0.5 % of the
-HIP L4 np 4 step wall, or ≥ 2 % of the SERIAL L4 np 4 step wall (medians over
-states after step 1). Otherwise mark it **NOT TAKEN** with the two numbers in
+HIP L4 np 4 step wall, or ≥ 2 % of the SERIAL L4 np 4 step wall at
+`OMP_NUM_THREADS=1` (medians over states after step 1; T2's SERIAL job runs
+at one thread). Otherwise mark it **NOT TAKEN** with the two numbers in
 the log, and V1 depends on T2.
 
 **Fill in:**
@@ -547,11 +554,13 @@ log states it as such).
   `BEATNIK_CPS_SWEEP` overrides, mirroring canopy_profiling O6's SMS split
   (`tasks/canopy_profiling-progress-log.md`, `## O6`, the submit block):
   `hip_np1` and `hip_np4` (rows `smsl5` L5 300 steps every 25 and `smsl4` L4
-  1200 every 50, each `persistent_comm_plan=1` and `=0`), and `serial_np1`,
-  `serial_np4_on`, `serial_np4_off` (L4 500 every 25).
+  1200 every 50, each `persistent_comm_plan=1` and `=0`), and `serial` (rows
+  `smsl4` L4 500 every 25 at np 1 and np 4, each `=1` and `=0`, every row with
+  `launch_env` `OMP_NUM_THREADS=1`).
 - Nodes × walltime: 1 node each, `pdebug`, the script's `-t 58m`.
-- Expected run time: 9.4–11.9 min per HIP job, 21.7–29.4 min per SERIAL job
-  (O6's measured walls for the same rows).
+- Expected run time: 9.4–11.9 min per HIP job (O6's measured walls for the
+  same rows); about 12 min for the SERIAL job (T1's one-thread rates, 450 and
+  173 ms/step, over 500 steps per launch, four launches, plus start-up).
 - Staged directory: `build-V1j/` in the checkout, holding a copy of the
   installed `Beatnik_Probe_FmmCost_MPI_{HIP,SERIAL}` binaries (paths from
   `beatnik_exe`), the commit SHA in `build-V1j/COMMIT`, and the canopy SHA in
@@ -564,7 +573,7 @@ log states it as such).
 **Removes:** nothing.
 
 **Exit criterion:** the staged directory exists with both commit files, the
-script echoes them, and `flux batch` accepted all five jobs, whose IDs are on
+script echoes them, and `flux batch` accepted all three jobs, whose IDs are on
 the log's `**Jobs:**` line.
 
 ### V1 — Judge the plan on the SMS and settle `Optimizations.md` — **NOT STARTED**
@@ -585,27 +594,36 @@ residual numbers and this task's ID.
    - **"Forward and reverse migrates are latency-bound"**: deleted if
      `ff_fwd_migrate + ff_rev_migrate` in the `=1` arm is below the `=0` arm
      by more than the run-level spread at HIP L4 np 4 and L5 np 4.
-   - **"SERIAL FMM runs are slower at 4 ranks than at 1"**: deleted if the
-     `=1` arm's SERIAL np 4 step wall is no more than its np 1 step wall
-     (summed over the run). Otherwise rewritten: the new np 4 / np 1 ratio,
-     the adapter share, and T1's split of the remainder into waits (imbalance
-     outside this design) and distributor work.
+   - **"SERIAL FMM runs are slower at 4 ranks than at 1"**: T1 found the
+     cause — Cabana's distributor kernels run on `Kokkos::OpenMP` with the
+     default 24 threads; at one thread np 4 is 2.6x faster than np 1 on the
+     Cabana route. The entry is replaced by that finding and its remedy
+     (SERIAL runs set `OMP_NUM_THREADS=1`; the plan route runs its kernels on
+     Beatnik's `ExecutionSpace`), with T1's and V1's one-thread numbers: the
+     `=1` and `=0` arms' np 4 / np 1 step-wall ratios (summed over the run)
+     and adapter shares. If the `=1` arm's np 4 step wall exceeds its np 1
+     step wall at one thread, the entry is kept and rewritten with those
+     numbers instead.
 
 **Exit criterion:** every launch ended `rc=0` and the reducer's count check
 passed; `[acc]` is identical, as printed, between the arms at every SMS state
 (a difference fails the task, as in T2); the log tabulates the step 2 numbers;
 and `Optimizations.md` reflects the two verdicts by the rules in step 3 —
 `grep -n "latency-bound\|slower at 4 ranks than at 1" Optimizations.md` shows
-each entry gone or carrying V1's numbers.
+the latency entry gone or carrying V1's numbers, and the SERIAL entry gone
+(replaced by the OpenMP finding) or carrying V1's numbers.
 
 ## Known risks
 
-**R1 — The SERIAL slowness is not the distributor at all.** If T1 shows the
-SERIAL distribute time is mostly `ff_*_wait` (imbalance) and `t1ser1` changes
-nothing, the plan still removes barriers and allocations but SERIAL np 4 stays
-slower than np 1. Presents as: T2 meets its criterion, V1 rewrites rather than
-deletes the O7 entry. Distinguish with T1's (a) and (b); do not tune the plan
-to chase imbalance.
+**R1 — The SERIAL adapter cost is near the noise at one thread.** At
+`OMP_NUM_THREADS=1` the Cabana route's four distribute/migrate phases are 0.41
+and 0.93 ms per evaluation at np 1 and np 4 (T1), so T2's requirement that the
+`=1` arm be lower in every run compares small numbers on SERIAL. Presents as:
+a SERIAL run where the `=1` arm is higher by less than the run-level spread
+while HIP L4 np 4 meets its margin. Distinguish a real loss from noise by
+re-running that row pair twice in one job; if the order flips between
+repeats it is noise. Either way the criterion is not loosened in the task:
+record both repeats and raise it with the user.
 
 **R2 — `[acc]` differs between arms.** The plan's forward order differs from
 Cabana's, which can reach Canopy's summation order. Presents as: a last-digit
