@@ -323,7 +323,10 @@ from the prefix's `bin/`, never from the view.
 file's directory. T1 makes one change: the end test at `:207` becomes
 anchored, `grep -qE '^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]'`, so that the
 grammar line of `--help` no longer counts as `done` (steve-profiling
-`## Sweep` follow-up 1). Job copies go in `sp2/stage/jobs/` as
+`## Sweep` follow-up 1). T5 changes the cap test at `:203` to count only
+the scheduler's `type=timeout` or `wall ≥ CAP_DETECT`, so a task crash reads
+`end=failure`, and may add diagnostics that leave the computation and the
+walls unchanged. Job copies go in `sp2/stage/jobs/` as
 `sp_run.n<nodes>.<queue>-<t>m.flux`. Each differs from the committed script
 only in `--nodes`, `-q`, `-t` and the `--output` directive, which names
 `/p/lustre5/stewartj/beatnik/sp2/logs/`. Submit them with `flux batch` from
@@ -423,8 +426,18 @@ the repository root.
   (`sp_run.n1.pdebug-{30,21,22,19}m`, `sp_run.n4.pdebug-{21,19}m`,
   `sp_run.n8.pbatch-45m`, `sp_run.n16.pbatch-45m`) beside T2's
   `sp_run.n1.pdebug-15m.flux`. The ten T5j jobs (IDs in the progress log,
-  `## T5j`) write to `sp2/runs/<tag>/` and their job logs to
-  `sp2/logs/sp_run.<jobid>.log`.
+  `## T5j`) wrote to `sp2/runs/<tag>/` and their job logs to
+  `sp2/logs/sp_run.<jobid>.log`. Seven ended `end=done`:
+  `exact_np{01,16,32,64}` and `adm_np{01,16,32}`. Three hold no complete
+  run (log `## T5j review`):
+  - `exact_np04` and `adm_np04` crashed with `Memory access fault by GPU node-<n>`
+    (signal 6, rc 134) after 55 and 88 complete samples;
+  - `adm_np64` hung before its first record, and its 45-minute limit killed
+    it (rc 255).
+- `sp_run.flux`'s cap test (`:203`, `grep -qE 'type=timeout|expired'`)
+  also matches flux-shell's crash line `exited (Exit 134) and
+  exit-timeout=30s has expired`. So a task crash after which the shell waits
+  out `exit-timeout` reads `end=cap`, as both np-4 crashes did.
 
 ## Progress log
 
@@ -823,11 +836,26 @@ seconds. The jobs were not waited on.
 
 **Depends on:** T5j, T4.
 
-**Fill in:** `reports/steve_profiling2/`, per Approach, "Report". The
-`README.md` is modelled on `reports/steve_profiling/README.md` and contains:
+**Fill in:**
+
+- `scripts/tuolumne/sp_run.flux`:
+  - the cap test at `:203-205` counts a run as capped only on the
+    scheduler's own `type=timeout`, or `wall ≥ CAP_DETECT`. A task crash
+    then reads `end=failure`.
+  - Diagnostics for the reruns, where they help locate the GPU fault or the
+    start-up hang. Each must leave both what the binary computes and its
+    measured walls unchanged, so the rerun's samples remain profiling data.
+    No serialized kernels, and no extra synchronization inside the timed
+    step.
+- `Known_issues.md`: an entry for each failure that recurs on its rerun.
+- `reports/steve_profiling2/`, per Approach, "Report".
+
+The `README.md` is modelled on `reports/steve_profiling/README.md` and
+contains:
 
 - layout and the commands that regenerate everything;
-- run checks for all ten runs (plus any reruns);
+- run checks for all ten runs and the three reruns, with each failure's
+  first failing step and its `Known_issues.md` entry;
 - **the comparison with the baseline**: steady and `first` s/step at each np
   for the three labels, the speed-up of `exact` and `admissible` against
   `baseline`, and the phases that moved most (`extended`, `beatnik`,
@@ -842,7 +870,7 @@ seconds. The jobs were not waited on.
 - caveats: the baseline is from another allocation, level-2 fences, one run
   per point, and `first` is the mean of three evaluations.
 
-**Removes:** nothing.
+**Removes:** the `expired` alternative of `sp_run.flux`'s cap test (`:203`).
 
 **Do:**
 
@@ -854,25 +882,64 @@ seconds. The jobs were not waited on.
    - `fb_count_cap` and `fb_range_guard`;
    - whether every `mpibind` line names a distinct GPU.
 
-   A run that ended `cap` is resubmitted once with `-t` raised by half, as tag
-   `<tag>_r2`, from a new job copy, with the queue wait handed to the
-   controller. A run that ended `failure` is a defect: fix it and resubmit.
-2. Parse into `sp2/results/{exact,admissible}/` with `parse_profile.py --ranks`.
+   Classify each run's end from its launch log as well as the `[sp_run]`
+   summary. A fault line, or `Command terminated by signal`, means
+   `failure`, whatever the summary says.
+2. Fix `sp_run.flux`'s cap test and add the diagnostics (**Fill in**).
+   Commit after `bash -n scripts/tuolumne/sp_run.flux` passes, before any
+   rerun.
+3. Rerun the three incomplete runs once, unchanged in binary, args, restart,
+   nodes, queue and `-t`: `exact_np04_r2` (1 node, pdebug, 21m),
+   `adm_np04_r2` (1 node, pdebug, 19m) and `adm_np64_r2` (16 nodes, pbatch,
+   45m). Their job copies are new copies of the fixed `sp_run.flux`, named
+   `sp_run.n<nodes>.<queue>-<t>m.r2.flux` in `sp2/stage/jobs/`, beside T5j's
+   copies, which stay unchanged. The queue wait is handed to the controller.
+   If a rerun completes, it replaces the original at that point.
+   If it fails the same way again:
+   - **np-4 fault:** that point uses the complete samples before the fault
+     (`parse_profile.py`'s incomplete-run mode, `:157`), from whichever of
+     the two runs has more. The README's run checks and every figure that
+     contains the point caption it as partial, naming the sample count.
+   - **np-64 hang:** `admissible` has no np-64 point. The README says so,
+     and the `admissible` figures and the `compare/` figures carry np 1–32
+     for it.
+   - Either way, record it in `Known_issues.md` (what fails, the steps and
+     ranks, the job IDs, and that it predates this task). Then write a
+     design doc for its diagnosis and fix with `design-doc-writer`: one doc
+     per recurring failure, named `tasks/sp2-np4-gpu-fault.md` or
+     `tasks/sp2-np64-hang.md`, each with its progress-log skeleton.
+
+   A run that ended `cap` (by the fixed test) is resubmitted once with `-t`
+   raised by half, as tag `<tag>_r2`.
+4. Parse into `sp2/results/{exact,admissible}/` with `parse_profile.py --ranks`.
    Re-parse the baseline into `sp2/results/baseline/`.
-3. Run `make_figures.sh` for each label into `reports/steve_profiling2/<label>/`
+5. Run `make_figures.sh` for each label into `reports/steve_profiling2/<label>/`
    and `check_profile.py` into `check_profile_<label>.txt`. Then run
    `make_compare.sh` into `reports/steve_profiling2/`.
-4. Write `README.md`. Append `## T5` to the log: the run table, the
+6. Write `README.md`. Append `## T5` to the log: the run table, the
    comparison and the verdict.
 
 **Exit criterion:**
 
 - Every run's status is in the log's `## T5` table. A run without
   `end=done` is named with its last sample and stop reason.
+- `bash -n scripts/tuolumne/sp_run.flux` passes. Run against
+  `sp2/runs/exact_np04/exact_np04.launch.log`, the fixed classification gives
+  `failure`, where the T5j job logged `end=cap`. Against a launch log
+  carrying `type=timeout`, such as `sp2/runs/adm_np64/adm_np64.launch.log`,
+  it still gives `cap`.
+- The three reruns have ended, and the log's `## T5` table gives each one's
+  state.
 - `reports/steve_profiling2/` holds, for each label and each of the five
-  sets, both states' `.pdf/.png/.csv` with bars at np 1, 4, 16, 32 and 64. It
-  also holds every `compare/` file, the three `check_profile_*.txt` files and
-  `README.md`.
+  sets, both states' `.pdf/.png/.csv` with bars at np 1, 4, 16, 32 and 64.
+  The two exceptions apply only when a rerun failed again, as Do 3 states:
+  - np 4 may be a partial point, captioned as partial;
+  - `admissible` may lack np 64.
+
+  It also holds every `compare/` file, the three `check_profile_*.txt` files
+  and `README.md`.
+- Each failure that recurred has a `Known_issues.md` entry and a design doc
+  with its progress log under `tasks/`.
 - In every complete run, no `M2L op count exceeded` line appears and
   `fb_count_cap = 0` on every `end` line. Any run where either fails is named
   in the README's run checks with its first failing step, and its figures are
