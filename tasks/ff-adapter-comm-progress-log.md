@@ -222,7 +222,7 @@ its SERIAL gate needs the `launch_env` decision of `## T1`'s T2 clause.
 
 ## T1 fix
 
-**Commits:** (this commit — see `git log -- scripts/tuolumne/steve_profiling/plot_profile.py`).
+**Commits:** `e7932a2`.
 Resolves the T1 review's blocking finding. `plot_profile.py` gains
 `OPTIONAL_KEYS = ("ff_fwd_wait", "ff_rev_wait")`, which `phase_stats` counts as
 0 when absent in every phase set; every other absent key still fails unless
