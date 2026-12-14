@@ -293,22 +293,20 @@ rather than comparing against a job from before the merge.
   (483,074 vertices). A 3-step np 4 restart of it took 25.7 s wall
   (`verify_np04`, steve-profiling T3), with args
   `/p/lustre5/stewartj/beatnik/sp/stage/t3_verify.args`.
-- `ff_diagnostics` is one timer over the whole phase
-  (`Beatnik_FarFieldInterface.hpp:1816`); there are no sub-timers. Level-2
-  timers fence on exit (`src/Profiling.hpp:126-131`).
-- `p2pPairCountLocal` (`Beatnik_FarFieldInterface.hpp:1484-1539`) builds the
-  hash map on every call and has a threaded branch under
-  `FmmParams::parallel_p2p_pair_count` (default `false`,
-  `Beatnik_Params.hpp:577-591`, whose comment points at a README "Future
-  Optimizations" section that does not exist). A neighbour or target key
-  absent from `cells()` contributes zero.
-- `Beatnik_Probe_FmmCost` accepts `parallel_p2p_pair_count=` (`:67-68`,
-  `:342`, `:461-468`, `:492`, `:544`, echoed at `:777`, `:789`); README row
-  `README.md:518` documents the knob. It prints `p2p_frac` with `%.9g`
-  (`:661-665`, `:953`), too few digits to compare two counts exactly; it does
-  not print the integer count.
+- `ff_diagnostics` (`Beatnik_FarFieldInterface.hpp:1886`) carries three
+  level-2 sub-timers: `ff_diag_read` (`:1894`), `ff_diag_pair_count`
+  (`:1918`) and `ff_diag_reduce` (`:1934`). Level-2 timers fence on exit
+  (`src/Profiling.hpp:126-131`).
+- `p2pPairCountLocal` (`Beatnik_FarFieldInterface.hpp:1499`) reads
+  `global_count` through a host index of positions in `cells()` that
+  `buildPairIndex` (`:1548`) resolves by binary search; the index lives in
+  the `_pair_*` members and is rebuilt on every non-`Migrate` evaluation or
+  size change. A neighbour or target key absent from `cells()` contributes
+  zero.
+- `Beatnik_Probe_FmmCost` prints `p2p_frac` and the integer `p2p_pairs`
+  (`:959`) in every `[cost]` row.
 - `_diagnostics.maintenance` is set before the diagnostics phase: `Setup` at
-  `:1665`, the `autoMaintain` result at `:1644`.
+  `:1732`, the `autoMaintain` result at `:1712`.
 - Readers of `global_p2p_pair_count` / `p2p_pair_fraction`:
   `examples/02_adaptive_mesh_bubble/profile_bubble.cpp`,
   `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`,

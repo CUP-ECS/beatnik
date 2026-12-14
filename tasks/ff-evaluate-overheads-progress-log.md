@@ -247,3 +247,90 @@ Follow-ups, not charged to T2:
 `## T2` series, and its `ff_diag_pair_count` baseline (5.992 ms at L5 np 1) was
 measured with ff-adapter-comm T1's barriers compiled in, as any build from
 HEAD carries.
+
+## T3 (stopped: exit criterion unmet on time)
+
+**Commits:** `a2b7068` (code: index cache, threaded path and knob deleted).
+**Jobs:**
+- `f3qxntupAjuy` — `scripts/tuolumne/ffo_diag_probe.flux t3`, output
+  `/p/lustre5/stewartj/beatnik/ffo/diag/ffo_diag_probe.f3qxntupAjuy.log`. rc 0,
+  wall 127 s; commit `a2b7068`, dirty 0, canopy `c5b448f`, `exe mtime`
+  14:41:03 (after `a2b7068`). `bogus=1` exited 1 naming `bogus`. Shows the
+  count direction (equal to T2 on every row) and the **failing** time
+  direction (`ff_diag_pair_count` above T2's median).
+- `f3qxnu3Xu127` — `scripts/tuolumne/t4_fmm_vs_direct.flux` (ranks 1–6),
+  output `beatnik_t4_fmm_vs_direct.f3qxnu3Xu127.log` in the checkout root.
+  PASS at np 1–6 on HIP (39/39 at np 1, 41/41 per rank otherwise).
+
+**Install.** One `spack install` of the dev env after `a2b7068`, with
+`HIPCC_*_FLAGS_APPEND` unset and the probe, FmmVsDirect and `profile_bubble`
+`.cpp` touched; beatnik 17 min, binaries 14:41:03. The build log has 85
+warnings, all in Kokkos' `Kokkos_HIP_KernelLaunch.hpp`, as in T1/T2.
+
+**Canopy reading (Do step 1).** A `Migrate` keeps the cell-key set and does
+not rebuild the communication plan, under both policies; every other path
+rebuilds both. So the invalidation rule stands as designed:
+- `p2p_plan().neighbor_lists` is written only by `CommunicationPlan::build`
+  (`../canopy/src/Canopy_CommunicationPlan.hpp:720`, `:768`, `:1394`), which
+  the Solver calls only from `_full_setup` (`Canopy_Solver.hpp:1020`;
+  Setup, Rebuild) and `_finish_topology_change` (`:1068`; every Rebalance).
+- ExactTopology: `auto_maintain` (`:637-760`) and `migrate()` (`:503-554`)
+  rebuild `cells()` with `build()` and take the Migrate branch only when
+  `_count_key_changes` is 0; `cells()` is in ascending key order, so equal key
+  sets give equal positions.
+- AdmissibleTopology: `_auto_maintain_admissible` (`:880-946`) does no
+  `build()` on Migrate; `TreeBuilder::rebin`
+  (`../canopy/src/Canopy_TreeBuilder.hpp:1235-1330`) rewrites only
+  `global_count`. Its Rebalance is `build()` + `_finish_topology_change`.
+- The one way a Migrate can change keys without a plan rebuild is
+  `_rekey_migrated`'s stray fallback `build()` (`Canopy_Solver.hpp:1110-1137`),
+  which its comment states cannot fire because `build()` pads the root box. If
+  it ever does, the size check rebuilds the index or the key check throws.
+- `TreeBuilder::update`/`refine_leaf` append cells out of key order, but the
+  Solver never calls them (grep of `../canopy/src`).
+
+**Decisions** (from the task prompt): T3 keeps its designed shape; the
+`p2p_pairs` comparison is against T2's job `f3qx4UrCFHP5`.
+
+**Measured** — `ffo_diag_probe.flux t3` against T2, ms per evaluation:
+
+| Run | step | maint setup/migrate/rebalance | `p2p_pairs` (T2 = T3) | pair_count T2 | pair_count T3 |
+|---|---|---|---|---|---|
+| L4 np 1 | 40 | 0/2/115 | 1,169,736 | 0.427 | 1.583 |
+| L4 np 1 | 80 | 0/8/112 | 1,282,850 | 0.496 | 1.738 |
+| L4 np 1 | 120 | 0/0/120 | 1,264,222 | 0.636 | 2.149 |
+| L5 np 1 | 40 | 0/53/64 | 4,970,308 | 5.568 | 10.009 |
+| L5 np 1 | 80 | 0/5/115 | 5,210,104 | 6.346 | 16.630 |
+| L5 np 1 | 120 | 0/0/120 | 5,778,618 | 5.992 | 18.464 |
+
+Medians over the steps after 1 (T2 → T3): `ff_diag_pair_count` L4 np 1
+0.496 → 1.738, L5 np 1 5.992 → 16.630, L4 np 4 0.162 → 0.454, L5 np 4
+1.000 → 2.645; `ff_diagnostics` at L5 np 1 6.000 → 16.637 ms, 12.21 % of the
+step (`3 × phase / step_wall`, step 408.70 ms) against T2's 4.80 %.
+`p2p_pairs` equals T2's exactly in all 16 rows (step 1 included), and
+`particles`/`m2l_pairs` match too; 12 windows mix Migrate with non-Migrate
+evaluations, so both reuse and rebuild ran without a mismatch or a throw.
+`fmm_profile_reduce.py --format probe` passes its count check, 4/4 per run.
+
+**Why it fails.** The rebuild, not the count pass, is the cost: the
+all-Rebalance window (L5 np 1 step 120) costs 18.46 ms per evaluation against
+the hash map's 5.99 ms, about 3x; solving the step-40 window (53 Migrate, 64
+Rebalance, mean 10.01 ms) with that rebuild cost leaves a reused evaluation
+near 1 ms or less. A `std::lower_bound` per key over `std::vector<CellInfo>`
+(a struct of key, center, half width, counts and flags) touches one cache line
+per probe, about 17 probes per key at L5; the hash map builds in one
+sequential pass and looks up in one or two. Item 2's premise that the
+binary-search rebuild is cheaper than the per-evaluation map is false on this
+hardware, and the probe rebuilds on most evaluations.
+
+**Exit criterion:** count clauses met (equal everywhere; rebuild and reuse
+both exercised; FmmVsDirect PASS at ranks 1–6; the `parallel_p2p_pair_count`
+grep prints nothing in `src tests examples README.md`). **Unmet:**
+`ff_diag_pair_count` at L5 np 1 is above T2's median (16.630 vs 5.992 ms).
+T3 is not DONE. The design needs a decision on the rebuild before T3 can
+finish; `Optimizations.md`'s diagnostics entry is unchanged.
+
+**Affects:** T3 — needs a design decision on the index rebuild (for example a
+flat key array, or a key-to-index hash map built only on rebuild, which Item 2
+currently rules out); T4 — its 1 % gate cannot be judged until T3 finishes;
+ff-adapter-comm T2 — still waits on T3/T4.
