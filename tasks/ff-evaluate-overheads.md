@@ -183,6 +183,46 @@ Rules (Conventions repeats them as checkable rows):
   is non-empty; the commits and job IDs are on the log's `**Commits:**` and
   `**Jobs:**` lines, and the job logs are the evidence.
 
+### Order with ff-adapter-comm and the Canopy designs
+
+This design and [ff-adapter-comm.md](ff-adapter-comm.md) edit the same file
+(`src/Beatnik_FarFieldInterface.hpp`), add `ff_*` keys to the same probe
+(`Beatnik_Probe_FmmCost`) and install into the same dev env prefix, so the
+two run one task at a time, in this order:
+
+1. T1 (this design), then T2. T1 goes first because it changes the step every
+   later share is measured against: at np 4 on the 483k bubble the default
+   cap overflows on every evaluation, and raising it cut the step from 3.981
+   to 2.157 s (Item 1). The level-4 icosphere runs also exceed 32768 keys
+   (33,534 at np 1, canopy_profiling O1), so the small-mesh SMS rows move too.
+2. ff-adapter-comm T1, which depends on T1 here for that baseline.
+3. T3, then T4 if taken.
+4. ff-adapter-comm T2 onward, which depends on T3 and T4 here being settled
+   (DONE or NOT TAKEN), so its larger edit of the adapter starts from the
+   final diagnostics phase.
+
+**Shared install.** T1, T2 and ff-adapter-comm T1 may be verified from one
+`spack install`, with separate commits per task. A session doing that writes
+the install's commit and job IDs into both progress logs, under each task's
+own section.
+
+**Canopy develop is held fixed while this design runs.** No task here depends
+on a Canopy change. Three Canopy designs touch this design's code when they
+merge into develop:
+- `../canopy/tasks/solve-work-trim.md` T1 replaces `Solver::solve`'s
+  `bool compute_gradient` with a `SolveOutputs` enum, so Beatnik's `+canopy`
+  build fails until that design's T2 updates the adapter's `solve` calls.
+- `../canopy/tasks/solve-work-trim.md` T2 and
+  `../canopy/tasks/near-field-balance.md` T3 edit
+  `Beatnik_FarFieldInterface.hpp` and `FmmParams` (`Beatnik_Params.hpp`).
+- `../canopy/tasks/downward-sweep-opt2.md` T2 (operator-cache eviction)
+  changes what an overflow costs, though not when one happens; the overflow
+  checks in T1's exit criterion still hold.
+
+If a Canopy merge lands while a task here is open, the task records the
+Canopy commit its install carried and takes a fresh baseline in its own job
+rather than comparing against a job from before the merge.
+
 ### Conventions
 
 | Convention | Why | Check |

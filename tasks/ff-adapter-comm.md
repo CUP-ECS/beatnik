@@ -172,6 +172,42 @@ Rules:
 - **A reviewing session does not rebuild** when no source, test or CMake file
   changed since the implementing session's commits (Conventions, last row).
 
+### Order with ff-evaluate-overheads and the Canopy designs
+
+This design and [ff-evaluate-overheads.md](ff-evaluate-overheads.md) edit the
+same file (`src/Beatnik_FarFieldInterface.hpp`), add `ff_*` keys to the same
+probe (`Beatnik_Probe_FmmCost`) and install into the same dev env prefix, so
+the two run one task at a time, in the order that design's "Order with
+ff-adapter-comm and the Canopy designs" section gives. Two dependencies here
+encode it:
+- **T1 depends on ff-evaluate-overheads T1.** That task raises the default
+  `m2l_op_count_cap`, which stops the overflow on every evaluation at np 4 on
+  the 483k bubble (3.981 → 2.157 s/step) and on the level-4 icosphere rows.
+  T1's phase shares and its OpenMP verdict are read against the step after
+  that change.
+- **T2 depends on ff-evaluate-overheads T3 and T4, each DONE or NOT TAKEN.**
+  Those tasks edit the diagnostics phase of `evaluate`. Keeping them small and
+  finished first means T2's larger edit starts from the final adapter.
+
+T1 may share one `spack install` with ff-evaluate-overheads T1 and T2, with
+separate commits per task. A session doing that writes the install's commit
+and job IDs into both progress logs.
+
+**Canopy develop is held fixed while this design runs**, and no task here
+depends on a Canopy change. Two Canopy designs touch this design when they
+merge:
+- `../canopy/tasks/solve-work-trim.md` T2 and
+  `../canopy/tasks/near-field-balance.md` T3 edit
+  `Beatnik_FarFieldInterface.hpp` and `FmmParams`. T2 here finishing before
+  they merge keeps those merges small; if one lands first, T2 rebases onto it
+  and its unit test and FmmVsDirect sweep run on the merged code.
+- `../canopy/tasks/near-field-balance.md`, if kept, changes the partition and
+  so the wait part of `ff_rev_distribute` (T1's `ff_rev_wait`). Every plan
+  vs. Cabana comparison here is a same-job pair, so it stays valid across that
+  merge; comparisons against T1's job do not. Run V1j before that merge.
+  If the merge lands first, V1 judges only the same-job pairs and records the
+  Canopy commit the install carried.
+
 ### Conventions
 
 | Convention | Why | Check |
@@ -275,7 +311,8 @@ then only the jobs whose binaries changed.
 
 ### T1 — Split each distribute phase into wait and work, and test the OpenMP hypothesis — **NOT STARTED**
 
-**Depends on:** none.
+**Depends on:** [ff-evaluate-overheads](ff-evaluate-overheads.md) T1 (the cap default sets
+the baseline step; see "Order with ff-evaluate-overheads and the Canopy designs").
 
 **Fill in:**
 - `src/Profiling.hpp`: constants `TIMER_FF_FWD_WAIT = "ff_fwd_wait"` and
@@ -343,7 +380,8 @@ fails the count check.
 
 ### T2 — The persistent plan, its test, and the adapter's plan route — **NOT STARTED**
 
-**Depends on:** T1.
+**Depends on:** T1; [ff-evaluate-overheads](ff-evaluate-overheads.md) T3 and T4, each **DONE**
+or NOT TAKEN.
 
 **Fill in:**
 - `src/Beatnik_FarFieldCommPlan.hpp` (new), as "The Beatnik plan" above:
