@@ -29,8 +29,9 @@ far-field adapter, and both are listed under "Far-field (FMM) evaluation" in
    time goes inside the phase is unmeasured.
 
 End state: the default cap does not overflow on the production bubble; the
-diagnostics phase is split by sub-timers, its dominant part is removed, and
-both `Optimizations.md` entries are deleted.
+diagnostics phase is split by sub-timers; its dominant part, the near-field
+pair count, is computed only when a caller requests it; and both
+`Optimizations.md` entries are deleted.
 
 **Out of scope:**
 - Canopy-side eviction in place of the full cache clear on overflow. It is the
@@ -43,8 +44,8 @@ both `Optimizations.md` entries are deleted.
   slowdown): those are other `Optimizations.md` entries.
 - The `OMP_WAIT_POLICY=PASSIVE` setting (`scripts/tuolumne/runtime_env.sh:49`),
   a likely reason the threaded pair count was slower (each region wakes 24
-  parked threads). It is not changed here; T3 deletes the threaded path
-  instead.
+  parked threads). It is not changed here; the threaded path is deleted
+  (`a2b7068`).
 
 ## Approach
 
@@ -108,7 +109,7 @@ claim A fails; never turn quantization off); nothing here re-runs them.
 `Beatnik_Probe_FmmKeyDemand` without `argv[2]` uses the `FmmParams` default
 and so moves to 262,144.
 
-### Item 2: measure, then index the pair count
+### Item 2: measure, then compute the pair count only on request
 
 The phase (`Beatnik_FarFieldInterface.hpp:1912` to the end of `evaluate`)
 does three things before its bookkeeping:
@@ -121,54 +122,43 @@ does three things before its bookkeeping:
 
 The `Optimizations.md` plan is followed: **T2 adds level-2 sub-timers and
 measures; the pair count is changed only where the sub-timers put the time.**
-The design commits now to the two changes that plan names, each gated on T2's
-numbers (see the decision rule in T2):
+T2 put 99.9 % of the phase in `ff_diag_pair_count` at level 5 np 1 (5.992 of
+6.000 ms; log `## T2`).
 
-- **T3 — index the pair count.** Replace the per-evaluation hash map with a
-  host CSR of cell *indices* into `builder().cells()`, rebuilt when the tree or
-  the P2P plan changes, and read the counts fresh on every evaluation. The
-  counts (`CellInfo::global_count`, `../canopy/src/Canopy_TreeBuilder.hpp:125`)
-  change at every maintenance, but the keys, their positions in `cells()` and
-  the neighbour lists do not change on a `Migrate`, so on a `Migrate`
-  evaluation the indices survive and the count is one sequential pass over
-  integer arrays.
+**An index of the pair count is measured and rejected.** The counts
+(`CellInfo::global_count`, `../canopy/src/Canopy_TreeBuilder.hpp:125`)
+change at every maintenance, but a `Migrate` keeps the cell keys, their
+positions in `cells()` and the neighbour lists, so a host CSR of positions
+could be reused across `Migrate` evaluations and rebuilt on every other.
+Every rebuild measured costs more than T2's per-evaluation map, which builds
+a key-to-count `std::unordered_map` over `cells()` and sums the counts during
+its lookups. Level 5 np 1, ms per evaluation of `ff_diag_pair_count`:
 
-  Every other maintenance path rebuilds the index: a `Rebalance` changes the
-  tree topology and rebuilds the communication plan
-  (`../canopy/src/Canopy_Solver.hpp:558-580`; under `AdmissibleTopology` it is
-  a fresh `build()`, `:628-629`). In `ffo_diag_probe.flux` most evaluations are
-  `Rebalance`: of the 120 evaluations in each `[cost]` window at steps
-  40/80/120, level 4 np 1 has 2/8/0 `Migrate` and 115/112/120 `Rebalance`,
-  level 5 np 1 53/5/0 and 64/115/120 (T2's job, log `## T2`). On the probe,
-  T3's gain therefore comes mostly from the rebuild being cheaper than the
-  per-evaluation hash map; reuse saves the rebuild only on `Migrate`
-  evaluations, where the count pass costs about 1 ms or less at level 5 np 1.
+| Pair count | step-40 window (53 `Migrate`, 64 `Rebalance`) | step-120 window (120 `Rebalance`) | median |
+| --- | --- | --- | --- |
+| per-evaluation map (T2) | 5.568 | 5.992 | 5.992 |
+| index, `std::lower_bound` over `CellInfo` (T3) | 10.009 | 18.464 | 16.630 |
+| index, hash rebuild (T3a) | 7.478 | 12.379 | 11.216 |
+| index, flat-key rebuild (T3a) | 11.490 | 20.598 | 18.561 |
 
-  **How the rebuild resolves keys is chosen by measurement (T3a).** A
-  `std::lower_bound` per key over `cells()` itself — a vector of whole
-  `CellInfo` records, one cache line per probe — measured about 3x the
-  per-evaluation hash map: 18.46 ms against 5.99 ms per evaluation in the
-  all-`Rebalance` level 5 np 1 window (log `## T3 (stopped …)`). The two
-  candidates T3a measures against each other:
-  - **hash** — a `std::unordered_map<Canopy::MortonKey, int>` from key to
-    position in `cells()`, built only on a rebuild (one sequential pass, as
-    T2's per-evaluation map was), then one lookup per key. A rebuild then
-    costs about what T2's evaluation did, and a reuse almost nothing.
-  - **flat** — a `std::vector<Canopy::MortonKey>` copy of `cells()`' keys,
-    made only on a rebuild, and `std::lower_bound` per key over it. The keys
-    are contiguous 8-byte values, so a search touches a fraction of the cache
-    lines the `CellInfo` search did; whether it beats the hash map is what T3a
-    measures.
-  T3 keeps the faster of the two by T3a's verdict and deletes the other.
-- **T4 — compute the count only when a caller asks** (conditional on T3 not
-  being enough). The count is the only part of the phase no caller in
-  production reads; the reduction itself must stay, because the same
-  `MPI_Allreduce` carries the round-trip check (`global[4]`, `:1964-1970`) that
-  throws on a dropped or duplicated source.
+(logs `## T3 (stopped …)`, `## T3a`). Even the hash rebuild costs about 2x
+the map in an all-`Rebalance` window: it builds the same map, then appends
+the CSR's five arrays and makes a second, key-checked pass to count. On
+the probe most evaluations are `Rebalance` (115–120 of 120 in the later
+windows), so reuse cannot recover that; even the most `Migrate`-heavy window
+loses. So:
 
-`FmmParams::parallel_p2p_pair_count` exists only for this investigation
-(`Beatnik_Params.hpp:577-591`). T3 makes it meaningless (there is no lookup
-loop left to thread) and deletes it.
+- **T3 — restore the per-evaluation map.** `p2pPairCountLocal` computes the
+  count as T2's job measured it: one serial pass building the map, one
+  lookup per target and neighbour. The index, its rebuild strategies and
+  their selector are deleted.
+- **T4 — compute the count only when a caller asks.** The count is the only
+  part of the phase no caller in production reads, so not computing it
+  removes about 99.9 % of the phase from every production evaluation, which
+  no index can match. A caller that reads it requests it and pays T2's cost.
+  The reduction itself stays, because the same `MPI_Allreduce` carries the
+  round-trip check (`global[4]`, `:1964-1970`) that throws on a dropped or
+  duplicated source.
 
 ### Build budget
 
@@ -183,8 +173,8 @@ So:
 | T1 | 1 | `ffo_cap_default.flux` (~3 min) + `t4_fmm_vs_direct.flux 1` |
 | T2 | 1 | `ffo_diag_probe.flux` (~10 min) |
 | T3a | 1 | `ffo_pair_index_arms.flux` (~6 min) |
-| T3 | 1 | `ffo_diag_probe.flux` + `t4_fmm_vs_direct.flux` (ranks 1–6) |
-| T4 | 1 | `ffo_diag_probe.flux` + `t4_fmm_vs_direct.flux 1` |
+| T3 | 1 | `ffo_diag_probe.flux t3` + `t4_fmm_vs_direct.flux` (ranks 1–6) |
+| T4 | 1 | `ffo_diag_probe.flux t4` + `t4_fmm_vs_direct.flux 1` |
 
 Rules (Conventions repeats them as checkable rows):
 - **One install per task**, after the task's last code commit. T1 and T2 are
@@ -224,9 +214,8 @@ two run one task at a time, in this order:
    to 2.157 s (Item 1). The level-4 icosphere runs also exceed 32768 keys
    (33,534 at np 1, canopy_profiling O1), so the small-mesh SMS rows move too.
 2. ff-adapter-comm T1, which depends on T1 here for that baseline.
-3. T3a, T3, then T4 if taken.
-4. ff-adapter-comm T2 onward, which depends on T3 and T4 here being settled
-   (DONE or NOT TAKEN), so its larger edit of the adapter starts from the
+3. T3a, T3, then T4.
+4. ff-adapter-comm T2 onward, which depends on T3 and T4 here being DONE, so its larger edit of the adapter starts from the
    final diagnostics phase.
 
 **Shared install.** T1, T2 and ff-adapter-comm T1 may be verified from one
@@ -263,8 +252,7 @@ rather than comparing against a job from before the merge.
 | Timer keys are `static constexpr const char*` constants in `src/Profiling.hpp` named `TIMER_FF_DIAG_*`, strings `ff_diag_*`, timed with `BEATNIK_SCOPED_TIMER_DETAILED` (level 2) | Matches the ten `ff_*` phases (`src/Profiling.hpp:69-79`) | `grep -n 'ff_diag_' src/Profiling.hpp src/Beatnik_FarFieldInterface.hpp` |
 | The `ff_diag_*` keys are sub-phases: listed in `fmm_phase_entries()` at indent 2 under "Diagnostics", **not** added to the probe's `kFfPhases` (which tile `ff_evaluate_total`) nor to the reducer's `ADAPTER` tuple | Adding them there double-counts the phase in every share | `grep -n 'ff_diag' tests/regression_tests/Beatnik_Probe_FmmCost.cpp tests/regression_tests/fmm_profile_reduce.py`, read against `kFfPhases` and `ADAPTER` |
 | The 9-element `MPI_Allreduce` runs on every rank on every evaluation, whatever T4's setting; any branch on the request setting is on `FmmParams`, which every rank holds identically | A collective behind a rank-dependent branch deadlocks | By reading: no `MPI_` call inside a branch on a local quantity in the diagnostics phase |
-| The pair-count index cache is host `std::vector<int>` (and `std::vector<Canopy::MortonKey>` for its check and for the flat arm's key copy); the hash arm's `std::unordered_map<Canopy::MortonKey, int>` is built only inside `buildPairIndex`; no Kokkos View, no kernel, no `deep_copy` | The inputs (`cells()`, `neighbor_lists`) are host containers; device traffic would be pure cost | `git diff` of the task shows no `Kokkos::View`, `KOKKOS_LAMBDA` or `parallel_` in `p2pPairCountLocal` or `buildPairIndex`; `grep -n unordered_map src/Beatnik_FarFieldInterface.hpp` hits only inside `buildPairIndex` |
-| Fail loudly: a cached index whose `cells()[idx].key` no longer equals its stored key throws `std::runtime_error` naming `FarFieldSolver`; `cells()` not ascending at index build throws | A stale index gives a plausible wrong count, the number every accuracy claim carries | `grep -n 'runtime_error' src/Beatnik_FarFieldInterface.hpp` near the cache code |
+| The pair count is serial host code over a `std::unordered_map<Canopy::MortonKey, long long>` local to `p2pPairCountLocal`, rebuilt on every evaluation that computes the count; no member state, no Kokkos View, no kernel, no `parallel_`, no `deep_copy` | The inputs (`cells()`, `neighbor_lists`) are host containers; the threaded lookup (O6) and every index (T3, T3a) measured slower | `grep -n unordered_map src/Beatnik_FarFieldInterface.hpp` hits only the include and `p2pPairCountLocal`; the task's `git diff` shows no `Kokkos::View`, `KOKKOS_LAMBDA` or `parallel_` there |
 | An unrequested pair count (T4) reports `global_p2p_pair_count == -1` and `p2p_pair_fraction` a quiet NaN, documented on the declarations | NaN fails every `<`/`>` bound check, so a reader that forgot to request fails rather than passes; -1 is not a count | By reading the two declarations and their assignment |
 | Comments say what the code does now; no history words | CLAUDE.md | `git diff -U0 \| grep -nE 'used to\|previously\|no longer\|is gone\|the old'` prints nothing |
 | No formatter; untouched lines stay byte-identical | CLAUDE.md | The diff contains no whitespace-only hunks |
@@ -281,9 +269,12 @@ rather than comparing against a job from before the merge.
   `--br-fmm-m2l-op-count-cap 262144`.** Measurement configurations pin every
   value they depend on, as the probes do; the line is redundant with the new
   default, not wrong.
-- **The pair count is indexed, not threaded.** The parallel lookup was
-  measured slower (O6). The index cache removes the lookups rather than
-  spreading them.
+- **The pair count is neither threaded nor indexed.** The parallel lookup
+  measured slower (O6), and so did every index rebuild (Item 2). T4 removes
+  the count from the evaluations no caller reads instead, and no hybrid
+  (count directly on a rebuild, reuse an index on a `Migrate`) is designed:
+  it could only beat T2's map on `Migrate`-dominated runs, and under T4 those
+  runs compute no count unless a caller asks.
 
 ## Current state
 
@@ -341,12 +332,6 @@ rather than comparing against a job from before the merge.
   `Beatnik_Test_Milestone0Fmm.cpp`, `Beatnik_Test_Milestone0FmmL4.cpp`,
   `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp` (found by
   `grep -rn 'p2p_pair_fraction\|global_p2p_pair_count' src tests examples`).
-
-The index cache's invalidation rule is confirmed against Canopy's
-`Solver::migrate`, `auto_maintain` and `_auto_maintain_admissible` and
-`CommunicationPlan::build`, with file:line evidence, in log
-`## T3 (stopped …)`: a `Migrate` keeps the cell-key set and the
-communication plan under both policies.
 
 ## Progress log
 
@@ -573,66 +558,80 @@ flat, got 'sorted'", and `bogus=1` exited 1 with "unknown key 'bogus'".
 the eight runs, step 1 included. `ff_diag_pair_count` median at level 5
 np 1: `hash` 11.216 ms, `flat` 18.561 ms; **the winner is `hash`**, slower
 than `flat` in every window. The winner is **not** below T2's 5.992 ms, so
-by Do step 4 T3 cannot meet its criterion as designed and waits on a design
-change (log `## T3a`).
+by Do step 4 no index meets T3's time clause, and T3 restores the
+per-evaluation map instead (Item 2; log `## T3a`).
 
-### T3 — Index the near-field pair count; delete the threaded path — **IN PROGRESS**
-**Depends on:** T2 (and T2's verdict: "T3 runs"); T3a (and its verdict
-naming the winning rebuild).
-**Fill in:** the index cache, the deletion of `parallel_p2p_pair_count`
-(Params, probe key and echo, README row) and the Canopy reading are in the
-tree at `a2b7068` (Current state; log `## T3 (stopped …)`). What remains:
-- `src/Beatnik_FarFieldInterface.hpp`, `buildPairIndex`: keep only T3a's
-  winning arm, with no branch on a strategy. Rewrite the doc comments of
-  `buildPairIndex` and `p2pPairCountLocal` for that arm's cost model, and
-  drop `<unordered_map>` from the includes if the winner is `flat`.
-- Delete `FarFieldPairIndexBuild` (`src/Beatnik_Types.hpp`),
-  `FmmParams::pair_index_build` (`src/Beatnik_Params.hpp`), the probe's
-  `pair_index_build` key and header echo, and
-  `scripts/tuolumne/ffo_pair_index_arms.flux`.
-- `Optimizations.md`: in "Find and cut the cost of the far-field adapter's
-  diagnostics phase", delete the per-evaluation-map sub-option and the
-  sentence naming `FmmParams::parallel_p2p_pair_count`, and restate the
-  measured split (T2: `ff_diag_pair_count` is 99.9 % of the phase at level 5
-  np 1); if T3's job puts `ff_diagnostics` under 1 % of the step at level 5
-  np 1, delete the whole entry (T4 is then not needed; mark it so in the
-  log).
+### T3 — Restore the per-evaluation map pair count; delete the index — **NOT STARTED**
+**Depends on:** T3a.
+**Fill in:**
+- `src/Beatnik_FarFieldInterface.hpp`, `p2pPairCountLocal` (`:1500`): the
+  serial computation of T2's binary, the code after the
+  `if ( _params.parallel_p2p_pair_count )` block in
+  `git show 769467d:src/Beatnik_FarFieldInterface.hpp` (`:1483-1540`, the
+  serial loop from `:1525`): a local `std::unordered_map<Canopy::MortonKey, long long>` from key to
+  `global_count`, `reserve( cells.size() * 2 )`, filled in one pass over
+  `cells()`; then, per entry of `neighbor_lists`, one `find` for the target
+  and one per neighbour, a target or neighbour key absent from the map
+  contributing zero. The function is `const` again. Its doc comment keeps
+  the opening paragraphs (Canopy has no such counter; the sum over owned
+  leaves; why the count matters) and states the cost model: one map build
+  over every cell of the replicated list and one lookup per target and
+  neighbour, per evaluation. It says nothing of threads or an index.
+  `<unordered_map>` stays; drop `<algorithm>` only if no other
+  `<algorithm>` name remains in the file.
+- Same file: delete `buildPairIndex` (`:1536-1628`, with its doc comment),
+  the `_pair_*` members, `_pair_flat_keys`, `_pair_cells_size`,
+  `_pair_neighbor_lists_size` and `_pair_index_valid` (`:2061-2091`, with
+  their doc comments), and with them the stale-index and non-ascending
+  `std::runtime_error` throws.
+- `src/Beatnik_Types.hpp`: delete `FarFieldPairIndexBuild` (`:195-209`).
+- `src/Beatnik_Params.hpp`: delete `FmmParams::pair_index_build`
+  (`:577-583`).
+- `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`: delete the
+  `pair_index_build` key: header doc (`:67-71`), option member (`:343-344`),
+  parse branch (`:463-475`), its name in the accepted list (`:498`),
+  `makeParams` (`:550`) and the header echo (`:783`, `:795-798`).
+- Delete `scripts/tuolumne/ffo_pair_index_arms.flux`.
+- `tasks/ff-evaluate-overheads.md`: Item 2's `p2pPairCountLocal` row and
+  Current state's `p2pPairCountLocal` bullet describe the restored map, with
+  line numbers re-read after the edit.
+- `Optimizations.md`, "Find and cut the cost of the far-field adapter's
+  diagnostics phase" (`:140-155`): delete the sentence naming
+  `FmmParams::parallel_p2p_pair_count` and the "drop the per-evaluation map"
+  sub-option; state T2's split (`ff_diag_pair_count` 99.9 % of the phase at
+  level 5 np 1) and that indexing the count measured slower
+  (ff-evaluate-overheads T3, T3a). The entry stays; T4 deletes it.
 
-**Removes:** the losing arm of `buildPairIndex`; `FarFieldPairIndexBuild`;
-`FmmParams::pair_index_build`; the probe's `pair_index_build` key and echo;
-`ffo_pair_index_arms.flux`; the `Optimizations.md` text above. (The
-per-evaluation `std::unordered_map`, the threaded branch,
-`FmmParams::parallel_p2p_pair_count`, its probe key and echo and README row
-`:518` are already gone at `a2b7068`.)
-**Reference:** T3a's log section (winner, medians); `p2pPairCountLocal`
-(`:1499`), `buildPairIndex` (`:1548`).
+**Removes:** `buildPairIndex`; the `_pair_*` members, `_pair_flat_keys`,
+`_pair_cells_size`, `_pair_neighbor_lists_size`, `_pair_index_valid`;
+`FarFieldPairIndexBuild`; `FmmParams::pair_index_build`; the probe's
+`pair_index_build` key, accepted-list entry and header echo;
+`ffo_pair_index_arms.flux`; the `Optimizations.md` text above.
+`FmmParams::parallel_p2p_pair_count`, its probe key and its README row are
+already deleted (`a2b7068`) and are not restored.
+**Reference:** `769467d`'s `p2pPairCountLocal` (above); Item 2; log `## T2`
+(the medians and `p2p_pairs` series it must match).
 **Do:**
-1. Implement, commit, `touch` the consumer `.cpp`, one `spack install`.
+1. Implement, commit, `touch` `Beatnik_Probe_FmmCost.cpp` and
+   `Beatnik_Test_FmmVsDirect.cpp`, one `spack install`.
 2. Submit `ffo_diag_probe.flux t3` and `t4_fmm_vs_direct.flux` (ranks 1–6:
    the count is a cross-rank sum, and odd counts change the decomposition).
-3. Record in the log each window's `maint_*` mix, and `ff_diag_pair_count`
-   of the level 5 np 1 step-120 row (an all-`Rebalance` window, so every
-   evaluation rebuilds) beside T2's same row, so the rebuild cost is visible
-   apart from reuse.
+3. Record in the log each run's `ff_diag_pair_count` and `ff_diagnostics`
+   medians beside T2's.
 
-**Exit criterion:** `p2p_pairs` in every `[cost]` row of `ffo_diag_probe.flux t3`
-equals T2's row for the same run and step exactly, over windows whose
-`maint_*` counts include at least one non-`Migrate` evaluation (so a rebuild
-was exercised, and a stale cache would show as a mismatch or a thrown
-`FarFieldSolver` error), and at least one of the compared windows has
-`maint_migrate > 0` (so reuse of the index was exercised);
-`ff_diag_pair_count` at level 5 np 1 is below T2's median, with both medians
-in the log; `t4_fmm_vs_direct.flux` exits 0 at
-ranks 1–6 on HIP; `grep -rn 'parallel_p2p_pair_count\|pair_index_build\|FarFieldPairIndexBuild' src tests examples scripts README.md Optimizations.md`
+**Exit criterion:** `p2p_pairs` in every `[cost]` row of
+`ffo_diag_probe.flux t3` equals T2's row for the same run and step (job
+`f3qx4UrCFHP5`); `ff_diag_pair_count`'s median at level 5 np 1 is at most
+6.591 ms (T2's 5.992 ms + 10 %), with both medians in the log; the job's
+`bogus=1` launch exits non-zero naming `bogus`; `t4_fmm_vs_direct.flux` exits
+0 at ranks 1–6 on HIP; and
+`grep -rn 'parallel_p2p_pair_count\|pair_index_build\|FarFieldPairIndexBuild\|buildPairIndex\|_pair_index_valid' src tests examples scripts README.md Optimizations.md`
 prints nothing.
 
-### T4 — Compute the pair count only on request — **NOT STARTED** (conditional)
-**Depends on:** T3, and T3's log showing `ff_diagnostics` at or above 1 % of
-the HIP step (`3 × phase / step_wall`, median) at level 5 np 1. If it is
-below, T3 deletes the `Optimizations.md` entry and this task is closed as not
-needed in the log.
+### T4 — Compute the pair count only on request — **NOT STARTED**
+**Depends on:** T3.
 **Fill in:**
-- `src/Beatnik_Types.hpp`, beside `FarFieldBasis` (`:189`):
+- `src/Beatnik_Types.hpp`, beside `FarFieldBasis` (`:189-193`):
   `enum class FarFieldPairCount { Off, EveryEvaluation };`.
 - `src/Beatnik_Params.hpp`, `FmmParams`: `FarFieldPairCount p2p_pair_count =
   FarFieldPairCount::Off;` with a comment naming what `Off` reports.
@@ -640,8 +639,7 @@ needed in the log.
   `p2pPairCountLocal()` and contribute 0 to its `local[]` slot; after the
   reduction publish `global_p2p_pair_count = -1` and `p2p_pair_fraction =
   std::numeric_limits<double>::quiet_NaN()`. The `MPI_Allreduce` is
-  unchanged. Under `Off` the index cache is not built. The two declarations
-  (`:288-296`) document the sentinels.
+  unchanged. The two declarations (`:291-300`) document the sentinels.
 - Each reader sets `p2p_pair_count = FarFieldPairCount::EveryEvaluation` on
   the `FmmParams` it builds: `profile_bubble.cpp`, `Beatnik_Probe_FmmCost.cpp`
   (`:523-532`), `Beatnik_Probe_FmmKeyDemand.cpp` (`:319-329`),
@@ -658,7 +656,7 @@ needed in the log.
 
 **Removes:** the `Optimizations.md` entry.
 **Reference:** Item 2; the sentinel handling for the fallback breakdown
-(`:1825-1880`) is the pattern for an unavailable global field.
+(the comment at `:1923` and its reset block) is the pattern for an unavailable global field.
 **Do:** check every reader's comparison on these fields by reading: each must
 fail on NaN (a plain `<`, `<=`, `>` or `>=` does; a negated comparison does
 not). One install; submit `ffo_diag_probe.flux t4` and
@@ -667,8 +665,9 @@ not). One install; submit `ffo_diag_probe.flux t4` and
 **Exit criterion:** `t4_fmm_vs_direct.flux 1` exits 0 on HIP, including the new
 `Off` check (sentinels reported, velocities bit-identical); `ffo_diag_probe.flux t4`
 `[cost]` rows show `p2p_pairs` equal to T3's (the probe requests the count) and
-`ff_diag_pair_count` present; the log records `ff_diagnostics`' level-5 np 1
-median under `Off`, measured by one extra launch of the probe with
+`ff_diag_pair_count` present; `ff_diagnostics`' level-5 np 1 median under
+`Off` is below 1 % of that launch's step (`3 × phase / step_wall`) and is
+recorded in the log, measured by one extra launch of the probe with
 `p2p_pair_count` left `Off` (a probe key `p2p_pair_count=<0|1>` added for it,
 echoed in the header).
 
@@ -690,24 +689,10 @@ Distinguish a real demand rise (the `end` line's `demanded_max` above
 T3's exact `p2p_pairs` comparison assumes the same tree at the same step in
 two jobs. O6 found `[acc]` bit-identical across jobs at every state, np 4
 included (`tasks/canopy_profiling.md:1484`), so a mismatch is presumed a
-cache bug. To tell them apart: if level 4 np 1 matches and only np 4
+counting bug. To tell them apart: if level 4 np 1 matches and only np 4
 differs, compare `particles` and `m2l_pairs` in the same rows — if those
 differ too, the trajectory moved and the pair count is not at fault; if they
-match and only `p2p_pairs` differs, the cache is wrong.
-
-**R4. A `Migrate` changes the neighbour lists under some policy.** The key
-check catches changed cell keys but not a changed neighbour list of equal
-size. Reading Canopy settles it for both policies (log `## T3 (stopped …)`):
-only `CommunicationPlan::build` writes `neighbor_lists`, and no `Migrate`
-calls it. A Canopy merge that changes that is caught only by re-reading
-those call sites.
-
-**R6. The two T3a arms differ by less than the noise.** Window-to-window
-spread of `ff_diag_pair_count` at level 5 np 1 is tens of percent (the tree
-grows over the run), so T3a compares the arms within one job, interleaved per
-configuration, on the same windows. If the two level 5 np 1 medians differ by
-less than the spread between their windows, record that; the decision rule
-still picks the lower median, since either arm then serves equally.
+match and only `p2p_pairs` differs, the count is wrong.
 
 **R5. Sub-timer fences move cost between phases.** Each level-2 scope fences
 on exit. The phase is host code after `ff_scatter`'s fence

@@ -444,3 +444,30 @@ longer meets T3's time clause. If the design keeps an index, the arm is
 `ff_diagnostics` at 8.63 % of the step at level 5 np 1 (T2's map: 4.80 %),
 so T4 (count only on request) is likely needed whatever T3 becomes;
 ff-adapter-comm T2 — still waits on T3/T4.
+
+## Design revision: T3 and T4 after T3a
+
+**Commits:** the design-doc and log commit that carries this section (no
+code).
+
+T3a's verdict left no index under T2's 5.992 ms, so the design drops the
+index. T3 restores T2's per-evaluation `std::unordered_map` pair count
+(`769467d`'s serial loop) and deletes `buildPairIndex`, the `_pair_*`
+members, `FarFieldPairIndexBuild`, `FmmParams::pair_index_build`, the probe
+key and `ffo_pair_index_arms.flux`; `a2b7068`'s deletion of
+`parallel_p2p_pair_count` stands. Its time clause becomes "within 10 % of
+T2's median" (at most 6.591 ms at level 5 np 1), since it runs T2's code.
+T4 is unconditional: computing the count only on request is the only change
+that removes the phase from production evaluations, and its criterion now
+requires `ff_diagnostics` under `Off` below 1 % of the step at level 5 np 1.
+A hybrid (direct count on rebuild, index on `Migrate`) was considered and not
+designed: it can beat the map only on `Migrate`-dominated runs, which T4
+already relieves. Item 2, Conventions, Deliberate deviations, Build budget,
+the ordering, R3 and the T3a **Met.** paragraph were rewritten to match; R4
+(neighbour lists changing on a `Migrate`) and R6 (T3a noise) were deleted
+with the index, and the Canopy invalidation-rule reading stays in
+`## T3 (stopped …)` only.
+
+**Affects:** T3 — rewritten as above, NOT STARTED, depends on T3a; T4 —
+depends on T3 alone, no longer gated on a 1 % reading; ff-adapter-comm T2 —
+waits on T3 and T4 being DONE.
