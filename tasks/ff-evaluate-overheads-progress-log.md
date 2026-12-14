@@ -162,3 +162,88 @@ expects):
 
 **Affects:** T3 — runs; its exact `p2p_pairs` comparison is against the series
 above (same script, `ffo_diag_probe.flux t3`).
+
+## T1 review
+
+**Verdict:** Passed
+**Reviewed:** `1babc0e^..1babc0e` (code, scripts, README, `Optimizations.md`); the
+docs commit `9f22344` was read for the **Met.** paragraph and the view
+workaround.
+**Evidence:** implementing session's jobs, output read; no rebuild and no job.
+`git diff 1babc0e..HEAD -- src tests examples CMakeLists.txt cmake` is non-empty
+only through `769467d` (T2) and `a98f7bd` (ff-adapter-comm T1), both inside the
+shared install; `git diff a98f7bd..HEAD -- src tests examples CMakeLists.txt cmake scripts`
+was empty at review time.
+- `f3qx61PDhiEB` (`ffo_cap_default.flux`): COMPLETED rc 0; commit `a98f7bd`,
+  dirty 0, `exe mtime` 13:08:09; the view symlink resolves to the hash `spack
+  find` printed. A: config `m2l_op_count_cap=262144`, all three `end` lines
+  `op_cap_min=262144 fb_count_cap=0 overflow_clears_max=0`, no `exceeded cap`.
+  B: config `32768`, 36 `exceeded cap 32768` lines, `fb_count_cap`
+  1,834,924/1,836,200/1,841,005. A's `op_cap_min=262144` also settles R2's
+  routing question. All twelve clauses PASS.
+- `f3qx4UidQwy1` (`t4_fmm_vs_direct.flux 1`): rc 0, 39/39 checks on HIP; Canopy
+  reports `count_cap=262144 effective_cap=262144`.
+- The grep clause finds only Canopy-default statements. The new comments'
+  numbers match Item 1. The view symlink workaround is recorded adequately.
+
+Findings:
+1. [nit] `scripts/tuolumne/t8_cap_raise.flux:126-128` called 32768 the installed
+   default (outside T1's list; the grep does not cover `scripts/`).
+2. [nit] `scripts/tuolumne/t8b_fallback_reasons.flux:156-158`, same.
+3. [nit] `README.md:581-582` presented Canopy's 32768 as the cap in force for
+   FmmVsDirect, which runs at the `FmmParams` default (traces to the Fill in's
+   "leave it" wording).
+4. [nit] `Beatnik_Probe_FmmKeyDemand.cpp:321-322` (new comment) said the cap
+   clips demand; it clips the admitted keys and the fallback, never demand
+   (`demanded_max=46967` at cap 32768 in launch B).
+5. [nit] `Beatnik_Test_Milestone0Fmm.cpp:586-589` "the raise" lost its
+   antecedent after the heading rewrite.
+6. [follow-up, predates T1] `src/Beatnik_FarFieldInterface.hpp:975-976` named
+   only the byte budget as what the effective cap moves with.
+
+All six were fixed by the implementing session after the review, in `37a5ce2`
+(comments only; no binary rebuilt, since no compiled statement changed).
+
+**Affects:** none
+
+## T2 review
+
+**Verdict:** Passed
+**Reviewed:** `769467d^..769467d` (code); `9f22344` read as docs; `a98f7bd`
+(ff-adapter-comm T1) read only to separate its hunks — it alters no T2 line
+except comment wording.
+**Evidence:** implementing session's job `f3qx4UrCFHP5`
+(`/p/lustre5/stewartj/beatnik/ffo/diag/ffo_diag_probe.f3qx4UrCFHP5.log`), all
+177 lines; COMPLETED rc 0, commit `a98f7bd`, dirty 0, `exe mtime` 13:08:09.
+The measured binary has ff-adapter-comm T1's barriers compiled in, so at np 4
+`ff_diag_reduce` absorbs only the imbalance accumulated after `ff_rev_wait`; at
+np 1 the barriers are no-ops.
+- All 16 `[cost]` rows carry the three `ff_diag_*` keys and their `.max`,
+  non-negative, summing to at most `ff_diagnostics` (remainder ≤ 3.0 µs), and
+  `p2p_pairs`; the reducer's count check passes 4/4 per run. Medians, shares,
+  the np 4 `ff_diag_reduce.max` range and the `p2p_pairs` series were recomputed
+  and match `## T2` exactly.
+- Decision rule: 5.992 / 6.000 = 0.9987 ≥ ½ → T3 runs.
+- Failure direction: `bogus=1` exited rc 1 with `unknown key 'bogus'`; the check
+  needs both rc ≠ 0 and that literal, which only the probe's parser emits, so
+  it cannot pass falsely.
+- `--self-test` re-run: OK; the new case would fail if `DIAG_SPLIT` joined
+  `ADAPTER`.
+- Code: Fill in complete; `[cost]` push order and `mean[i]`/`max[i]` read order
+  agree; `[cost-total]` never reads the sub-phases; below level 2 the lambdas
+  reduce to the direct calls; the hoisted `p2pPairCountLocal()` is a `const`
+  read; the 9-element `MPI_Allreduce` is unconditional. No history words, no
+  whitespace-only hunks.
+
+Follow-ups, not charged to T2:
+1. `Optimizations.md:140-155` still calls the sub-timers the first step and says
+   the lookups are not where the time goes; T3, which edits that entry, should
+   restate the measured split.
+2. The Conventions row on reviews not recompiling (`tasks/ff-evaluate-overheads.md:232`)
+   and the "Reviews do not recompile" paragraph name `<impl-commits>..HEAD`;
+   under a shared install the meaningful base is the install's commit.
+
+**Affects:** T3 — the gate is clear; its `p2p_pairs` comparison is against the
+`## T2` series, and its `ff_diag_pair_count` baseline (5.992 ms at L5 np 1) was
+measured with ff-adapter-comm T1's barriers compiled in, as any build from
+HEAD carries.
