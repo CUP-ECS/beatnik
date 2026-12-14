@@ -1001,6 +1001,8 @@ deliberately wrong shift, which must fail.
 
 ### O4 — Parallelize the host operator-table build — **NOT TAKEN (O1)**
 
+**Carried by** `../canopy/tasks/multinode-comm-scaling.md` (T4, cold S4 build).
+
 **Not taken.** After O1, `ilist_s4_op_table_build` sums to 0.2–0.3 s per SMS
 run. That is 0.02–0.11 % of summed step wall (largest at L5 HIP np4,
 0.2 s of 179 s), against the 5 % trigger (log `## O1`).
@@ -1496,6 +1498,8 @@ handshake) and `parallel_p2p_pair_count`. Verified:
 
 ### O11 — Maintenance after the indexed comm plan: finalizers, the comparison build, sweep setup — **NOT STARTED**
 
+**Carried by** `../canopy/tasks/maintain-opt2.md`.
+
 **Depends on:** O6 **DONE** (O6's knob-on SMS is the baseline).
 
 **Measured (after O9).** Medians of `3 × phase / step_wall` over O9's knob-on
@@ -1602,6 +1606,8 @@ unsorted, or a reused tree that misses one moved particle.
 
 ### O10 — Downward-sweep communication and per-depth loop at np > 1 — **NOT STARTED**
 
+**Carried by** `../canopy/tasks/downward-sweep-opt2.md` (T3, exchange lists built once per `setup()`).
+
 **Depends on:** O6 and O11 **DONE**. O6's SMS rows carry this task's split;
 O11's knob-on SMS is its baseline.
 
@@ -1630,6 +1636,8 @@ and `MultiSolve` at np 1–6.
 
 ### O7 — SERIAL rank scaling — **NOT STARTED (lowest priority)**
 
+**Carried by** `tasks/ff-adapter-comm.md`.
+
 **Depends on:** T3, and every other O task resolved (DONE or NOT TAKEN).
 
 **What T3 measured** (log `## T3`). At level 4, SERIAL np4 is 3.78 s/step
@@ -1650,6 +1658,8 @@ distributor path they take on the host.
 **Exit criterion:** the common O criteria on the SERIAL rows of the SMS.
 
 ### O3 — Remove the range-guard fallback's cost — **NOT TAKEN (T3)**
+
+**Carried by** `../canopy/tasks/downward-sweep-opt2.md` (T4, widening the offset bound); device batching stays O-FB in `../canopy/tasks/opt-m2l-kernel.md`.
 
 Measured below 5 % of step wall at every level on HIP, so T3 step 3 removes it.
 - **Fallback pairs do appear along the trajectory.** `fb_range_guard` peaks
@@ -1712,6 +1722,8 @@ built-in negative case (a state perturbed past $\tau_A$), as it did at T9b.
 ---
 
 ## Phase S — scale (multi-node)
+
+**Carried by** `../canopy/tasks/multinode-comm-scaling.md`, which takes S1's NBX and partition-cost candidates and leaves S0 here.
 
 ### S0 — Scale measurement campaign — **NOT STARTED**
 

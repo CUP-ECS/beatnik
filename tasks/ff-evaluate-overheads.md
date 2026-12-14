@@ -1,0 +1,546 @@
+# Far-field evaluation overheads: the M2L op-count cap default and the diagnostics phase
+
+**Status:** NOT STARTED
+
+## Problem
+
+Two per-evaluation costs of `FarFieldSolver::evaluate`
+(`src/Beatnik_FarFieldInterface.hpp`) sit on the Beatnik side of the
+far-field adapter, and both are listed under "Far-field (FMM) evaluation" in
+[Optimizations.md](../Optimizations.md):
+
+1. **`FmmParams::m2l_op_count_cap` defaults to 32768**
+   (`src/Beatnik_Params.hpp:439`), Canopy's own `M2L_OP_COUNT_CAP`
+   (`../canopy/src/Canopy_DownwardSweep.hpp:714`). On the 483,074-vertex
+   bubble at np 4 that cap overflows on every BR evaluation: the overflowing
+   pairs take Canopy's per-pair fallback (`fb_count_cap` 1,834,924 pairs per
+   evaluation) and the cache is emptied and refilled (`overflow_clears_max` 3
+   per step), for 3.981 s/step against 2.157 s/step at a cap of 262,144
+   (steve-profiling T3, `tasks/steve-profiling-progress-log.md:367-388`). The
+   production run `lf4` printed 600 `M2L op count exceeded cap 32768`
+   warnings in 50 steps. Every production-size run that does not pass
+   `--br-fmm-m2l-op-count-cap` pays this.
+2. **The diagnostics phase (`ff_diagnostics`) costs 2–9 ms per evaluation**
+   on HIP at np 1: 2.10 % of the step at icosphere level 4 and 5.46 % at level
+   5, `ncrit 8` (`tasks/canopy_profiling.md:1398-1410`, after O9). Splitting
+   the pair count's neighbour lookups over the host threads
+   (`FmmParams::parallel_p2p_pair_count`) made the phase 10–101 % *slower*
+   (canopy_profiling O6, `tasks/canopy_profiling.md:1472-1478`), so where the
+   time goes inside the phase is unmeasured.
+
+End state: the default cap does not overflow on the production bubble; the
+diagnostics phase is split by sub-timers, its dominant part is removed, and
+both `Optimizations.md` entries are deleted.
+
+**Out of scope:**
+- Canopy-side eviction in place of the full cache clear on overflow. It is the
+  complementary route to item 1 and is designed in
+  `../canopy/tasks/downward-sweep-opt2.md`. This design changes only
+  Beatnik's default; it needs nothing from that design, and that design needs
+  nothing from this one.
+- Canopy's own `M2L_OP_COUNT_CAP` default.
+- Every other adapter phase (`ff_fwd_*`, `ff_rev_*`, the SERIAL np 4
+  slowdown): those are other `Optimizations.md` entries.
+- The `OMP_WAIT_POLICY=PASSIVE` setting (`scripts/tuolumne/runtime_env.sh:49`),
+  a likely reason the threaded pair count was slower (each region wakes 24
+  parked threads). It is not changed here; T3 deletes the threaded path
+  instead.
+
+## Approach
+
+### Item 1: a fixed default of 262,144
+
+`FmmParams::m2l_op_count_cap` defaults to **262,144** (2¹⁸). The choice and
+its reasoning:
+
+- **The measured demand grows weakly with N, so a default scaled with N is not
+  warranted.** At 2,562 vertices (icosphere level 4, `ncrit 8`) the worst
+  demanded key count is 37,846 (`Beatnik_Test_Milestone0Fmm.cpp:566-576`); at
+  483,074 vertices (`ncrit 64`) it is 57,626 at np 1 (steve-profiling T3,
+  recorded in `scripts/tuolumne/steve_profiling/profile.args:16-17`). A 189x
+  increase in N raised demand 1.5x: under `CartesianTaylor` the keys are
+  translation offsets per occupied depth, so demand follows the occupied-depth
+  count, which grows like `log N`. There is no N-model to fit, and any fixed
+  formula would be extrapolated from two points.
+- **The cache accumulates keys across trees** (it survives every evaluation
+  without an octave crossing, `FmmParams::quantize_root_half_width`), so the
+  cap must cover the accumulated peak, not one tree's demand. Over 1,000
+  sampled steps at np 4 the cache peaked at 58,302 keys under a cap of 262,144
+  with no clear (steve-profiling T5). 262,144 is the smallest power of two at
+  least 4x the worst demand measured (57,626), which is how `profile.args`
+  chose it, and it is the value every steve-profiling and steve-profiling2
+  run has used.
+- **Raising the cap costs memory only for keys actually built.** Canopy grows
+  the cache to the realized count (`_grow_m2l_op_cache`,
+  `../canopy/src/Canopy_DownwardSweep.hpp:3192-3195`) and never preallocates
+  to the cap; at order 3 a key is 3,200 B, so the measured 58,302-key peak is
+  178 MiB per rank and a full 262,144-key cache would be 800 MiB, inside the
+  2 GiB byte budget (`FmmParams::m2l_op_table_byte_budget`, 671,088 columns
+  at order 3). At orders 4 and 5 the byte budget binds first, as it does now,
+  through `m2l_effective_op_cap()`.
+- **How overflow behaves, which is what the default is avoiding.** In the
+  stage-3 merge, keys past `effective_op_cap` get op index -1 and route to the
+  per-pair fallback, with one `[Canopy] M2L op count exceeded cap` line per
+  build (`Canopy_DownwardSweep.hpp:2645-2668`, `:2985-3001`). In stage 4, if
+  the resident cache plus this tree's missing keys exceed the cap, the whole
+  cache is cleared and every key of this tree rebuilt
+  (`Canopy_DownwardSweep.hpp:3176-3190`); a cache already over the cap is
+  cleared outright (`:3164-3165`).
+
+**What it changes numerically.** A run whose demand or accumulated cache
+exceeded 32,768 moves pairs from the fallback to the table path, which is the
+same mathematics bitwise different (`Beatnik_Params.hpp:420-424`), so its
+velocities change at round-off-to-truncation level. A run that never reached
+32,768 keys is bit-identical. No test in the `regression` tier is affected:
+all five members run `--br-approximation direct`
+(`Beatnik_Test_InitialConditions.cpp:205`,
+`Beatnik_Test_DirectSolve10Steps.cpp:341`,
+`Beatnik_Test_RefineSplitEdges.cpp:282`,
+`Beatnik_Test_DynamicRemeshSplit.cpp:318`,
+`Beatnik_Test_BirkhoffRott.cpp:393`) and never construct a `FarFieldSolver`.
+The `milestone` FMM members set the cap explicitly (`kM2LOpCountCap`, 32768
+at level 3 and 65536 at level 4, `Beatnik_Test_Milestone0Fmm.cpp:488`, `:593`,
+applied at `:1089`), so they keep their overflow sets. Those members are under
+the standing `kTauA` ruling in [CLAUDE.md](../CLAUDE.md) (raise `kTauA` if
+claim A fails; never turn quantization off); nothing here re-runs them.
+`Beatnik_Probe_FmmCost` pins its own default of 65536
+(`Beatnik_Probe_FmmCost.cpp:178`) and is unaffected.
+`Beatnik_Probe_FmmKeyDemand` without `argv[2]` uses the `FmmParams` default
+and so moves to 262,144.
+
+### Item 2: measure, then index the pair count
+
+The phase (`Beatnik_FarFieldInterface.hpp:1813` to the end of `evaluate`)
+does three things before its bookkeeping:
+
+| Part | Code | What it costs, as far as reading shows |
+| --- | --- | --- |
+| `readDiagnostics` | `:963-1032`, called at `:1823` | Accessor reads (`Canopy_DownwardSweep.hpp:1346-1366`, `:1523-1571`): scalars and one by-value `std::vector<int>` of per-depth counts (`:1606-1612`). Expected negligible. |
+| `p2pPairCountLocal` | `:1461-1529`, called at `:1844` | Builds a `std::unordered_map<MortonKey, long long>` over **every** cell of the globally replicated cell list (`builder().cells()`), then one hash lookup per near-field neighbour of every owned leaf, walking `p2p_plan().neighbor_lists` (an `std::unordered_map<MortonKey, std::vector<MortonKey>>`, `../canopy/src/Canopy_CommunicationPlan.hpp:123`). |
+| `MPI_Allreduce` | `:1854`, 9 `long long` | Trivial at np 1. At np > 1 it also absorbs waiting on the slowest rank's preceding phases. |
+
+The `Optimizations.md` plan is followed: **T2 adds level-2 sub-timers and
+measures; the pair count is changed only where the sub-timers put the time.**
+The design commits now to the two changes that plan names, each gated on T2's
+numbers (see the decision rule in T2):
+
+- **T3 — index the pair count.** Replace the per-evaluation hash map with a
+  host CSR of cell *indices* into `builder().cells()`, built only when the tree
+  or the P2P plan changes, and read the counts fresh on every evaluation. The
+  counts (`CellInfo::global_count`, `../canopy/src/Canopy_TreeBuilder.hpp:125`)
+  change at every maintenance, but the keys, their positions in `cells()` and
+  the neighbour lists do not change on a `Migrate`, so the indices survive and
+  each evaluation is one sequential pass over integer arrays. `cells()` is in
+  ascending key order (`Canopy_TreeBuilder.hpp:503-504`), so the index build
+  is a binary search per key with no hash map at all.
+- **T4 — compute the count only when a caller asks** (conditional on T3 not
+  being enough). The count is the only part of the phase no caller in
+  production reads; the reduction itself must stay, because the same
+  `MPI_Allreduce` carries the round-trip check (`global[4]`, `:1856-1862`) that
+  throws on a dropped or duplicated source.
+
+`FmmParams::parallel_p2p_pair_count` exists only for this investigation
+(`Beatnik_Params.hpp:552-565`). T3 makes it meaningless (there is no lookup
+loop left to thread) and deletes it.
+
+### Build budget
+
+Waiting on binaries dominates. In spack mode one `spack install` of the dev
+env rebuilds every target, and any touch of `Beatnik_FarFieldInterface.hpp`
+or `Beatnik_Params.hpp` is a 10–11 min, 90–100 CPU-min rebuild
+(`Optimizations.md`, "Instantiate the six Canopy basis/order arms once").
+So:
+
+| Task | Installs | Jobs (all `pdebug`, dev env) |
+| --- | --- | --- |
+| T1 | 1 | `ffo_cap_default.flux` (~3 min) + `t4_fmm_vs_direct.flux 1` |
+| T2 | 1 | `ffo_diag_probe.flux` (~10 min) |
+| T3 | 1 | `ffo_diag_probe.flux` + `t4_fmm_vs_direct.flux` (ranks 1–6) |
+| T4 | 1 | `ffo_diag_probe.flux` + `t4_fmm_vs_direct.flux 1` |
+
+Rules (Conventions repeats them as checkable rows):
+- **One install per task**, after the task's last code commit. T1 and T2 are
+  independent; a session implementing both may verify both from one install,
+  with separate commits per task.
+- **Header-only rebuild caveat** (`systems/tuolumne/claude.md` §3): before the
+  install, `touch` the consumer `.cpp` of every binary the task runs —
+  `examples/02_adaptive_mesh_bubble/profile_bubble.cpp`,
+  `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`,
+  `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp` — and confirm in each job
+  log that `exe mtime` is later than the task's last code commit.
+- **No task runs the `regression` gate**: no gate member reaches the changed
+  code (all five run `--br-approximation direct`, see Item 1). **No task runs
+  the `milestone` tier**: it takes hours, and T1 and T3 do not change its
+  members' numerics (explicit caps; an exact integer count). T1 and T4 edit
+  milestone sources (comments; a request line), and the one install proves
+  they compile.
+- **No task builds anything to learn whether a failure predates it.** Read
+  `Known_issues.md` and the log, record the failure, and stop for the user if
+  that does not settle it.
+- **Reviews reuse the implementing session's binaries and job outputs.** A
+  reviewing session does not rebuild unless
+  `git diff <last implementing commit>..HEAD -- src tests examples CMakeLists.txt cmake`
+  is non-empty; the commits and job IDs are on the log's `**Commits:**` and
+  `**Jobs:**` lines, and the job logs are the evidence.
+
+### Conventions
+
+| Convention | Why | Check |
+| --- | --- | --- |
+| Build only with `spack install` in the dev env (`~/spack_envs/tuolumne_beatnik`); never `cmake`/`make`, never the production or profiling env | The checkout is spack mode; the profiling env may hold queued steve-profiling2 jobs, and reinstalling an env under a live job SIGBUSes it | `BEATNIK_ENV_DRY_RUN=1 source scripts/lib/beatnik_env.sh` reports `spack`; the log's install line names the dev env |
+| One install per task; touch the run binaries' `.cpp` first; job logs show `exe mtime` after the last code commit | Build budget above | Log `**Jobs:**` lines; `exe mtime` lines in the job logs |
+| A reviewing session does **not** recompile when `git diff <impl-commits>..HEAD -- src tests examples CMakeLists.txt cmake` is empty; it re-reads the recorded job logs instead. It recompiles only when that diff is non-empty | Builds are the bottleneck; an unchanged tree reproduces the same binary | The review section quotes the diff command and its (empty) output |
+| New batch scripts source `scripts/lib/beatnik_env.sh` first, resolve binaries with `beatnik_exe`, refuse `BEATNIK_USE_PROD=1`, and carry the BSD-3-Clause header block | CLAUDE.md; the jobs measure the dev build (level-2 timers) | `head -20` shows the header; `grep -n 'beatnik_exe\|BEATNIK_USE_PROD' scripts/tuolumne/ffo_*.flux` |
+| Jobs are submitted with `flux batch` from the login node; nothing is launched interactively | `flux run` on a login node blocks forever | Log `**Jobs:**` lines carry flux job IDs |
+| Timer keys are `static constexpr const char*` constants in `src/Profiling.hpp` named `TIMER_FF_DIAG_*`, strings `ff_diag_*`, timed with `BEATNIK_SCOPED_TIMER_DETAILED` (level 2) | Matches the ten `ff_*` phases (`src/Profiling.hpp:69-79`) | `grep -n 'ff_diag_' src/Profiling.hpp src/Beatnik_FarFieldInterface.hpp` |
+| The `ff_diag_*` keys are sub-phases: listed in `fmm_phase_entries()` at indent 2 under "Diagnostics", **not** added to the probe's `kFfPhases` (which tile `ff_evaluate_total`) nor to the reducer's `ADAPTER` tuple | Adding them there double-counts the phase in every share | `grep -n 'ff_diag' tests/regression_tests/Beatnik_Probe_FmmCost.cpp tests/regression_tests/fmm_profile_reduce.py`, read against `kFfPhases` and `ADAPTER` |
+| The 9-element `MPI_Allreduce` runs on every rank on every evaluation, whatever T4's setting; any branch on the request setting is on `FmmParams`, which every rank holds identically | A collective behind a rank-dependent branch deadlocks | By reading: no `MPI_` call inside a branch on a local quantity in the diagnostics phase |
+| The pair-count index cache is host `std::vector<int>` (and `std::vector<Canopy::MortonKey>` for its check); no Kokkos View, no kernel, no `deep_copy` | The inputs (`cells()`, `neighbor_lists`) are host containers; device traffic would be pure cost | `git diff` of the task shows no `Kokkos::View`, `KOKKOS_LAMBDA` or `parallel_` in `p2pPairCountLocal` |
+| Fail loudly: a cached index whose `cells()[idx].key` no longer equals its stored key throws `std::runtime_error` naming `FarFieldSolver`; `cells()` not ascending at index build throws | A stale index gives a plausible wrong count, the number every accuracy claim carries | `grep -n 'runtime_error' src/Beatnik_FarFieldInterface.hpp` near the cache code |
+| An unrequested pair count (T4) reports `global_p2p_pair_count == -1` and `p2p_pair_fraction` a quiet NaN, documented on the declarations | NaN fails every `<`/`>` bound check, so a reader that forgot to request fails rather than passes; -1 is not a count | By reading the two declarations and their assignment |
+| Comments say what the code does now; no history words | CLAUDE.md | `git diff -U0 \| grep -nE 'used to\|previously\|no longer\|is gone\|the old'` prints nothing |
+| No formatter; untouched lines stay byte-identical | CLAUDE.md | The diff contains no whitespace-only hunks |
+| The task that implements an optimization deletes its `Optimizations.md` entry in the same change; README rows for a changed default or a deleted knob change in the same change | CLAUDE.md | `grep -n 'm2l_op_count_cap\|diagnostics phase' Optimizations.md`; `grep -n 'parallel_p2p_pair_count\|32768' README.md` |
+| Units, signs, sentinels and per-rank/global scope are stated on each new or changed declaration | They are not recoverable from code | By reading |
+
+### Deliberate deviations
+
+- **Beatnik's default cap differs from Canopy's.** Canopy keeps 32768
+  (`Canopy_DownwardSweep.hpp:714`); Beatnik's `FmmParams` carries its own
+  member, so the two may differ, and the sheet geometry Beatnik runs is what
+  the 262,144 measurement is of.
+- **`scripts/tuolumne/steve_profiling/profile.args` keeps its explicit
+  `--br-fmm-m2l-op-count-cap 262144`.** Measurement configurations pin every
+  value they depend on, as the probes do; the line is redundant with the new
+  default, not wrong.
+- **The pair count is indexed, not threaded.** The parallel lookup was
+  measured slower (O6). The index cache removes the lookups rather than
+  spreading them.
+
+## Current state
+
+- `FmmParams::m2l_op_count_cap = 32768` (`src/Beatnik_Params.hpp:439`),
+  documented at `:411-438`; the same 32768 is named in comments at
+  `Beatnik_Params.hpp:280`, `:397`, and `Beatnik_FarFieldInterface.hpp:210`,
+  `:312`, `:338`; in example 02's help text
+  (`examples/02_adaptive_mesh_bubble/InputFile.hpp:1175-1177`); in README
+  rows `README.md:467`, `:508`, `:509`, `:513`; in
+  `Beatnik_Probe_FmmKeyDemand.cpp:115-118` and `:319`; in the milestone
+  test's comments `Beatnik_Test_Milestone0Fmm.cpp:484-488`, `:566-590`,
+  `:1086-1089` (which call 65536 "raised above `FmmParams`' 32768 default");
+  and as the expected default in `scripts/tuolumne/t7_cap_knob.flux:32`,
+  `:51`, `:251`.
+- `profile_bubble` (`examples/02_adaptive_mesh_bubble/profile_bubble.cpp`)
+  prints a `### BEATNIK_PROFILE config` line carrying `m2l_op_count_cap=` and,
+  per sample, `op_cap_min=`, `overflow_clears_max=`, `fb_count_cap=`
+  (`:50-72`); stderr carries Canopy's `exceeded cap` line on overflow.
+  `scripts/tuolumne/steve_profiling/` and `sp_run.flux` run it from the
+  **profiling** env; nothing runs it from the dev env.
+- The production bubble checkpoint is
+  `/p/lustre5/stewartj/beatnik/rb/restart/split4/checkpoint_t00003p000000_step0002001.h5`
+  (483,074 vertices). A 3-step np 4 restart of it took 25.7 s wall
+  (`verify_np04`, steve-profiling T3), with args
+  `/p/lustre5/stewartj/beatnik/sp/stage/t3_verify.args`.
+- `ff_diagnostics` is one timer over the whole phase
+  (`Beatnik_FarFieldInterface.hpp:1816`); there are no sub-timers. Level-2
+  timers fence on exit (`src/Profiling.hpp:126-131`).
+- `p2pPairCountLocal` (`Beatnik_FarFieldInterface.hpp:1483-1529`) builds the
+  hash map on every call and has a threaded branch under
+  `FmmParams::parallel_p2p_pair_count` (default `false`,
+  `Beatnik_Params.hpp:552-565`, whose comment points at a README "Future
+  Optimizations" section that does not exist). A neighbour or target key
+  absent from `cells()` contributes zero.
+- `Beatnik_Probe_FmmCost` accepts `parallel_p2p_pair_count=` (`:67-68`,
+  `:330`, `:449-456`, `:480`, `:532`, echoed at `:765`, `:777`); README row
+  `README.md:518` documents the knob. It prints `p2p_frac` with `%.9g`
+  (`:661-665`, `:953`), too few digits to compare two counts exactly; it does
+  not print the integer count.
+- `_diagnostics.maintenance` is set before the diagnostics phase: `Setup` at
+  `:1665`, the `autoMaintain` result at `:1644`.
+- Readers of `global_p2p_pair_count` / `p2p_pair_fraction`:
+  `examples/02_adaptive_mesh_bubble/profile_bubble.cpp`,
+  `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`,
+  `Beatnik_Probe_FmmKeyDemand.cpp`, `Beatnik_Test_FmmScan.cpp`,
+  `Beatnik_Test_Milestone0Fmm.cpp`, `Beatnik_Test_Milestone0FmmL4.cpp`,
+  `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp` (found by
+  `grep -rn 'p2p_pair_fraction\|global_p2p_pair_count' src tests examples`).
+
+Not read, deliberately: Canopy's `Solver::migrate`/`auto_maintain` bodies
+under `AdmissibleTopology`. T3 opens them (step 1) to confirm the index
+cache's invalidation rule; no earlier task depends on them.
+
+## Progress log
+
+Session record: [ff-evaluate-overheads-progress-log.md](ff-evaluate-overheads-progress-log.md).
+Consult it before implementing a task, changing a signature, or reopening a
+question this design treats as settled.
+
+> Each task is reviewed with `review-task` before any task that depends on it
+> starts. A task is ready to build on when it is marked **DONE** and the log has
+> a `## <ID> review` section whose verdict is `Passed`. The document's status
+> becomes COMPLETE only when a `review-task` sweep of the whole feature passes.
+
+**Reviews do not recompile unchanged code.** A reviewing session runs
+`git diff <last implementing commit>..HEAD -- src tests examples CMakeLists.txt cmake`.
+If it is empty, the review judges the exit criterion from the job logs on the
+task's `**Jobs:**` line and the binaries the implementing session built, and
+runs no install and no job. It installs and re-runs only the task's own jobs
+when that diff is non-empty.
+
+## Task sequence
+
+### T1 — Default `FmmParams::m2l_op_count_cap` to 262,144 — **NOT STARTED**
+**Depends on:** none.
+**Fill in:**
+- `src/Beatnik_Params.hpp:439` → `int m2l_op_count_cap = 262144;` and the
+  member's comment `:411-438`: state the default, the measured demands and
+  accumulated peak (Item 1), and that Canopy's own default is 32768. Rewrite
+  `:280` and `:397` to name `m2l_op_count_cap` rather than "the 32768-key
+  cap", with the byte-budget factor recomputed (671,088 / 262,144 = 2.56).
+- `src/Beatnik_FarFieldInterface.hpp:210`, `:312`, `:338`: name
+  `FmmParams::m2l_op_count_cap` instead of "Canopy's 32768-key cap".
+- `examples/02_adaptive_mesh_bubble/InputFile.hpp:1177`: `(262144)`.
+- `README.md:467`, `:508`, `:509`, `:513` (the 32768 figures and the "1.150x
+  this default" / "already past this member's default cap" sentences). Read
+  `:581` and leave it if it names Canopy's own cap.
+- `tests/regression_tests/Beatnik_Probe_FmmKeyDemand.cpp:115-118`, `:319`.
+- `tests/regression_tests/Beatnik_Test_Milestone0Fmm.cpp:484-488`, `:566-590`,
+  `:1086-1089`: comments only, restated as "level 3 pins 32768 and level 4
+  pins 65536, both below the `FmmParams` default"; `kM2LOpCountCap` values
+  unchanged.
+- `scripts/tuolumne/t7_cap_knob.flux:32`, `:51`, `:251`: the expected default
+  becomes 262144.
+- New `scripts/tuolumne/ffo_cap_default.flux`: one node, `-q pdebug`,
+  `-t 15m`, dev env. Two `profile_bubble` launches at np 4, each restarting
+  from the split4 checkpoint with `t3_verify.args` (3 steps) read from
+  `/p/lustre5/stewartj/beatnik/sp/stage/`, minus its
+  `--br-fmm-m2l-op-count-cap 262144`: launch **A** adds nothing; launch **B**
+  adds `--br-fmm-m2l-op-count-cap 32768`. Shape from `sp_run.flux` (launch
+  line, binding, `restarted from` mark) but resolving `profile_bubble` with
+  `beatnik_exe` from the dev env. Output under
+  `/p/lustre5/stewartj/beatnik/ffo/T1/`.
+- `Optimizations.md`: delete "Raise `FmmParams::m2l_op_count_cap`'s default
+  for production-size meshes".
+
+**Removes:** every statement that `FmmParams`' default is 32768 (list above);
+the `Optimizations.md` entry.
+**Reference:** Item 1; Canopy overflow behaviour at
+`../canopy/src/Canopy_DownwardSweep.hpp:2645-2668`, `:3160-3195`.
+**Do:**
+1. Edit, commit, `touch` the three consumer `.cpp`, one `spack install`.
+2. Submit `ffo_cap_default.flux` and `t4_fmm_vs_direct.flux 1`.
+
+**Exit criterion:** in the `ffo_cap_default.flux` log, launch **A**'s
+`### BEATNIK_PROFILE config` line reads `m2l_op_count_cap=262144`, its `end`
+lines read `fb_count_cap=0` and `overflow_clears_max=0`, and its output has no
+`exceeded cap` line; launch **B**'s config reads `m2l_op_count_cap=32768`, it
+prints `exceeded cap 32768`, and its `fb_count_cap` is non-zero (the failure
+direction: the explicit option still binds, so A's clean run is the default
+and not a broken cap). `t4_fmm_vs_direct.flux 1` exits 0 on HIP.
+`grep -rn '32768' src examples README.md` shows only statements about
+Canopy's own default or the milestone pins.
+
+### T2 — Split `ff_diagnostics` with level-2 sub-timers and measure it — **NOT STARTED**
+**Depends on:** none.
+**Fill in:**
+- `src/Profiling.hpp`: constants `TIMER_FF_DIAG_READ = "ff_diag_read"`,
+  `TIMER_FF_DIAG_PAIR_COUNT = "ff_diag_pair_count"`,
+  `TIMER_FF_DIAG_REDUCE = "ff_diag_reduce"` after `TIMER_FF_DIAGNOSTICS`
+  (`:79`); three rows at indent 2 after "Diagnostics" in
+  `fmm_phase_entries()` (`:165-179`); the level comment (`:28-31`) names them.
+- `src/Beatnik_FarFieldInterface.hpp`, diagnostics phase (`:1813-1855`): a
+  scope around `readDiagnostics` (`:1823`); hoist `p2pPairCountLocal()` out of
+  the `local[9]` initializer into a `const long long` computed in its own
+  scope; a scope around the `MPI_Allreduce` (`:1854`). Behaviour unchanged.
+- `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`: a `kFfDiagSubphases`
+  list beside `kFfPhases` (`:185-190`), emitted per evaluation (mean and
+  `.max`) in `[cost]` rows by the same loops as `kFfPhases` (`:867-930`),
+  absent from `[cost-total]`'s share list; and a `p2p_pairs` key (the integer
+  `global_p2p_pair_count` of the window's last evaluation) beside `p2p_frac`
+  (`:953`). Header doc (`:85-115`) names both.
+- `tests/regression_tests/fmm_profile_reduce.py`: a `DIAG_SPLIT` tuple of the
+  three keys beside `ADAPTER` (`:607`), outside it, and a `--self-test` case
+  (`self_test`, `:695`) showing a row with the keys reduces to the same
+  adapter sum as one without.
+- New `scripts/tuolumne/ffo_diag_probe.flux`: one node, `-q pdebug`,
+  `-t 20m`, dev env, shape from `scripts/tuolumne/cprof_knob_arms.flux`.
+  `Beatnik_Probe_FmmCost` on HIP at (level 4, np 1), (level 5, np 1),
+  (level 4, np 4), (level 5, np 4), each `120 40` (steps, sample_every) with
+  `ncrit=8 order=3 mac_theta=0.3 m2l_op_count_cap=65536` passed explicitly, and
+  one `bogus=1` launch that must exit non-zero naming `bogus`. Its first
+  argument is a run label (`run=<label>_L<l>_np<n>`), so T3 and T4 re-run the
+  same script. Estimated wall under 10 min (level 5 np 1 is about 0.33 s/step
+  from O9's shares).
+
+**Removes:** nothing.
+**Reference:** the phase table in Item 2; O6's probe-key pattern
+(`tasks/canopy_profiling.md:1424-1446`).
+**Do:**
+1. Edit, commit, `python3 tests/regression_tests/fmm_profile_reduce.py --self-test`,
+   `touch` the probe `.cpp`, one `spack install`.
+2. Submit `ffo_diag_probe.flux t2`; reduce with
+   `fmm_profile_reduce.py --format probe <log>`.
+3. Record in the log, per run, the medians over `[cost]` rows after step 1 of
+   `ff_diagnostics` and each `ff_diag_*` (ms per evaluation and share of the
+   step as `3 × phase / step_wall`), the remainder
+   `ff_diagnostics − Σ ff_diag_*`, and the `p2p_pairs` series (T3 compares
+   against it).
+4. Apply the **decision rule** and record the verdict:
+   - `ff_diag_pair_count` is at least half of `ff_diagnostics` at level 5
+     np 1 → T3 runs.
+   - Otherwise T3 does not apply as written. Record which part holds the time
+     and stop for a design change (`design-doc-writer` adds the task that
+     targets it); T3 and T4 stay NOT STARTED.
+   - `ff_diag_reduce` at np 4 is reported as synchronization on earlier
+     phases, not as diagnostics work, and does not count toward either branch.
+
+**Exit criterion:** `fmm_profile_reduce.py --self-test` prints `self-test: OK`;
+the `ffo_diag_probe.flux t2` log has the `bogus=1` launch exiting non-zero with
+a message naming `bogus`, and every `[cost]` row of the four runs carries the
+three `ff_diag_*` keys with non-negative values (not the `-1` sentinel) whose
+sum does not exceed `ff_diagnostics`, plus a `p2p_pairs` key; the log records
+the split and the decision-rule verdict.
+
+### T3 — Index the near-field pair count; delete the threaded path — **NOT STARTED**
+**Depends on:** T2 (and T2's verdict: "T3 runs").
+**Fill in:**
+- `src/Beatnik_FarFieldInterface.hpp`, `FarFieldSolver`:
+  - private members (host): `std::vector<int> _pair_target_cell` (index into
+    `builder().cells()` of each owned leaf whose key is in `cells()`),
+    `std::vector<int> _pair_source_offsets` (CSR, size targets + 1),
+    `std::vector<int> _pair_source_cell`, `std::vector<Canopy::MortonKey>
+    _pair_target_key` and `_pair_source_key` (the key each index was built
+    for, for the check), `std::size_t _pair_cells_size` and
+    `_pair_neighbor_lists_size` (the sizes they were built from), and
+    `bool _pair_index_valid = false`;
+  - `p2pPairCountLocal()` (`:1461-1529`): rebuild the index when
+    `!_pair_index_valid`, when `_diagnostics.maintenance` is not
+    `Maintenance::Migrate`, or when `cells().size()` or
+    `neighbor_lists.size()` differs from the stored size. The rebuild checks
+    `cells()` is ascending by key (throw if not), and maps each key by
+    `std::lower_bound`; a key absent from `cells()` is dropped exactly as the
+    hash path skips it. The count is then
+    `Σ_t n[target_t] · Σ_{s ∈ t} n[source_s]` over the arrays, with
+    `n[i] = cells()[i].global_count`, checking in the same loop that
+    `cells()[idx].key` equals the stored key (throw on mismatch: the
+    invalidation rule is wrong). Doc comment rewritten for the new cost model;
+    the "several hundred thousand hash lookups" and threading sentences go.
+- `src/Beatnik_Params.hpp`: delete `parallel_p2p_pair_count` (`:552-565`).
+- `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`: delete the
+  `parallel_p2p_pair_count` key (`:67-68`, `:330`, `:449-456`, the accepted
+  list `:480`, `:532`, the header echo `:765`, `:777`).
+- `README.md:518`: delete the row.
+- `Optimizations.md`: in "Find and cut the cost of the far-field adapter's
+  diagnostics phase", delete the per-evaluation-map sub-option; if T3's job
+  puts `ff_diagnostics` under 1 % of the step at level 5 np 1, delete the
+  whole entry (T4 is then not needed; mark it so in the log).
+
+**Removes:** the per-evaluation `std::unordered_map` in `p2pPairCountLocal`;
+its threaded `Kokkos::parallel_reduce` branch; `FmmParams::parallel_p2p_pair_count`
+and its comment; the probe key and its echo; README row `:518`; the
+`Optimizations.md` text above.
+**Reference:** `p2pPairCountLocal` (`:1483-1529`) for the exact terms and the
+skip semantics; `Canopy_TreeBuilder.hpp:413` (`cells()`), `:503-504` (key
+order); `Canopy_CommunicationPlan.hpp:123` (`neighbor_lists`).
+**Do:**
+1. **First, read** `../canopy/src/Canopy_Solver.hpp`'s `migrate()` and
+   `auto_maintain()` under both `ExactTopology` and `AdmissibleTopology`
+   (and `TreeBuilder::rebin` where `Migrate` calls it) and confirm a
+   `Migrate` leaves the keys and order of `cells()` and the content of
+   `p2p_plan().neighbor_lists` unchanged. Record the file:line evidence in the
+   log. If a policy's `Migrate` can change either, also rebuild on every
+   evaluation under that policy (`FmmParams::maintain_policy`), and record it.
+2. Implement, commit, `touch` the consumer `.cpp`, one `spack install`.
+3. Submit `ffo_diag_probe.flux t3` and `t4_fmm_vs_direct.flux` (ranks 1–6:
+   the count is a cross-rank sum, and odd counts change the decomposition).
+
+**Exit criterion:** `p2p_pairs` in every `[cost]` row of `ffo_diag_probe.flux t3`
+equals T2's row for the same run and step exactly, over windows whose
+`maint_*` counts include at least one non-`Migrate` evaluation (so a rebuild
+was exercised, and a stale cache would show as a mismatch or a thrown
+`FarFieldSolver` error); `ff_diag_pair_count` at level 5 np 1 is below T2's
+median, with both medians in the log; `t4_fmm_vs_direct.flux` exits 0 at
+ranks 1–6 on HIP; `grep -rn parallel_p2p_pair_count src tests examples README.md`
+prints nothing.
+
+### T4 — Compute the pair count only on request — **NOT STARTED** (conditional)
+**Depends on:** T3, and T3's log showing `ff_diagnostics` at or above 1 % of
+the HIP step (`3 × phase / step_wall`, median) at level 5 np 1. If it is
+below, T3 deletes the `Optimizations.md` entry and this task is closed as not
+needed in the log.
+**Fill in:**
+- `src/Beatnik_Types.hpp`, beside `FarFieldBasis` (`:189`):
+  `enum class FarFieldPairCount { Off, EveryEvaluation };`.
+- `src/Beatnik_Params.hpp`, `FmmParams`: `FarFieldPairCount p2p_pair_count =
+  FarFieldPairCount::Off;` with a comment naming what `Off` reports.
+- `src/Beatnik_FarFieldInterface.hpp`: under `Off`, skip
+  `p2pPairCountLocal()` and contribute 0 to its `local[]` slot; after the
+  reduction publish `global_p2p_pair_count = -1` and `p2p_pair_fraction =
+  std::numeric_limits<double>::quiet_NaN()`. The `MPI_Allreduce` is
+  unchanged. Under `Off` the index cache is not built. The two declarations
+  (`:288-296`) document the sentinels.
+- Each reader sets `p2p_pair_count = FarFieldPairCount::EveryEvaluation` on
+  the `FmmParams` it builds: `profile_bubble.cpp`, `Beatnik_Probe_FmmCost.cpp`
+  (`:523-532`), `Beatnik_Probe_FmmKeyDemand.cpp` (`:319-329`),
+  `Beatnik_Test_FmmScan.cpp`, `Beatnik_Test_Milestone0Fmm.cpp`
+  (`makeFmmParams`, `:1081-1090`; `Milestone0FmmL4.cpp` shares it — confirm
+  by reading), `Beatnik_Test_FmmVsDirect.cpp` (`makeFmmParams`, `:466`).
+  Re-run the reader `grep` from Current state first; a new hit is a reader.
+- `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp`: one added check: a solver
+  built with `Off` reports `global_p2p_pair_count == -1` and a NaN
+  `p2p_pair_fraction` after one evaluation, and its velocities equal the
+  `EveryEvaluation` solver's bit for bit.
+- README: a `p2p_pair_count` row in the FMM tunables table.
+- `Optimizations.md`: delete the diagnostics-phase entry.
+
+**Removes:** the `Optimizations.md` entry.
+**Reference:** Item 2; the sentinel handling for the fallback breakdown
+(`:1825-1880`) is the pattern for an unavailable global field.
+**Do:** check every reader's comparison on these fields by reading: each must
+fail on NaN (a plain `<`, `<=`, `>` or `>=` does; a negated comparison does
+not). One install; submit `ffo_diag_probe.flux t4` and
+`t4_fmm_vs_direct.flux 1`.
+
+**Exit criterion:** `t4_fmm_vs_direct.flux 1` exits 0 on HIP, including the new
+`Off` check (sentinels reported, velocities bit-identical); `ffo_diag_probe.flux t4`
+`[cost]` rows show `p2p_pairs` equal to T3's (the probe requests the count) and
+`ff_diag_pair_count` present; the log records `ff_diagnostics`' level-5 np 1
+median under `Off`, measured by one extra launch of the probe with
+`p2p_pair_count` left `Off` (a probe key `p2p_pair_count=<0|1>` added for it,
+echoed in the header).
+
+## Known risks
+
+**R1. The dev env is rebuilt by another session between install and job.**
+Presents as `exe mtime` in the job log later than expected, or results from
+someone else's code. The `exe mtime` and `commit` lines in each job log are
+the check; if they disagree with the task's commits, reinstall and resubmit.
+
+**R2. T1's launch A still overflows.** Possible only if the 3-step window
+already exceeds 262,144 keys, which contradicts the 58,302 measured peak.
+Distinguish a real demand rise (the `end` line's `demanded_max` above
+262,144) from the default not reaching Canopy (`op_cap_min` still 32768 with
+`m2l_op_count_cap=262144` in the config): the second is a routing bug in
+`buildConfig` (`Beatnik_FarFieldInterface.hpp:1176`), not a demand problem.
+
+**R3. The probe's trajectory is not reproducible across jobs at np 4.**
+T3's exact `p2p_pairs` comparison assumes the same tree at the same step in
+two jobs. O6 found `[acc]` bit-identical across jobs at every state, np 4
+included (`tasks/canopy_profiling.md:1484`), so a mismatch is presumed a
+cache bug. To tell them apart: if level 4 np 1 matches and only np 4
+differs, compare `particles` and `m2l_pairs` in the same rows — if those
+differ too, the trajectory moved and the pair count is not at fault; if they
+match and only `p2p_pairs` differs, the cache is wrong.
+
+**R4. A `Migrate` changes the neighbour lists under some policy.** T3's key
+check catches changed cell keys but not a changed neighbour list of equal
+size. T3 step 1 settles this by reading; if it cannot be settled, rebuild on
+every evaluation under the policy in doubt (the cost then is one
+binary-search pass, still no hash map).
+
+**R5. Sub-timer fences move cost between phases.** Each level-2 scope fences
+on exit. The phase is host code after `ff_scatter`'s fence
+(`Beatnik_FarFieldInterface.hpp:1806`), so the added fences should find no
+device work; a remainder `ff_diagnostics − Σ ff_diag_*` above about 10 % of
+the phase is the sign that something else is being timed, and is recorded,
+not hidden.
