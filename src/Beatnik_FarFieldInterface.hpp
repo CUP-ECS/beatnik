@@ -187,6 +187,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <vector>
 
 namespace Beatnik
@@ -1537,12 +1538,19 @@ class FarFieldSolver
      * @brief Resolve every target and neighbour key of `neighbors` to its
      * position in `cells`, for `p2pPairCountLocal`.
      *
+     * `FmmParams::pair_index_build` selects how each key is resolved.
+     * `HashMap` fills a local `std::unordered_map` from key to position in
+     * one pass over `cells`, then does one lookup per key. `FlatKeys` copies
+     * `cells`' keys into `_pair_flat_keys` in one pass, then does one
+     * `std::lower_bound` per key over that contiguous array. Both give the
+     * same positions, so the index and the count are identical either way.
+     *
      * `cells` must be in strictly ascending key order (Canopy's
      * `TreeBuilder::build` leaves it so); otherwise this throws
-     * `std::runtime_error`, because a binary search over an unordered list
-     * resolves keys to wrong cells without any other sign. A key absent from
-     * `cells` is dropped: a target with all its neighbours, a neighbour
-     * alone. Host only.
+     * `std::runtime_error` under either strategy, because a binary search
+     * over an unordered list resolves keys to wrong cells without any other
+     * sign. A key absent from `cells` is dropped: a target with all its
+     * neighbours, a neighbour alone. Host only.
      */
     template <class CellList, class NeighborLists>
     void buildPairIndex( const CellList& cells, const NeighborLists& neighbors )
@@ -1556,14 +1564,32 @@ class FarFieldSolver
                     std::to_string( i ) +
                     "; the near-field pair-count index needs it to "
                     "binary-search keys" );
+        const bool use_hash =
+            _params.pair_index_build == FarFieldPairIndexBuild::HashMap;
+        std::unordered_map<Canopy::MortonKey, int> position;
+        _pair_flat_keys.clear();
+        if ( use_hash )
+        {
+            position.reserve( cells.size() );
+            for ( std::size_t i = 0; i < cells.size(); ++i )
+                position.emplace( cells[i].key, static_cast<int>( i ) );
+        }
+        else
+        {
+            _pair_flat_keys.reserve( cells.size() );
+            for ( const auto& c : cells )
+                _pair_flat_keys.push_back( c.key );
+        }
         auto find = [&]( const Canopy::MortonKey key ) {
-            const auto it = std::lower_bound(
-                cells.begin(), cells.end(), key,
-                []( const auto& c, const Canopy::MortonKey k ) {
-                    return c.key < k;
-                } );
-            return ( it != cells.end() && it->key == key )
-                       ? static_cast<int>( it - cells.begin() )
+            if ( use_hash )
+            {
+                const auto it = position.find( key );
+                return it != position.end() ? it->second : -1;
+            }
+            const auto it = std::lower_bound( _pair_flat_keys.begin(),
+                                              _pair_flat_keys.end(), key );
+            return ( it != _pair_flat_keys.end() && *it == key )
+                       ? static_cast<int>( it - _pair_flat_keys.begin() )
                        : -1;
         };
 
@@ -2047,6 +2073,14 @@ class FarFieldSolver
     std::vector<int> _pair_source_cell;
     std::vector<Canopy::MortonKey> _pair_target_key;
     std::vector<Canopy::MortonKey> _pair_source_key;
+
+    /// Under `FarFieldPairIndexBuild::FlatKeys`: the keys of
+    /// `TreeBuilder::cells()` in its order (ascending), copied by the last
+    /// `buildPairIndex` and binary-searched by it; host-side, rank-local, one
+    /// entry per cell of the globally replicated list. A member so that a
+    /// rebuild reuses its allocation. Empty under `HashMap`, and read only
+    /// inside `buildPairIndex`.
+    std::vector<Canopy::MortonKey> _pair_flat_keys;
 
     /// Sizes of `cells()` and of `neighbor_lists` the index was built from;
     /// either differing forces a rebuild.

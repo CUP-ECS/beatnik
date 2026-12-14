@@ -64,6 +64,11 @@
  *                           `FmmParams::forward_route_from_reverse`, default
  *                           the `FmmParams` default; a measurement passes it
  *                           explicitly (canopy_profiling O6)
+ *     pair_index_build=<hash|flat>
+ *                           `FmmParams::pair_index_build` (`HashMap` or
+ *                           `FlatKeys`), default the `FmmParams` default; a
+ *                           measurement passes it explicitly
+ *                           (ff-evaluate-overheads T3a)
  *     canopy_report=<0|1>   Canopy's own timing tables and diagnostic lines,
  *                           default 0 (off, through
  *                           `Canopy::Profiling::set_reporting`)
@@ -335,6 +340,8 @@ struct Options
     bool dense_key_classify = Beatnik::FmmParams{}.dense_key_classify;
     bool forward_route_from_reverse =
         Beatnik::FmmParams{}.forward_route_from_reverse;
+    Beatnik::FarFieldPairIndexBuild pair_index_build =
+        Beatnik::FmmParams{}.pair_index_build;
     int canopy_report = 0;
     std::string run;
 };
@@ -453,6 +460,19 @@ Options parseOptions( int argc, char* argv[] )
                     "0 or 1" );
             o.forward_route_from_reverse = q != 0;
         }
+        else if ( key == "pair_index_build" )
+        {
+            if ( val == "hash" )
+                o.pair_index_build = Beatnik::FarFieldPairIndexBuild::HashMap;
+            else if ( val == "flat" )
+                o.pair_index_build =
+                    Beatnik::FarFieldPairIndexBuild::FlatKeys;
+            else
+                throw std::invalid_argument(
+                    "Beatnik_Probe_FmmCost: pair_index_build must be hash or "
+                    "flat, got '" +
+                    val + "'" );
+        }
         else if ( key == "canopy_report" )
         {
             o.canopy_report = parseInt( key, val );
@@ -475,7 +495,8 @@ Options parseOptions( int argc, char* argv[] )
                 "'. Accepted: ncrit, order, mac_theta, m2l_op_count_cap, "
                 "quantize_root_half_width, device_op_table_assembly, "
                 "indexed_comm_plan, dense_key_classify, "
-                "forward_route_from_reverse, canopy_report, run." );
+                "forward_route_from_reverse, pair_index_build, "
+                "canopy_report, run." );
     }
     if ( o.ncrit < 1 || o.m2l_op_count_cap < 0 || !( o.mac_theta > 0.0 ) )
         throw std::invalid_argument(
@@ -526,6 +547,7 @@ Beatnik::SolverParams makeParams( const Options& o )
     p.fmm.indexed_comm_plan = o.indexed_comm_plan;
     p.fmm.dense_key_classify = o.dense_key_classify;
     p.fmm.forward_route_from_reverse = o.forward_route_from_reverse;
+    p.fmm.pair_index_build = o.pair_index_build;
 
     p.time.steps = o.steps;
     p.time.dt = 0.003;
@@ -758,7 +780,7 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
                      "quantize_root_half_width=%d "
                      "device_op_table_assembly=%d indexed_comm_plan=%d "
                      "dense_key_classify=%d forward_route_from_reverse=%d "
-                     "canopy_report=%d "
+                     "pair_index_build=%s canopy_report=%d "
                      "beatnik_ff_timers=%d canopy_timers=%d "
                      "canopy_profiling_level=%d canopy_hash=%s\n",
                      run.c_str(), opt.level, want_vertices, comm_size,
@@ -770,6 +792,10 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
                      opt.indexed_comm_plan ? 1 : 0,
                      opt.dense_key_classify ? 1 : 0,
                      opt.forward_route_from_reverse ? 1 : 0,
+                     opt.pair_index_build ==
+                             Beatnik::FarFieldPairIndexBuild::HashMap
+                         ? "hash"
+                         : "flat",
                      opt.canopy_report,
                      kHaveFfTimers ? 1 : 0, kHaveCanopyTimers ? 1 : 0,
                      kCanopyLevel, canopy_hash.c_str() );

@@ -573,6 +573,14 @@ struct FmmParams
     /// this moves cost, never a velocity. It exists as a switch for
     /// canopy_profiling O6's same-job comparison.
     bool forward_route_from_reverse = true;
+
+    /// The rebuild strategy of the far-field adapter's near-field pair-count
+    /// index (`FarFieldPairIndexBuild`, `Beatnik_Types.hpp`). Beatnik's
+    /// adapter only; there is no Canopy counterpart, no CLI option and no
+    /// Python counterpart. The pair count is identical either way, so this
+    /// moves cost, never a reported number. It exists as a switch for
+    /// ff-evaluate-overheads T3a's same-job comparison.
+    FarFieldPairIndexBuild pair_index_build = FarFieldPairIndexBuild::HashMap;
 };
 
 //---------------------------------------------------------------------------//
