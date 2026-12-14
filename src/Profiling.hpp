@@ -28,7 +28,10 @@
 //       counters in FarFieldDiagnostics are always on and need no level
 //   2 — detailed: per-phase timing of FarFieldSolver::evaluate (pack, forward
 //       distribute and migrate, Canopy maintenance, Canopy solve, contraction,
-//       reverse distribute and migrate, scatter, diagnostics) plus its total
+//       reverse distribute and migrate, scatter, diagnostics) plus its total,
+//       and the diagnostics phase's three sub-phases (ff_diag_read,
+//       ff_diag_pair_count, ff_diag_reduce), which nest inside ff_diagnostics
+//       and do not tile the total
 //   3 — verbose (reserved for future even finer-grained timers)
 //
 // BEATNIK_ENABLE_PROFILING / BEATNIK_PROFILING_LEVEL are added as compile
@@ -77,6 +80,15 @@ static constexpr const char* TIMER_FF_REV_DISTRIBUTE   = "ff_rev_distribute";
 static constexpr const char* TIMER_FF_REV_MIGRATE      = "ff_rev_migrate";
 static constexpr const char* TIMER_FF_SCATTER          = "ff_scatter";
 static constexpr const char* TIMER_FF_DIAGNOSTICS      = "ff_diagnostics";
+
+// Sub-phases of ff_diagnostics (level 2). They nest inside it, so they are
+// never summed with the ten phases above: ff_diag_read is
+// readDiagnostics (Canopy accessor reads), ff_diag_pair_count is the
+// rank-local near-field pair count, and ff_diag_reduce is the one 9-element
+// MPI_Allreduce, which at np > 1 also absorbs waiting on the slowest rank.
+static constexpr const char* TIMER_FF_DIAG_READ        = "ff_diag_read";
+static constexpr const char* TIMER_FF_DIAG_PAIR_COUNT  = "ff_diag_pair_count";
+static constexpr const char* TIMER_FF_DIAG_REDUCE      = "ff_diag_reduce";
 
 // ---------------------------------------------------------------------------
 // Timer registry — process-local accumulator map, key -> elapsed seconds.
@@ -175,6 +187,9 @@ inline std::vector<PhaseEntry> fmm_phase_entries()
         { "Reverse migrate",                TIMER_FF_REV_MIGRATE,    1 },
         { "Scatter",                        TIMER_FF_SCATTER,        1 },
         { "Diagnostics",                    TIMER_FF_DIAGNOSTICS,    1 },
+        { "Read Canopy diagnostics",        TIMER_FF_DIAG_READ,      2 },
+        { "Near-field pair count",          TIMER_FF_DIAG_PAIR_COUNT, 2 },
+        { "Diagnostics reduction",          TIMER_FF_DIAG_REDUCE,    2 },
     };
 }
 

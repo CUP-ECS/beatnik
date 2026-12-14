@@ -605,6 +605,10 @@ DOWNWARD_SPLIT = ("m2l_comm", "m2l_allreduce", "l2l_kernel", "l2l_comm",
 ADAPTER = ("ff_pack", "ff_fwd_distribute", "ff_fwd_migrate", "ff_contract",
            "ff_rev_distribute", "ff_rev_migrate", "ff_scatter",
            "ff_diagnostics")
+# The diagnostics phase's sub-phases (ff-evaluate-overheads T2), all nested
+# inside ff_diagnostics. Deliberately not in ADAPTER, which would count the
+# phase twice; a log may lack the keys.
+DIAG_SPLIT = ("ff_diag_read", "ff_diag_pair_count", "ff_diag_reduce")
 
 
 def state_line(c: Dict[str, object], a: Optional[Dict[str, object]]) -> str:
@@ -785,6 +789,20 @@ def self_test() -> int:
     assert state_line(rows["cost"][0], None) == lines[0]
     assert reduce_probe(rows)["s"]["cost"]["dn_post_m2l"]["n"] == 1
     assert not set(DOWNWARD_SPLIT) & set(TIMED_MAINT + TIMED_MAINT_O5)
+    # The diagnostics split's keys leave the adapter sum unchanged, and a row
+    # without them reduces the same way.
+    adp = base + "".join(f" {k}=0.002" for k in ADAPTER)
+    diag = adp + "".join(f" {k}=0.0005" for k in DIAG_SPLIT)
+    adp_lines = []
+    for text in (adp, diag):
+        _, rows = run(text + "\n")
+        adp_lines.append(state_line(rows["cost"][0], None))
+    assert adp_lines[0] == adp_lines[1], adp_lines
+    # adp/ffe is the adapter sum over ff_evaluate_total: 8 x 0.002 / 0.3.
+    assert f" {8 * 0.002 / 0.3:.3f} " in adp_lines[0], adp_lines[0]
+    _, rows = run(diag + "\n")
+    assert reduce_probe(rows)["s"]["cost"]["ff_diag_pair_count"]["n"] == 1
+    assert not set(DIAG_SPLIT) & set(ADAPTER)
     print("self-test: OK")
     return 0
 

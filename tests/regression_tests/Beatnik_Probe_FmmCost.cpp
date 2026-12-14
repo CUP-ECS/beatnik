@@ -99,7 +99,12 @@
  *   [cost] — one per sampled step. Window `steps` and `evals`; `time`
  *     (simulation time at the step); `step_wall` per step; every `ff_*` phase
  *     and every Canopy key listed in `kCanopyKeys`, each **per evaluation**
- *     (window sum over window evaluations). Rank-local quantities are reduced
+ *     (window sum over window evaluations), then the diagnostics phase's
+ *     sub-phases `ff_diag_read`, `ff_diag_pair_count` and `ff_diag_reduce`
+ *     (`kFfDiagSubphases`, per evaluation, emitted after
+ *     `ff_evaluate_total`). The sub-phases nest inside `ff_diagnostics`, so
+ *     they are not in `kFfPhases` and never in `[cost-total]`'s shares; their
+ *     sum is at most `ff_diagnostics`. Rank-local quantities are reduced
  *     over ranks: the bare key is the mean, `<key>.max` the max. Then the
  *     window's maintenance counts (`maint_*`, which sum to `evals`),
  *     `keys_built_delta` against `cache_size`, `unique_ops`,
@@ -109,7 +114,8 @@
  *     one: the column-cap overflow), each rank-local, so mean and `.max` over
  *     ranks (canopy_profiling O1), and the global fields of the window's LAST
  *     evaluation: `fb_range_guard`, `fb_count_cap`, `fb_dropped`,
- *     `m2l_pairs`, `m2l_fallback`, `p2p_frac`, `particles`.
+ *     `m2l_pairs`, `m2l_fallback`, `p2p_frac`, `p2p_pairs` (the integer
+ *     `global_p2p_pair_count`, the numerator of `p2p_frac`), `particles`.
  *   [acc] — at the same state, after the window closed, so it never
  *     pollutes `[cost]`: a standalone `BRSolverDirect` and a standalone
  *     `BRSolverFMM`, both constructed once outside the loop. `acc_rel` is
@@ -188,6 +194,10 @@ const std::vector<std::string> kFfPhases = {
     "ff_rev_distribute", "ff_rev_migrate", "ff_scatter",
     "ff_diagnostics" };
 const char* const kFfTotal = "ff_evaluate_total";
+// Sub-phases of `ff_diagnostics`. They nest inside it, so they never join
+// `kFfPhases`, whose members tile `ff_evaluate_total` and feed the shares.
+const std::vector<std::string> kFfDiagSubphases = {
+    "ff_diag_read", "ff_diag_pair_count", "ff_diag_reduce" };
 
 struct CanopyKey
 {
@@ -867,6 +877,8 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
         for ( const auto& k : kFfPhases )
             win.ff[k] += delta( b1, b0, k );
         win.ff[kFfTotal] += delta( b1, b0, kFfTotal );
+        for ( const auto& k : kFfDiagSubphases )
+            win.ff[k] += delta( b1, b0, k );
         for ( const auto& k : kCanopyKeys )
             win.canopy[k.name] += delta( c1, c0, k.name );
         win.last_step_wall = t1 - t0;
@@ -894,6 +906,8 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
         for ( const auto& k : kFfPhases )
             local.push_back( win.ff[k] * per_eval );
         local.push_back( win.ff[kFfTotal] * per_eval );
+        for ( const auto& k : kFfDiagSubphases )
+            local.push_back( win.ff[k] * per_eval );
         for ( const auto& k : kCanopyKeys )
             local.push_back( win.canopy[k.name] * per_eval );
         local.push_back( static_cast<double>( win.keys_built_delta ) );
@@ -923,6 +937,11 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
         }
         cost.addMeanMax( kFfTotal, kHaveFfTimers, mean[i], max[i] );
         ++i;
+        for ( const auto& k : kFfDiagSubphases )
+        {
+            cost.addMeanMax( k, kHaveFfTimers, mean[i], max[i] );
+            ++i;
+        }
         for ( const auto& k : kCanopyKeys )
         {
             cost.addMeanMax( k.name, canopyKeyAvailable( k ), mean[i],
@@ -951,6 +970,7 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
             .add( "m2l_pairs", ddiag.global_m2l_pair_count )
             .add( "m2l_fallback", ddiag.global_m2l_fallback_pair_count )
             .add( "p2p_frac", ddiag.p2p_pair_fraction )
+            .add( "p2p_pairs", ddiag.global_p2p_pair_count )
             .add( "particles", ddiag.global_particle_count );
         if ( rank == 0 )
             cost.print();

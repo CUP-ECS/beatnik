@@ -1820,7 +1820,10 @@ class FarFieldSolver
             _diagnostics.local_m2l_op_cache_size;
         const long long op_keys_built_before =
             _diagnostics.local_m2l_op_keys_built;
-        const double root_half_width = _impl->readDiagnostics( _diagnostics );
+        const double root_half_width = [&]() {
+            BEATNIK_SCOPED_TIMER_DETAILED( Profiling::TIMER_FF_DIAG_READ );
+            return _impl->readDiagnostics( _diagnostics );
+        }();
         // The per-reason fallback breakdown rides this reduction
         // rather than a second one, because the identity it exists to check
         // -- the two reasons summing to the fallback total -- is a claim
@@ -1839,9 +1842,15 @@ class FarFieldSolver
               _diagnostics.global_m2l_fallback_pairs_count_cap >= 0 &&
               _diagnostics.global_m2l_fallback_pairs_depth_dropped >= 0 );
         auto nonneg = []( long long v ) { return ( v > 0 ) ? v : 0; };
+        // Rank-local near-field pair count, timed on its own.
+        const long long p2p_pairs_local = [&]() {
+            BEATNIK_SCOPED_TIMER_DETAILED(
+                Profiling::TIMER_FF_DIAG_PAIR_COUNT );
+            return p2pPairCountLocal();
+        }();
         long long local[9] = {
             static_cast<long long>( num_local ),
-            p2pPairCountLocal(),
+            p2p_pairs_local,
             _diagnostics.global_m2l_pair_count,
             _diagnostics.global_m2l_fallback_pair_count,
             static_cast<long long>( num_returned != ns ) +
@@ -1851,7 +1860,10 @@ class FarFieldSolver
             nonneg( _diagnostics.global_m2l_fallback_pairs_depth_dropped ),
             breakdown_local ? 0LL : 1LL };
         long long global[9] = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-        MPI_Allreduce( local, global, 9, MPI_LONG_LONG, MPI_SUM, _comm );
+        {
+            BEATNIK_SCOPED_TIMER_DETAILED( Profiling::TIMER_FF_DIAG_REDUCE );
+            MPI_Allreduce( local, global, 9, MPI_LONG_LONG, MPI_SUM, _comm );
+        }
 
         if ( global[4] != 0 )
             throw std::runtime_error(
