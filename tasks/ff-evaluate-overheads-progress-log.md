@@ -334,3 +334,113 @@ finish; `Optimizations.md`'s diagnostics entry is unchanged.
 flat key array, or a key-to-index hash map built only on rebuild, which Item 2
 currently rules out); T4 — its 1 % gate cannot be judged until T3 finishes;
 ff-adapter-comm T2 — still waits on T3/T4.
+
+## T3a
+
+**Commits:** `b70cfa6` (code: `FarFieldPairIndexBuild`,
+`FmmParams::pair_index_build`, both arms in `buildPairIndex`, the probe's
+`pair_index_build` key, `ffo_pair_index_arms.flux`); the design-doc and log
+commit that follows it.
+**Jobs:**
+- `f3qy9fRTPWZV` — `scripts/tuolumne/ffo_pair_index_arms.flux`, output
+  `/p/lustre5/stewartj/beatnik/ffo/diag/ffo_pair_index_arms.f3qy9fRTPWZV.log`.
+  rc 0, wall 246 s; commit `b70cfa6`, dirty 0, canopy `c5b448f`, `exe mtime`
+  15:26:32 (commit 15:08:28). Shows both failure directions
+  (`pair_index_build=sorted` rc 1 naming `pair_index_build`; `bogus=1` rc 1
+  naming `bogus`), the count direction (32/32 rows equal to T2) and the
+  timing comparison of the two arms.
+
+**Install.** One `spack install` of the dev env after `b70cfa6`, with
+`HIPCC_*_FLAGS_APPEND` unset and `Beatnik_Probe_FmmCost.cpp` touched;
+`flux jobs` showed two of this user's jobs, both running from canopy-dev
+checkouts, neither reading the dev env. Canopy (develop spec, checkout clean
+at `c5b448f`) was reinstalled in 18 s; beatnik 17 min 33 s, binaries
+15:26:32. The build log has 85 warnings, all in Kokkos'
+`Kokkos_HIP_KernelLaunch.hpp`, none in a changed file.
+
+**Decisions** (from the task prompt, not reopened):
+- The `p2p_pairs` comparison is against T2's job `f3qx4UrCFHP5`; the job's
+  `canopy commit` line is `c5b448f`, so it holds.
+- Decision rule: the lower `ff_diag_pair_count` median at level 5 np 1 wins,
+  even under R6; if the winner is not below 5.992 ms, stop for a design
+  change and do not start T3.
+- `std::hash<Canopy::MortonKey>` needs no custom hasher (`MortonKey` is
+  `uint64_t`, `../canopy/src/Canopy_TreeBuilder.hpp:51`).
+- `HashMap` is the `FmmParams` default only to keep the build sensible until
+  T3; it is not the verdict.
+
+**Implementation.** Both arms share one `find` lambda. `HashMap` fills a
+local `std::unordered_map<Canopy::MortonKey, int>` (`reserve(cells.size())`,
+one `emplace` per cell); `FlatKeys` fills the member `_pair_flat_keys`,
+cleared and refilled on every rebuild, which is empty under `HashMap`. The
+strict-ascending check and its throw run before either arm. The
+`CellInfo` `std::lower_bound` and the doc comment describing it are gone.
+`grep -n unordered_map src/Beatnik_FarFieldInterface.hpp` hits the include
+and `buildPairIndex` (its doc comment and the local) only.
+`p2pPairCountLocal` is unchanged.
+
+**Doc corrections.** Item 2's phase table, the round-trip citation, Current
+state's sub-timer, `p2pPairCountLocal`, probe and maintenance line numbers,
+and R5's `ff_scatter` fence citation are re-read against the tree after
+`b70cfa6`; the `p2pPairCountLocal` cell and Current-state bullet describe the
+index and the selectable rebuild.
+
+**Measured** — medians over the `[cost]` rows after step 1 (steps 40, 80,
+120), ms per evaluation, `ff_diagnostics` share as `3 × phase / step_wall`:
+
+| Run | arm | step_wall | `ff_diag_pair_count` | `ff_diagnostics` (share) |
+|---|---|---|---|---|
+| L4 np 1 | hash | 81.98 | 1.024 | 1.028 (3.76 %) |
+| L4 np 1 | flat | 92.44 | 1.650 | 1.656 (5.37 %) |
+| L5 np 1 | hash | 390.20 | **11.216** | 11.225 (8.63 %) |
+| L5 np 1 | flat | 419.68 | **18.561** | 18.569 (13.27 %) |
+| L4 np 4 | hash | 92.81 | 0.295 | 0.381 (1.23 %) |
+| L4 np 4 | flat | 95.94 | 0.449 | 0.520 (1.62 %) |
+| L5 np 4 | hash | 199.22 | 1.606 | 1.767 (2.66 %) |
+| L5 np 4 | flat | 204.22 | 2.474 | 2.679 (3.94 %) |
+
+Level 5 np 1 windows, `ff_diag_pair_count` ms per evaluation:
+
+| step | maint setup/migrate/rebalance | hash | flat | T2 (per-evaluation map) | T3 (`CellInfo` search) |
+|---|---|---|---|---|---|
+| 40 | 0/53/64 | 7.478 | 11.490 | 5.568 | 10.009 |
+| 120 | 0/0/120 (every evaluation rebuilds) | 12.379 | 20.598 | 5.992 | 18.464 |
+
+Against the medians: T2 5.992 ms, T3 16.630 ms. `p2p_pairs` equals T2's in
+all 32 rows of the eight runs, step 1 included, with the same
+`maint_*` mix per window as T2/T3; `fmm_profile_reduce.py --format probe`
+passes its count check, 4/4 rows per run.
+
+**R6.** Window-to-window spread of `ff_diag_pair_count` at level 5 np 1
+(steps 40–120): hash 7.478–12.379 ms (4.90 ms), flat 11.490–20.598 ms
+(9.11 ms); the medians differ by 7.35 ms, more than hash's spread and less
+than flat's. Compared window by window the order never changes: flat is
+1.54x, 1.65x and 1.66x hash at steps 40, 80, 120, and slower at every one of
+the 16 rows across all four configurations. The contiguous key copy did not
+make binary search competitive; at step 120 it is no faster than T3's
+`CellInfo` search (20.598 against 18.464 ms, across jobs).
+
+**Verdict: `hash` wins** (11.216 against 18.561 ms at level 5 np 1). **It is
+not below T2's 5.992 ms, so T3 cannot meet its criterion as designed:
+stopped for a design change, T3 not started.** Even the all-`Rebalance`
+window costs 12.38 ms per evaluation with the hash rebuild against T2's
+5.99 ms with the per-evaluation map, about 2x, although both build one
+hash map over `cells()` per evaluation there. The difference is the CSR
+itself: `buildPairIndex` appends five vectors (positions and keys of every
+target and neighbour entry) and `p2pPairCountLocal` then makes a second
+pass with a key check per read, where T2 summed counts during the lookup.
+On this probe most evaluations are `Rebalance`, so an index that costs more
+to build than one direct count cannot pay back through `Migrate` reuse.
+Optimization observation for the design change (not recorded in
+`Optimizations.md`, which is T3's to edit): on a rebuilding evaluation,
+count directly from the hash map as T2 did, and build or keep an index only
+where `Migrate` reuse is expected to amortize it.
+
+**Affects:** T3 — blocked on a design change: neither arm beats T2's
+5.992 ms at level 5 np 1, so "keep the winner and delete the other" no
+longer meets T3's time clause. If the design keeps an index, the arm is
+`hash` and `<unordered_map>` stays; `flat` is the arm to delete. T4 — its
+1 % gate expectation moves: the best index measured here leaves
+`ff_diagnostics` at 8.63 % of the step at level 5 np 1 (T2's map: 4.80 %),
+so T4 (count only on request) is likely needed whatever T3 becomes;
+ff-adapter-comm T2 — still waits on T3/T4.

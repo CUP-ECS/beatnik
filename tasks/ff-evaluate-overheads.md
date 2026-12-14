@@ -110,14 +110,14 @@ and so moves to 262,144.
 
 ### Item 2: measure, then index the pair count
 
-The phase (`Beatnik_FarFieldInterface.hpp:1813` to the end of `evaluate`)
+The phase (`Beatnik_FarFieldInterface.hpp:1912` to the end of `evaluate`)
 does three things before its bookkeeping:
 
 | Part | Code | What it costs, as far as reading shows |
 | --- | --- | --- |
-| `readDiagnostics` | `:963-1032`, called at `:1823` | Accessor reads (`Canopy_DownwardSweep.hpp:1346-1366`, `:1523-1571`): scalars and one by-value `std::vector<int>` of per-depth counts (`:1606-1612`). Expected negligible. |
-| `p2pPairCountLocal` | `:1462-1539`, called at `:1858` | Builds a `std::unordered_map<MortonKey, long long>` over **every** cell of the globally replicated cell list (`builder().cells()`), then one hash lookup per near-field neighbour of every owned leaf, walking `p2p_plan().neighbor_lists` (an `std::unordered_map<MortonKey, std::vector<MortonKey>>`, `../canopy/src/Canopy_CommunicationPlan.hpp:123`). |
-| `MPI_Allreduce` | `:1874`, 9 `long long` | Trivial at np 1. At np > 1 it also absorbs waiting on the slowest rank's preceding phases. |
+| `readDiagnostics` | `:966-1029`, called at `:1921` | Accessor reads (`Canopy_DownwardSweep.hpp:1346-1366`, `:1523-1571`): scalars and one by-value `std::vector<int>` of per-depth counts (`:1606-1612`). Expected negligible. |
+| `p2pPairCountLocal` | `:1500`, called at `:1945` | One sequential pass over a host CSR of positions in the globally replicated cell list (`builder().cells()`), reading `global_count` per owned leaf and per near-field neighbour and checking each key. `buildPairIndex` (`:1556`) rebuilds that index from `p2p_plan().neighbor_lists` (an `std::unordered_map<MortonKey, std::vector<MortonKey>>`, `../canopy/src/Canopy_CommunicationPlan.hpp:123`) on every non-`Migrate` evaluation, resolving each key by the strategy `FmmParams::pair_index_build` selects. |
+| `MPI_Allreduce` | `:1961`, 9 `long long` | Trivial at np 1. At np > 1 it also absorbs waiting on the slowest rank's preceding phases. |
 
 The `Optimizations.md` plan is followed: **T2 adds level-2 sub-timers and
 measures; the pair count is changed only where the sub-timers put the time.**
@@ -163,7 +163,7 @@ numbers (see the decision rule in T2):
 - **T4 — compute the count only when a caller asks** (conditional on T3 not
   being enough). The count is the only part of the phase no caller in
   production reads; the reduction itself must stay, because the same
-  `MPI_Allreduce` carries the round-trip check (`global[4]`, `:1856-1862`) that
+  `MPI_Allreduce` carries the round-trip check (`global[4]`, `:1964-1970`) that
   throws on a dropped or duplicated source.
 
 `FmmParams::parallel_p2p_pair_count` exists only for this investigation
@@ -309,26 +309,31 @@ rather than comparing against a job from before the merge.
   (483,074 vertices). A 3-step np 4 restart of it took 25.7 s wall
   (`verify_np04`, steve-profiling T3), with args
   `/p/lustre5/stewartj/beatnik/sp/stage/t3_verify.args`.
-- `ff_diagnostics` (`Beatnik_FarFieldInterface.hpp:1886`) carries three
-  level-2 sub-timers: `ff_diag_read` (`:1894`), `ff_diag_pair_count`
-  (`:1918`) and `ff_diag_reduce` (`:1934`). Level-2 timers fence on exit
+- `ff_diagnostics` (`Beatnik_FarFieldInterface.hpp:1912`) carries three
+  level-2 sub-timers: `ff_diag_read` (`:1920`), `ff_diag_pair_count`
+  (`:1944`) and `ff_diag_reduce` (`:1960`). Level-2 timers fence on exit
   (`src/Profiling.hpp:126-131`).
-- `p2pPairCountLocal` (`Beatnik_FarFieldInterface.hpp:1499`) reads
+- `p2pPairCountLocal` (`Beatnik_FarFieldInterface.hpp:1500`) reads
   `global_count` through a host index of positions in `cells()` that
-  `buildPairIndex` (`:1548`) resolves with a `std::lower_bound` per key over
-  `cells()`' `CellInfo` records, after checking `cells()` is strictly
+  `buildPairIndex` (`:1556`) builds after checking `cells()` is strictly
   ascending; the index lives in the `_pair_*` members and is rebuilt on every
-  non-`Migrate` evaluation or size change, and every read checks its key
-  (commit `a2b7068`). Its counts equal the hash map's exactly, but it is about
-  2.8x slower at level 5 np 1 (log `## T3 (stopped …)`); T3a replaces that
-  search. A neighbour or target key absent from `cells()` contributes zero.
+  non-`Migrate` evaluation or size change, and every read checks its key.
+  `buildPairIndex` resolves keys by the strategy
+  `FmmParams::pair_index_build` (`FarFieldPairIndexBuild`,
+  `src/Beatnik_Types.hpp`) selects: `HashMap` (the default) fills a local
+  `std::unordered_map<Canopy::MortonKey, int>` in one pass over `cells()` and
+  looks each key up; `FlatKeys` copies `cells()`' keys into the member
+  `_pair_flat_keys` and binary-searches that. There is no search over the
+  `CellInfo` records. The probe selects the strategy with
+  `pair_index_build=<hash|flat>`. A neighbour or target key absent from
+  `cells()` contributes zero.
 - `FmmParams::parallel_p2p_pair_count`, its probe key and its README row are
   deleted (`a2b7068`); `Optimizations.md`'s diagnostics-phase entry still
   names the knob.
 - `Beatnik_Probe_FmmCost` prints `p2p_frac` and the integer `p2p_pairs`
-  (`:959`) in every `[cost]` row.
+  (`:985`) in every `[cost]` row.
 - `_diagnostics.maintenance` is set before the diagnostics phase: `Setup` at
-  `:1732`, the `autoMaintain` result at `:1712`.
+  `:1758`, the `autoMaintain` result at `:1738`.
 - Readers of `global_p2p_pair_count` / `p2p_pair_fraction`:
   `examples/02_adaptive_mesh_bubble/profile_bubble.cpp`,
   `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`,
@@ -494,7 +499,7 @@ carry the three `ff_diag_*` keys non-negative, their sum at most
 check passed every row. Verdict: `ff_diag_pair_count` is 99.9 % of
 `ff_diagnostics` at level 5 np 1, so T3 runs.
 
-### T3a — Measure the two index-rebuild strategies and pick the faster — **NOT STARTED**
+### T3a — Measure the two index-rebuild strategies and pick the faster — **DONE**
 **Depends on:** T2.
 **Fill in:**
 - `src/Beatnik_Types.hpp`, after `FarFieldBasis` (`:189-193`):
@@ -559,6 +564,17 @@ every `[cost]` row of all eight runs carries `p2p_pairs` equal to T2's row for
 the same run and step (job `f3qx4UrCFHP5`), so both arms count correctly;
 and the log records both arms' medians and the decision-rule verdict naming
 the winner.
+
+**Met.** Job `f3qy9fRTPWZV` (`ffo_pair_index_arms.flux`, commit `b70cfa6`,
+dirty 0, canopy `c5b448f`, `exe mtime` 15:26:32 after the commit) exited 0.
+`pair_index_build=sorted` exited 1 with "pair_index_build must be hash or
+flat, got 'sorted'", and `bogus=1` exited 1 with "unknown key 'bogus'".
+`p2p_pairs` equals T2's row (job `f3qx4UrCFHP5`) in all 32 `[cost]` rows of
+the eight runs, step 1 included. `ff_diag_pair_count` median at level 5
+np 1: `hash` 11.216 ms, `flat` 18.561 ms; **the winner is `hash`**, slower
+than `flat` in every window. The winner is **not** below T2's 5.992 ms, so
+by Do step 4 T3 cannot meet its criterion as designed and waits on a design
+change (log `## T3a`).
 
 ### T3 — Index the near-field pair count; delete the threaded path — **IN PROGRESS**
 **Depends on:** T2 (and T2's verdict: "T3 runs"); T3a (and its verdict
@@ -695,7 +711,7 @@ still picks the lower median, since either arm then serves equally.
 
 **R5. Sub-timer fences move cost between phases.** Each level-2 scope fences
 on exit. The phase is host code after `ff_scatter`'s fence
-(`Beatnik_FarFieldInterface.hpp:1806`), so the added fences should find no
+(`Beatnik_FarFieldInterface.hpp:1902`), so the added fences should find no
 device work; a remainder `ff_diagnostics − Σ ff_diag_*` above about 10 % of
 the phase is the sign that something else is being timed, and is recorded,
 not hidden.
