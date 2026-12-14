@@ -318,7 +318,8 @@ Beatnik::SolverParams makeParams( int subdivisions,
 /// The member pins `kM2LOpCountCap` per level (32768 at level 3, 65536 at
 /// level 4); this probe instead leaves `FmmParams::m2l_op_count_cap` at its
 /// own default of 262144 unless `argv[2]` is given, which is above both pins,
-/// so the demand an argument-less run measures is not clipped by the cap. A
+/// so the admitted key count and the fallback an argument-less run measures
+/// are not cap-driven (demand is never limited by this cap). A
 /// negative value means "absent". The caller rejects a negative `argv[2]`
 /// before reaching here, so the sentinel cannot be a user's value.
 Beatnik::FmmParams makeFmmParams( int op_count_cap = -1 )

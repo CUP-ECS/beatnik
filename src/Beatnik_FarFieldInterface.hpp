@@ -971,9 +971,10 @@ class FarFieldSolver
             // `bytes_per_key` is a compile-time property of the
             // BASIS, not of the sweep, so it comes off `kernel_type` -- the
             // same type the arm's `static_assert` above checks. The cap does
-            // come off the sweep: it is the byte budget's worth of columns
-            // floored by Canopy's own count cap, so it moves with
-            // `FmmParams::m2l_op_table_byte_budget`.
+            // come off the sweep: it is the smaller of the byte budget's
+            // worth of columns and the count cap, so it moves with
+            // `FmmParams::m2l_op_table_byte_budget` and
+            // `FmmParams::m2l_op_count_cap`.
             d.local_m2l_bytes_per_key = solver_type::kernel_type::bytes_per_key;
             d.local_m2l_op_cap = down.m2l_effective_op_cap();
             // The two demand counters are mirrored verbatim, sentinel

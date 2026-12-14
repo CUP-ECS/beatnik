@@ -154,8 +154,8 @@ _level=4
 # THE MATRIX, as `<ranks>:<tag>:<cap argument>`. An EMPTY cap field would mean
 # the argument is omitted; neither entry uses it -- the cap is named
 # EXPLICITLY, because the whole point of measuring at 65536 is that nothing
-# seen is cap-driven, and a run that silently took the installed binary's
-# 32768 default would mix the two reasons back together.
+# seen is cap-driven, and a run that silently took whatever default the
+# installed binary carries would not be the configuration measured.
 #
 # NO 32768 CONTROL. T8's job f3bafaXSEZT5 already ran that pair in the same
 # shape and its table is in the progress log; repeating it would cost another

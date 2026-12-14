@@ -124,9 +124,10 @@ _level=4
 
 # THE MATRIX, as `<ranks>:<tag>:<cap argument>`. An EMPTY cap field would mean
 # the argument is omitted; no entry here uses it, because T8 compares two
-# EXPLICIT caps rather than a default against a value -- the installed binary's
-# default is still 32768 and naming it explicitly is what makes the control
-# readable beside the candidate. Each rank count's CONTROL runs first.
+# EXPLICIT caps rather than a default against a value -- the control names
+# Canopy's own 32768 explicitly (the `FmmParams` default is 262144), which is
+# what makes it readable beside the candidate. Each rank count's CONTROL runs
+# first.
 _matrix=( "1:cap32768:32768" "1:cap65536:65536" "4:cap32768:32768" "4:cap65536:65536" )
 echo "[t8] target = ${_target_stem}_MPI_${_backend}  level = ${_level}"
 echo "[t8] matrix = ${_matrix[*]}  (ranks:tag:argv[2])"

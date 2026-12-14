@@ -586,8 +586,8 @@ constexpr bool kFarFieldIsLive = true;
 /// The per-evaluation REBUILD cost is bounded by demand and not by the cap
 /// (only admitted keys are built, and `keys_built_delta == unique_ops` in 405
 /// of 405 measured rows, so the cache retains nothing on a drifting bounding
-/// box), so the raise costs at most 1.150x at the demand peak and nothing at
-/// the 44 of 81 np1 states already under 32768.
+/// box), so pinning 65536 rather than 32768 costs at most 1.150x at the
+/// demand peak and nothing at the 44 of 81 np1 states already under 32768.
 ///
 /// **IT CANNOT MAKE `p.m2l_fallback == 0` BY ITSELF.** At np4 no rank's demand
 /// ever reaches even level 3's 32768 pin, and fallback is still non-zero at 71

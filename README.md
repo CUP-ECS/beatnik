@@ -578,8 +578,9 @@ the one that binds.
 | Max relative potential error | $3.73\times10^{-5}$ |
 
 Both figures are `max|fmm − direct|` over owned rows, over the direct field's
-own max magnitude. The realized operator table is 10902 keys of Canopy's 32768
-per-rank cap and its fallback pair count is **zero**, so the number is one code
+own max magnitude. The realized operator table is 10902 keys, under the
+per-rank `m2l_op_count_cap` (default 262144), and its fallback pair count is
+**zero**, so the number is one code
 path and not a mixture of two.
 
 **Every figure here is unreadable without its P2P pair fraction**, which is why
