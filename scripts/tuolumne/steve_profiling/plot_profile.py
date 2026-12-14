@@ -44,7 +44,9 @@ the plotted bars. A phase key that is absent from a sample is an error, unless
 --absent-as-zero is given: then it counts as 0. Canopy prints a timer key only
 once the run has hit it, so the maintain set (one run never records
 `redistribute`, another never `repartition`) is plotted with the flag and every
-other set without it.
+other set without it. The barrier waits in OPTIONAL_KEYS (`ff_fwd_wait`,
+`ff_rev_wait`) count as 0 when absent in every set, so logs from binaries
+without them still plot.
 
 phase_stats and phase_row are the definition of a bar; compare_profile.py
 imports them.
