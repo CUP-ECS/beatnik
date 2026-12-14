@@ -23,13 +23,13 @@
 # dropped.
 #
 # WHAT IT PROVES, AND WHY IT TAKES TWO LAUNCHES. The knob runs from
-# `FmmParams` to `FmmConfig::m2l_op_count_cap`. A single default-valued launch
-# cannot distinguish "the knob is routed" from "the member exists and nothing
-# reads it", because the default IS Canopy's own constant: a knob that is
-# accepted and silently dropped produces a byte-identical run. So the pair is
-# the test.
+# `FmmParams` to `FmmConfig::m2l_op_count_cap`. The `FmmParams` default
+# (262144) differs from Canopy's own constant (32768), so a dropped default
+# shows as op_cap=32768 in launch A; launch B checks that an explicit value
+# both reaches Canopy and binds, which a non-binding default cannot show. So
+# the pair is the test.
 #
-#   launch A  no argv[2]  -> header op_count_cap=32768 op_cap=32768,
+#   launch A  no argv[2]  -> header op_count_cap=262144 op_cap=262144,
 #                            global_m2l_fallback == 0 at EVERY row
 #   launch B  argv[2]=1024 -> header op_count_cap=1024  op_cap=1024,
 #                            global_m2l_fallback NON-ZERO in its rows
@@ -48,7 +48,7 @@
 # the level-3 member declares `kFarFieldIsLive = false` and never overflows at
 # the DEFAULT cap, which is precisely why launch A's fallback is exactly zero
 # and launch B's is not. No level-4 run is needed or wanted here -- the pair
-# tests that the cap is routed, at the default of 32768, not what its value
+# tests that the cap is routed, at the default of 262144, not what its value
 # should be.
 #
 # WHY LEVEL 3 AND np1, AND WHY THIS FITS `pdebug`. Cost, and nothing else: the
@@ -248,7 +248,7 @@ if [ "${_rc}" -eq 0 ]; then
     echo "[t7] A PASS HERE IS NOT THE RESULT -- both launches exit 0 whatever"
     echo "[t7] the cap does, because the probe asserts on no measured value."
     echo "[t7] Read the two [t6probe] header lines and compare FOUR things:"
-    echo "[t7]   default launch  op_count_cap=32768  op_cap=32768"
+    echo "[t7]   default launch  op_count_cap=262144 op_cap=262144"
     echo "[t7]   cap1024 launch  op_count_cap=1024   op_cap=1024"
     echo "[t7] then global_m2l_fallback over the 81 rows of each: EXACTLY ZERO"
     echo "[t7] in every default row, NON-ZERO in the capped rows. Both halves"

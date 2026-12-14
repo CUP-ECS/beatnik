@@ -1174,7 +1174,7 @@ inline void printSchema( std::ostream& os )
 "  --br-treecode-ncrit INT              -> FMM leaf occupancy (64)\n"
 "  --br-fmm-m2l-op-count-cap INT        per-rank M2L operator-key cap; keys\n"
 "                                       past it take the per-pair fallback;\n"
-"                                       0 = no table, <0 rejected (32768)\n"
+"                                       0 = no table, <0 rejected (262144)\n"
 "  --br-fmm-maintain-policy {exact,admissible}\n"
 "                                       Canopy tree-maintenance policy;\n"
 "                                       admissible needs complete octants\n"

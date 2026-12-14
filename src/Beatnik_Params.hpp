@@ -277,10 +277,12 @@ struct FmmParams
     /// a self-contacting roll-up drives the occupied-depth count up, and under
     /// `FarFieldBasis::CartesianTaylor` the M2L operator keys carry the tree
     /// level, so every occupied depth multiplies the realized key count
-    /// against Canopy's 32768-key cap. That cap is close, not distant —
-    /// Canopy measured 25438 keys, 78% of it, at \f$\theta=0.3\f$ on a
-    /// volumetric cloud at `max_depth` 6, and saw the table saturate it
-    /// outright on an amplified trajectory. Keys past the cap are not an error:
+    /// against the per-rank cap `m2l_op_count_cap`. Canopy's own 32768-key
+    /// default for that cap is close, not distant — Canopy measured 25438
+    /// keys, 78% of it, at \f$\theta=0.3\f$ on a volumetric cloud at
+    /// `max_depth` 6, and saw the table saturate it outright on an amplified
+    /// trajectory; Beatnik's default of 262144 is 4.5x the largest cache
+    /// measured on a sheet (58302 keys). Keys past the cap are not an error:
     /// they route to a per-pair translate that is slower and bitwise different
     /// from the table path, so an overflow yields an accuracy number that
     /// mixes two code paths. 10 is chosen to leave the sheet's own refinement
@@ -394,12 +396,12 @@ struct FmmParams
     /// and the margin is not close. Under `FarFieldBasis::CartesianTaylor` at
     /// `order` 3 a column costs 3200 bytes
     /// (`Canopy_CartesianTaylorBasis.hpp:506-508`), so 2 GiB buys 671088
-    /// columns against the 32768-key default count cap: **the count cap binds
-    /// by a factor of 20**, and on this path it is the only constraint that
-    /// ever binds. Measured demand at `--icosphere-subdivisions` 4 is 37678
-    /// operator keys worst-observed at HIP np1 step 1650 — 1.150x the default
-    /// cap, and 115 MiB of table against the 2 GiB here — with 17144 at the
-    /// worst of four ranks.
+    /// columns against the 262144-key default count cap `m2l_op_count_cap`:
+    /// **the count cap binds by a factor of 2.56**, and on this path it is the
+    /// only constraint that ever binds. Measured demand at
+    /// `--icosphere-subdivisions` 4 is 37678 operator keys worst-observed at
+    /// HIP np1 step 1650 — 0.144x the default cap, and 115 MiB of table
+    /// against the 2 GiB here — with 17144 at the worst of four ranks.
     ///
     /// Lowering this budget is the only way to make it bind instead, and that
     /// is the wrong lever. The constraint to act on is the count cap, which is
@@ -409,17 +411,41 @@ struct FmmParams
     std::size_t m2l_op_table_byte_budget = 2ull * 1024ull * 1024ull * 1024ull;
 
     /// Per-rank cap on the **number** of operator columns Canopy's hashed M2L
-    /// table may hold. Default 32768, which is Canopy's own `M2L_OP_COUNT_CAP`
-    /// and therefore the cap that has always been in force, so every
-    /// configuration leaving this alone keeps today's overflow set bit for bit.
-    /// Reaches `FmmConfig::m2l_op_count_cap`. Example 02 sets it with
+    /// table may hold. Default 262144 (2^18), eight times Canopy's own
+    /// `M2L_OP_COUNT_CAP` of 32768 (`Canopy_DownwardSweep.hpp:714`); this
+    /// member carries its own default, so the two differ. Reaches
+    /// `FmmConfig::m2l_op_count_cap`. Example 02 sets it with
     /// `--br-fmm-m2l-op-count-cap`; it has no Python counterpart.
+    ///
+    /// **Why 262144, and why a fixed number rather than one scaled with N.**
+    /// Measured worst demand grows weakly with the vertex count: 37846 keys
+    /// at 2562 vertices (icosphere level 4, `ncrit` 8) and 57626 at 483074
+    /// vertices (`ncrit` 64, np 1) — a 189x larger mesh, 1.5x the keys, because
+    /// under `FarFieldBasis::CartesianTaylor` the keys are translation offsets
+    /// per occupied depth and the occupied-depth count grows like
+    /// \f$\log N\f$. The cache keeps its keys across tree builds that do not
+    /// cross an octave (`quantize_root_half_width`), so the cap must cover the
+    /// accumulated peak, not one tree's demand: over 1000 sampled steps of the
+    /// 483074-vertex bubble at np 4 the cache peaked at 58302 keys with no
+    /// clear. 262144 is the smallest power of two at least 4x the worst
+    /// demand measured. Canopy grows the cache to the realized key count and
+    /// never preallocates to the cap, so the default costs memory only for
+    /// keys built: 178 MiB per rank at that 58302-key peak at `order` 3, and
+    /// 800 MiB for a full 262144-key table, inside the byte budget above. At
+    /// `order` 4 and 5 the byte budget binds before this cap.
+    ///
+    /// On overflow Canopy routes the keys past the cap to the per-pair
+    /// fallback, and when the resident cache plus a tree's missing keys
+    /// exceed the cap it clears the whole cache and rebuilds every key of that
+    /// tree. On the 483074-vertex bubble at np 4 a cap at Canopy's default
+    /// overflows on every evaluation and takes 3.981 s/step against 2.157
+    /// s/step at 262144.
     ///
     /// **This is the cap that binds**, and it is why it is configurable at all.
     /// Under `FarFieldBasis::CartesianTaylor` the M2L operator keys carry the
     /// tree level, so occupied depth multiplies the key count while the
     /// per-key byte cost is unchanged — see the byte budget above for the
-    /// factor-of-20 arithmetic and for the measured level-4 demand of 37678
+    /// factor-of-2.56 arithmetic and for the measured level-4 demand of 37678
     /// keys against this default. Keys past the cap are not an error: they
     /// route to a per-pair translate that is slower and bitwise different from
     /// the table path, so an overflowing run reports an accuracy number that
@@ -435,8 +461,8 @@ struct FmmParams
     /// And **0 is legal** — it admits no column and puts every pair on the
     /// overflow path. Canopy's test-only `with_laplace_solve` convention, in
     /// which 0 means "leave the config default", is deliberately **not**
-    /// copied: this member carries 32768 as its own default, and 0 means zero.
-    int m2l_op_count_cap = 32768;
+    /// copied: this member carries 262144 as its own default, and 0 means zero.
+    int m2l_op_count_cap = 262144;
 
     /// Round the root cell's half-width **up to a power of two** at every
     /// Canopy tree build, keeping its centre. Reaches

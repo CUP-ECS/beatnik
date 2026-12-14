@@ -115,7 +115,7 @@
  *   argv[2]  m2l_op_count_cap          OPTIONAL. Canopy's M2L operator
  *                                      column-count cap, reaching
  *                                      `FmmParams::m2l_op_count_cap`. Absent
- *                                      means the `FmmParams` default (32768).
+ *                                      means the `FmmParams` default (262144).
  *                                      0 is legal and admits no column; a
  *                                      negative value is rejected here rather
  *                                      than left to Canopy's own throw.
@@ -310,16 +310,17 @@ Beatnik::SolverParams makeParams( int subdivisions,
     return p;
 }
 
-/// `FmmParams` for the probed evaluations — field for field the member's
-/// `makeFmmParams` (`Beatnik_Test_Milestone0Fmm.cpp:1027-1032`), which sets
-/// only `ncrit` and is level-independent, so it carries over verbatim.
+/// `FmmParams` for the probed evaluations — the member's `makeFmmParams`
+/// (`Beatnik_Test_Milestone0Fmm.cpp`), whose `ncrit` is level-independent and
+/// carries over verbatim.
 ///
-/// `op_count_cap` is the one place this probe departs from the member's set,
-/// and only when `argv[2]` is given: a negative value means "absent", which
-/// leaves `FmmParams::m2l_op_count_cap` at its own default so that the
-/// configuration measured is the member's exactly. The caller rejects a
-/// negative `argv[2]` before reaching here, so the sentinel cannot be a user's
-/// value.
+/// `op_count_cap` is the one place this probe departs from the member's set.
+/// The member pins `kM2LOpCountCap` per level (32768 at level 3, 65536 at
+/// level 4); this probe instead leaves `FmmParams::m2l_op_count_cap` at its
+/// own default of 262144 unless `argv[2]` is given, which is above both pins,
+/// so the demand an argument-less run measures is not clipped by the cap. A
+/// negative value means "absent". The caller rejects a negative `argv[2]`
+/// before reaching here, so the sentinel cannot be a user's value.
 Beatnik::FmmParams makeFmmParams( int op_count_cap = -1 )
 {
     Beatnik::FmmParams f;

@@ -478,8 +478,10 @@ constexpr double kP2PFractionReference = 0.854631;
 constexpr double kP2PFractionBound = 1.0;
 constexpr bool kFarFieldIsLive = false;
 
-/// **THE M2L OPERATOR COLUMN-COUNT CAP, AND AT THIS LEVEL IT IS THE DEFAULT.**
-/// `FmmParams::m2l_op_count_cap`'s own default, restated here so the two arms
+/// **THE M2L OPERATOR COLUMN-COUNT CAP, PINNED AT THIS LEVEL TO 32768.**
+/// Level 3 pins 32768 and level 4 pins 65536, both below the `FmmParams`
+/// default of 262144; 32768 is Canopy's own `M2L_OP_COUNT_CAP`, the cap every
+/// number this level asserts was measured at, restated here so the two arms
 /// are read side by side. T5 measured level-3 demand at 828 - 6 624 keys over
 /// five draws against this 32768 cap and `global_m2l_fallback` exactly zero in
 /// all 243 rows, so the cap does not bind at this level and raising it would
@@ -563,12 +565,13 @@ constexpr double kP2PFractionReference = 0.253650;
 constexpr double kP2PFractionBound = 0.75;
 constexpr bool kFarFieldIsLive = true;
 
-/// **THE M2L OPERATOR COLUMN-COUNT CAP, RAISED ABOVE `FmmParams`' 32768
-/// DEFAULT FOR THIS LEVEL ONLY**. At 2562 vertices, `ncrit` 8 and a
+/// **THE M2L OPERATOR COLUMN-COUNT CAP, PINNED AT THIS LEVEL TO 65536.**
+/// Level 3 pins 32768 and level 4 pins 65536, both below the `FmmParams`
+/// default of 262144. At 2562 vertices, `ncrit` 8 and a
 /// `key_needs_level` basis, a self-contacting roll-up occupies up to 8 tree
 /// depths and every occupied depth multiplies the realized key count: T5
 /// measured a worst-observed **37 678** demanded operator keys at HIP np1
-/// rank 0, step 1650 -- **1.150x** the 32768 default -- over three draws
+/// rank 0, step 1650 -- **1.150x** level 3's 32768 pin -- over three draws
 /// whose spread is 0.46 %, with `demand_saturated` never set, so that figure
 /// is a peak and not a lower bound. T8's own control draw at the 32768 cap
 /// peaked slightly higher still, at **37 846** keys at the same step -- within
@@ -587,7 +590,7 @@ constexpr bool kFarFieldIsLive = true;
 /// the 44 of 81 np1 states already under 32768.
 ///
 /// **IT CANNOT MAKE `p.m2l_fallback == 0` BY ITSELF.** At np4 no rank's demand
-/// ever reaches even the 32768 default, and fallback is still non-zero at 71
+/// ever reaches even level 3's 32768 pin, and fallback is still non-zero at 71
 /// of 81 states, so those refusals are not cap-driven. Raising the cap removes
 /// the cap-driven ones; the rest are a different refusal path.
 constexpr int kM2LOpCountCap = 65536;
@@ -1085,8 +1088,9 @@ Beatnik::FmmParams makeFmmParams()
     // The M2L operator column-count cap, per level (`kM2LOpCountCap`, set in
     // the `#if BEATNIK_M0_FMM_LEVEL` block above). It is read here rather than
     // written as a literal because this function sits OUTSIDE those arms: a
-    // literal would move level 3's overflow set too, and level 3 keeps the
-    // 32768 default byte for byte.
+    // literal would move level 3's overflow set too, and level 3 keeps its
+    // 32768 pin byte for byte. Both pins sit below the `FmmParams` default
+    // of 262144, so neither level runs at the default.
     f.m2l_op_count_cap = kM2LOpCountCap;
     return f;
 }

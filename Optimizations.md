@@ -47,21 +47,6 @@ recorded in that library's own lists.
 
 ## Far-field (FMM) evaluation
 
-- **Raise `FmmParams::m2l_op_count_cap`'s default for production-size meshes.**
-  `src/Beatnik_Params.hpp:436` defaults it to 32768. On the 483,074-vertex
-  bubble at np 4 that cap overflows on every BR evaluation: 24 overflow warnings
-  in 2 samples, `fb_count_cap` 1,834,924 and 3.981 s/step, against 2.157 s/step
-  with `C = 262,144` (1.85x), whose cache peaked at 58,302 keys over 1,000
-  sampled steps. The production run `lf4` (job `f3oSjRhKu3io`) printed 600
-  `M2L op count exceeded cap 32768` warnings in 50 steps and ran 4.137 s/step.
-  canopy_profiling O1 also saw the level-4 np 1 cache reach 33,534 keys by step
-  1200. The fix is applied only in
-  `scripts/tuolumne/steve_profiling/profile.args`
-  (`--br-fmm-m2l-op-count-cap 262144`); options are a larger default, a default
-  scaled with N, or *[Canopy-side]* eviction in place of a full clear.
-  Observed in steve-profiling T3 and T5 (`tasks/steve-profiling-progress-log.md`,
-  `## T3`, `## T5`) and canopy_profiling O1 (`## O1`, "Overflow-clear
-  follow-up").
 - **Balance near-field work, not vertex count, across ranks.** Strong scaling of
   the 483,074-vertex bubble stops at np 32: steady s/step is 4.306, 2.139,
   1.445, 1.355 and 1.385 at np 1, 4, 16, 32 and 64. Owned vertices are balanced
