@@ -1,6 +1,6 @@
 # Far-field adapter communication: persistent plans and buffers
 
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 
 ## Problem
 
@@ -309,17 +309,17 @@ then only the jobs whose binaries changed.
 
 ## Task sequence
 
-### T1 — Split each distribute phase into wait and work, and test the OpenMP hypothesis — **NOT STARTED**
+### T1 — Split each distribute phase into wait and work, and test the OpenMP hypothesis — **DONE**
 
 **Depends on:** [ff-evaluate-overheads](ff-evaluate-overheads.md) T1 (the cap default sets
 the baseline step; see "Order with ff-evaluate-overheads and the Canopy designs").
 
 **Fill in:**
 - `src/Profiling.hpp`: constants `TIMER_FF_FWD_WAIT = "ff_fwd_wait"` and
-  `TIMER_FF_REV_WAIT = "ff_rev_wait"` beside `:69-79`; their rows in
-  `fmm_phase_entries()` (`:164-178`) before "Forward distribute" and "Reverse
+  `TIMER_FF_REV_WAIT = "ff_rev_wait"` beside `:73-92`; their rows in
+  `fmm_phase_entries()` (`:176-195`) before "Forward distribute" and "Reverse
   distribute"; a macro `BEATNIK_PROFILING_WAIT( key, comm )` beside
-  `BEATNIK_SCOPED_TIMER_DETAILED` (`:284-295`) that at level ≥ 2 opens a
+  `BEATNIK_SCOPED_TIMER_DETAILED` (`:295-311`) that at level ≥ 2 opens a
   scoped timer around `MPI_Barrier( comm )` and below level 2 expands to
   `do { (void)( comm ); } while ( 0 )`. Update the "ten phases" comment
   (`:160-163`) to twelve.
@@ -329,9 +329,9 @@ the baseline step; see "Order with ff-evaluate-overheads and the Canopy designs"
   branch); `BEATNIK_PROFILING_WAIT( Profiling::TIMER_FF_REV_WAIT, _comm )`
   immediately before the reverse-distributor lambda (`:1736`).
 - `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`: the two keys in
-  `kFfPhases` (`:186-190`) and its comment.
+  `kFfPhases` (`:191-195`) and its comment.
 - `tests/regression_tests/fmm_profile_reduce.py`: a `WAIT = ("ff_fwd_wait",
-  "ff_rev_wait")` tuple beside `ADAPTER` (`:604-607`), printed as its own
+  "ff_rev_wait")` tuple beside `ADAPTER` (`:605-608`), printed as its own
   column; a log without the keys reads them as absent, not as an error.
 - `scripts/tuolumne/steve_profiling/check_profile.py` (`:57-60`) and
   `phases_beatnik.json`: the two keys, so steve-profiling's checks still tile.
@@ -377,6 +377,15 @@ as printed, between `t1ser24` and `t1ser1` at every state at each rank count
 task and goes to `Known_issues.md`); the log carries the table and statements
 (a)–(c). A run built at profiling level < 2 would print `-1` for both keys and
 fails the count check.
+
+**Met.** Job `f3qx4UzjR9WF` (`canopy_profiling_baseline.flux`, six-row
+`BEATNIK_CPS_SWEEP`, binary from `a98f7bd`) printed `[cpb] LAUNCH … wall=` for
+all six launches and ended `rc=0`. `fmm_profile_reduce.py --format probe`
+passed the count check on every `[cost]` row of all six runs, with
+`ff_fwd_wait` and `ff_rev_wait` present and non-sentinel in every row.
+`[acc]` is identical as printed between `t1ser24` and `t1ser1` at all five
+states at np 1 and at np 4, and mpibind reported `nths 1` for the `t1ser1`
+launches. The log carries the table and statements (a)–(c).
 
 ### T2 — The persistent plan, its test, and the adapter's plan route — **NOT STARTED**
 

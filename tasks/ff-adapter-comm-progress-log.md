@@ -44,4 +44,100 @@ departed from the task's stated **Do** steps, and why — a task marked `**DONE*
 that was done differently than it was written is the quietest way for a design
 to stop describing the code.
 
-(No entries yet.)
+## T1
+
+**Commits:** `a98f7bd` (code, readers, `launch_env` column).
+**Jobs:**
+- `f3qx4UzjR9WF` — `scripts/tuolumne/canopy_profiling_baseline.flux` with a
+  six-row `BEATNIK_CPS_SWEEP` and `--job-name=beatnik_cpb_ffac_t1`, output
+  `beatnik_cpb_ffac_t1.f3qx4UzjR9WF.log` in the checkout root. Waits and work
+  split on SERIAL (24 and 1 OpenMP threads) and HIP, L4, np 1 and np 4. rc 0.
+  Submit: `BEATNIK_CPS_SWEEP="$(cat t1sweep)" flux batch --job-name=beatnik_cpb_ffac_t1 scripts/tuolumne/canopy_profiling_baseline.flux`;
+  rows `<label> 4 <np> <steps> 25 <space> <knob string> <estimate> <launch_env>`,
+  knob string the Conventions one, `launch_env` `-` or `OMP_NUM_THREADS=1`.
+
+**Shared install.** One `spack install` of the dev env served this task and
+ff-evaluate-overheads T1 and T2 (`tasks/ff-evaluate-overheads-progress-log.md`,
+`## T1`): HEAD `a98f7bd`, carrying `1babc0e` and `769467d` (ff-evaluate-overheads
+T1, T2) and this task's `a98f7bd`; canopy `c5b448f`. Every `.cpp` under
+`src tests examples` touched, `HIPCC_*_FLAGS_APPEND` unset, `flux jobs` showed
+no job of this user reading the dev env. The job's binary mtime is 13:08:09.
+No new warnings in changed files (all 85 are in Kokkos' HIP launch header).
+
+**Decisions** (not reopened):
+- The waits join `kFfPhases` (they sit inside `ff_evaluate_total`, so the
+  twelve phases tile it); the reducer prints them as a separate `WAIT` column
+  (`wait/ffe`), outside `ADAPTER`. A log without them prints `n/a` there.
+- The `ff_diag_*` sub-phases stay out of `kFfPhases` and out of `WAIT`.
+- One shared install with ff-evaluate-overheads T1 and T2.
+- No `regression` gate and no `milestone` run.
+
+**Implementation notes.** `BEATNIK_PROFILING_WAIT( key, comm )` is a
+`do { ScopedTimer; MPI_Barrier; } while ( 0 )` at level ≥ 2 and
+`do { (void)( comm ); } while ( 0 )` below. The forward wait sits after the
+`ff_pack` scope; the reverse wait immediately before the reverse-distributor
+lambda; every rank reaches both. `canopy_profiling_baseline.flux`'s ninth
+column is validated as `NAME=VALUE[,…]` (a malformed one fails the row) and
+echoed in both the `===` and `command:` lines.
+
+**Only running revealed.** `flux run --env=OMP_NUM_THREADS=1` reaches mpibind,
+which then binds one thread per task (`mpibind: task 0 nths  1`), so the arm
+is real; the 24-thread rows print `nths 24`.
+
+**Measured** — summed over each run, mean (max over ranks); per evaluation;
+share of summed step wall:
+
+| Run | step ms | fwd_wait | fwd_distribute | fwd_migrate | rev_wait | rev_distribute | rev_migrate | ff_solve | ff_maintain |
+|---|---|---|---|---|---|---|---|---|---|
+| ser24 np 1 | 1507.9 | 0.001 ms, 0.00 % | 69.814 ms, 13.89 % | 0.414 ms, 0.08 % | 0.003 ms, 0.00 % | 268.393 ms, 53.40 % | 0.526 ms, 0.10 % | 140.216 ms | 19.235 ms |
+| ser1 np 1 | 450.3 | 0.001 ms | 0.075 ms, 0.05 % | 0.052 ms, 0.03 % | 0.001 ms | 0.194 ms, 0.13 % | 0.090 ms, 0.06 % | 132.084 ms | 14.350 ms |
+| ser24 np 4 | 2398.3 | 0.087 (0.136) ms, 0.01 % | 333.724 ms, 41.75 % | 0.476 ms, 0.06 % | 0.313 (0.469) ms, 0.04 % | 398.154 ms, 49.80 % | 0.491 ms, 0.06 % | 49.856 (50.166) ms | 11.670 ms |
+| ser1 np 4 | 172.7 | 0.046 (0.082) ms, 0.08 % | 0.286 ms, 0.50 % | 0.101 ms, 0.18 % | 0.329 (0.489) ms, 0.57 % | 0.430 ms, 0.75 % | 0.117 ms, 0.20 % | 47.472 (47.800) ms | 7.052 ms |
+| hip np 1 | 99.6 | 0.001 ms | 0.167 ms, 0.50 % | 0.099 ms, 0.30 % | 0.001 ms | 0.237 ms, 0.71 % | 0.094 ms, 0.28 % | 11.997 ms | 18.492 ms |
+| hip np 4 | 100.1 | 0.080 (0.139) ms, 0.24 % | 0.474 ms, 1.42 % | 1.283 ms, 3.84 % | 0.504 (0.790) ms, 1.51 % | 0.498 ms, 1.49 % | 1.320 ms, 3.95 % | 13.293 (13.736) ms | 12.978 ms |
+
+Summed walls: ser24 np 1 150.79 s, ser1 np 1 45.03 s, ser24 np 4 239.83 s,
+ser1 np 4 17.27 s (100 steps each); HIP 19.93 s and 20.03 s (200 steps).
+
+**(a) OpenMP: confirmed, and it is almost the whole SERIAL cost.** With one
+OpenMP thread the four distribute/migrate phases fall from 339.1 to 0.41 ms per
+evaluation at np 1 (825x) and from 732.8 to 0.93 ms at np 4 (785x); the step
+falls 3.35x at np 1 (1507.9 → 450.3 ms) and 13.9x at np 4 (2398.3 → 172.7 ms).
+`ff_solve` moves little but not zero: −5.8 % at np 1 (140.2 → 132.1 ms) and
+−4.8 % at np 4 (49.9 → 47.5 ms); `ff_maintain` falls 25 % and 40 %. Those are
+Kokkos::Serial code in Beatnik and Canopy, so the residual is probably OpenMP
+work elsewhere in the step (Cabana or Kokkos host-space kernels touched from
+them) or 24 spinning `OMP_WAIT_POLICY` threads stealing the core; not
+separated here.
+
+**(b) Imbalance: negligible.** At np 4 on SERIAL the waits are
+`ff_fwd_wait` 0.087 ms mean / 0.136 ms max and `ff_rev_wait` 0.313 / 0.469 ms
+per evaluation against 333.7 and 398.2 ms of distribute: under 0.2 % of the
+distribute time is waiting on another rank. R1 does not fire. On HIP np 4 the
+reverse wait is 0.50 / 0.79 ms, the same order as the reverse distribute
+(0.50 ms).
+
+**(c) Nothing of SERIAL np 4's excess over np 1 remains outside the adapter.**
+At one thread np 4 is 2.6x *faster* than np 1 (172.7 vs 450.3 ms/step); the
+O7 slowdown ("SERIAL np 4 slower than np 1") is the 24-thread OpenMP kernels
+inside Cabana's distributor (Approach table: `memory_space::execution_space`
+is `Kokkos::OpenMP` on `HostSpace`). The remaining adapter cost at ser1 np 4
+is 0.93 ms/eval, 1.6 % of the step.
+
+**HIP.** The migrates remain the largest adapter phases at np 4 (1.28 and
+1.32 ms per evaluation, 3.84 % and 3.95 % of the step), as the
+"latency-bound" entry says; T2's plan targets those.
+
+**Affects:**
+- T2 — its SERIAL motivation is largely gone: `OMP_NUM_THREADS=1` alone removes
+  >99.8 % of the SERIAL distribute time, so the plan's "kernels on
+  Beatnik's `ExecutionSpace`" clause is the part that matters on SERIAL, and the
+  SERIAL leg of T2's exit criterion (plan arm faster than Cabana arm in every
+  run) will compare against a Cabana arm running 24-thread OpenMP unless the
+  runs pin `OMP_NUM_THREADS`. Whether T2's SERIAL jobs run with
+  `launch_env OMP_NUM_THREADS=1` (a fair Cabana baseline) is a design decision
+  for the user before T2 starts. The HIP case (migrates 3.8–4.0 % at np 4) is
+  unchanged.
+- V1 — the "SERIAL FMM runs are slower at 4 ranks than at 1" entry is answered
+  by T1's measurement (OpenMP thread count); V1's rule for it should be
+  revisited with T2.
