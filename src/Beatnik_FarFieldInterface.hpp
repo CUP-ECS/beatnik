@@ -1613,6 +1613,11 @@ class FarFieldSolver
             packSources( sources, charges, ns );
         }
 
+        // Every rank waits here for the slowest one (level 2 only), so the
+        // forward distribute below times the distributor and not the
+        // imbalance of what came before it.
+        BEATNIK_PROFILING_WAIT( Profiling::TIMER_FF_FWD_WAIT, _comm );
+
         // Step 3: route it into Canopy's ordering, then maintain the tree.
         int reuse = _first_call ? 0 : 1;
         if ( reuse )
@@ -1732,7 +1737,10 @@ class FarFieldSolver
         }
 
         // Step 6: reverse-distribute on tag.origin_rank and scatter by
-        // tag.owned_index.
+        // tag.owned_index. The wait (level 2 only) absorbs the imbalance of
+        // the solve and contraction, so the reverse distribute times the
+        // distributor alone.
+        BEATNIK_PROFILING_WAIT( Profiling::TIMER_FF_REV_WAIT, _comm );
         Cabana::Distributor<MemorySpace> reverse = [&] {
             BEATNIK_SCOPED_TIMER_DETAILED( Profiling::TIMER_FF_REV_DISTRIBUTE );
             Kokkos::View<int*, MemorySpace> origin_ranks(

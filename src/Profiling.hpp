@@ -27,8 +27,10 @@
 //   1 — basic: no timer compiles in yet; the per-evaluation maintenance
 //       counters in FarFieldDiagnostics are always on and need no level
 //   2 — detailed: per-phase timing of FarFieldSolver::evaluate (pack, forward
-//       distribute and migrate, Canopy maintenance, Canopy solve, contraction,
-//       reverse distribute and migrate, scatter, diagnostics) plus its total,
+//       wait, distribute and migrate, Canopy maintenance, Canopy solve,
+//       contraction, reverse wait, distribute and migrate, scatter,
+//       diagnostics) plus its total, where each wait is an MPI_Barrier that
+//       exists only at this level,
 //       and the diagnostics phase's three sub-phases (ff_diag_read,
 //       ff_diag_pair_count, ff_diag_reduce), which nest inside ff_diagnostics
 //       and do not tile the total
@@ -68,9 +70,13 @@ namespace Profiling
 // ---------------------------------------------------------------------------
 
 // FarFieldSolver::evaluate phases (level 2), one per row of the phase table in
-// tasks/canopy_profiling.md "Current state". The ten phases tile the total.
+// tasks/canopy_profiling.md "Current state", plus the two barrier waits
+// before the forward and reverse distributes (ff_fwd_wait, ff_rev_wait). The
+// twelve phases tile the total.
 static constexpr const char* TIMER_FF_EVALUATE_TOTAL   = "ff_evaluate_total";
 static constexpr const char* TIMER_FF_PACK             = "ff_pack";
+static constexpr const char* TIMER_FF_FWD_WAIT         = "ff_fwd_wait";
+static constexpr const char* TIMER_FF_REV_WAIT         = "ff_rev_wait";
 static constexpr const char* TIMER_FF_FWD_DISTRIBUTE   = "ff_fwd_distribute";
 static constexpr const char* TIMER_FF_FWD_MIGRATE      = "ff_fwd_migrate";
 static constexpr const char* TIMER_FF_MAINTAIN         = "ff_maintain";
@@ -82,7 +88,7 @@ static constexpr const char* TIMER_FF_SCATTER          = "ff_scatter";
 static constexpr const char* TIMER_FF_DIAGNOSTICS      = "ff_diagnostics";
 
 // Sub-phases of ff_diagnostics (level 2). They nest inside it, so they are
-// never summed with the ten phases above: ff_diag_read is
+// never summed with the twelve phases above: ff_diag_read is
 // readDiagnostics (Canopy accessor reads), ff_diag_pair_count is the
 // rank-local near-field pair count, and ff_diag_reduce is the one 9-element
 // MPI_Allreduce, which at np > 1 also absorbs waiting on the slowest rank.
@@ -170,19 +176,21 @@ struct PhaseEntry
 };
 
 // ---------------------------------------------------------------------------
-// Ordered phase entry list for the FarFieldSolver::evaluate breakdown. The ten
-// phases tile the total up to the gaps between scopes.
+// Ordered phase entry list for the FarFieldSolver::evaluate breakdown. The
+// twelve phases tile the total up to the gaps between scopes.
 // ---------------------------------------------------------------------------
 inline std::vector<PhaseEntry> fmm_phase_entries()
 {
     return {
         { "FarFieldSolver::evaluate total", TIMER_FF_EVALUATE_TOTAL, 0 },
         { "Pack sources",                   TIMER_FF_PACK,           1 },
+        { "Forward wait (barrier)",         TIMER_FF_FWD_WAIT,       1 },
         { "Forward distribute",             TIMER_FF_FWD_DISTRIBUTE, 1 },
         { "Forward migrate",                TIMER_FF_FWD_MIGRATE,    1 },
         { "Canopy maintain / setup",        TIMER_FF_MAINTAIN,       1 },
         { "Canopy solve",                   TIMER_FF_SOLVE,          1 },
         { "Contract",                       TIMER_FF_CONTRACT,       1 },
+        { "Reverse wait (barrier)",         TIMER_FF_REV_WAIT,       1 },
         { "Reverse distribute",             TIMER_FF_REV_DISTRIBUTE, 1 },
         { "Reverse migrate",                TIMER_FF_REV_MIGRATE,    1 },
         { "Scatter",                        TIMER_FF_SCATTER,        1 },
@@ -301,12 +309,21 @@ inline void print_timing_table( MPI_Comm comm, const char* section_name,
 #  define BEATNIK_SCOPED_TIMER_DETAILED( key )                                 \
        ::Beatnik::Profiling::ScopedTimer                                       \
            BEATNIK_PROF_CONCAT( _beatnik_timer_d_, __LINE__ )( (key) )
+// A barrier on `comm` inside its own detailed timer: the time this rank waits
+// for the slowest one. Level 2 only; below it there is no barrier at all.
+#  define BEATNIK_PROFILING_WAIT( key, comm )                                  \
+       do                                                                      \
+       {                                                                       \
+           ::Beatnik::Profiling::ScopedTimer _beatnik_wait_timer( (key) );     \
+           MPI_Barrier( (comm) );                                              \
+       } while ( 0 )
 #  define BEATNIK_PRINT_FMM_TIMERS( comm ) \
        ::Beatnik::Profiling::print_timing_table( \
            (comm), "FarFieldSolver::evaluate", \
            ::Beatnik::Profiling::fmm_phase_entries() )
 #else
 #  define BEATNIK_SCOPED_TIMER_DETAILED( key ) do {} while ( 0 )
+#  define BEATNIK_PROFILING_WAIT( key, comm )  do { (void)( comm ); } while ( 0 )
 #  define BEATNIK_PRINT_FMM_TIMERS( comm )     do { (void)( comm ); } while ( 0 )
 #endif
 

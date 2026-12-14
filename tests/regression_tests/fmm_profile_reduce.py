@@ -605,6 +605,10 @@ DOWNWARD_SPLIT = ("m2l_comm", "m2l_allreduce", "l2l_kernel", "l2l_comm",
 ADAPTER = ("ff_pack", "ff_fwd_distribute", "ff_fwd_migrate", "ff_contract",
            "ff_rev_distribute", "ff_rev_migrate", "ff_scatter",
            "ff_diagnostics")
+# The barrier waits before the forward and reverse distributes
+# (ff-adapter-comm T1): imbalance between ranks, not adapter work, so not in
+# ADAPTER. Printed as their own column; a log may lack the keys.
+WAIT = ("ff_fwd_wait", "ff_rev_wait")
 # The diagnostics phase's sub-phases (ff-evaluate-overheads T2), all nested
 # inside ff_diagnostics. Deliberately not in ADAPTER, which would count the
 # phase twice; a log may lack the keys.
@@ -628,6 +632,9 @@ def state_line(c: Dict[str, object], a: Optional[Dict[str, object]]) -> str:
         None not in timed else None
     adapter = [g(k) for k in ADAPTER]
     adapter_sum = sum(adapter) if None not in adapter else None
+    # A log without the wait keys prints n/a here, not an error.
+    wait = [g(k) for k in WAIT]
+    wait_sum = sum(wait) if None not in wait else None
     actions = "/".join(f"{c[k]:g}" for k in MAINT_KEYS)
     acc = (f"{a['acc_rel']:.3e}" if a and isinstance(a.get("acc_rel"), float)
            else "n/a")
@@ -639,7 +646,8 @@ def state_line(c: Dict[str, object], a: Optional[Dict[str, object]]) -> str:
             f"{maint if maint is not None else -1:8.4f} "
             f"{untimed if untimed is not None else -1:8.4f} "
             f"{ratio(g('ilist_s4_op_table_build'), solve):>6} "
-            f"{ratio(adapter_sum, ffe):>6} {actions:>11} "
+            f"{ratio(adapter_sum, ffe):>6} {ratio(wait_sum, ffe):>7} "
+            f"{actions:>11} "
             f"{c.get('p2p_frac', -1):6.3f} {c.get('fb_range_guard', -1):8g} "
             f"{acc:>10} {dse:>8}")
 
@@ -655,7 +663,8 @@ def print_states(path: str, rows: Dict[str, List[Dict[str, object]]]) -> None:
               "builder_build - repartition - sort_by_leaf - comm_plan_build "
               "- the maint_* keys - redistribute, where present)")
         print("  step    time   s/step  ffe/wall  solve    maint  untimed "
-              "opb/sv adp/ffe s/m/r/R act   p2p  fb_rg     acc_rel  dir/step")
+              "opb/sv adp/ffe wait/ffe s/m/r/R act   p2p  fb_rg     acc_rel  "
+              "dir/step")
         for c in sorted(cs, key=lambda r: r["step"]):
             print("  " + state_line(c, acc.get((run, c["step"]))))
 
@@ -803,6 +812,16 @@ def self_test() -> int:
     _, rows = run(diag + "\n")
     assert reduce_probe(rows)["s"]["cost"]["ff_diag_pair_count"]["n"] == 1
     assert not set(DIAG_SPLIT) & set(ADAPTER)
+    # The wait keys print as their own column and leave adp/ffe unchanged; a
+    # row without them prints n/a there.
+    waited = adp + "".join(f" {k}=0.003" for k in WAIT)
+    _, rows = run(waited + "\n")
+    wline = state_line(rows["cost"][0], None)
+    assert f" {8 * 0.002 / 0.3:.3f} " in wline, wline
+    assert f" {2 * 0.003 / 0.3:.3f} " in wline, wline
+    assert adp_lines[0].count("n/a") == wline.count("n/a") + 1, \
+        (adp_lines[0], wline)
+    assert not set(WAIT) & set(ADAPTER)
     print("self-test: OK")
     return 0
 

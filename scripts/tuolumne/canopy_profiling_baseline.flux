@@ -28,6 +28,12 @@
 # BEATNIK_CPS_SWEEP replaces the set's rows; BEATNIK_CPS_BUDGET (default
 # 3300 s) is the remaining-budget guard. A row the guard skips is printed as
 # SKIPPED and makes the job exit 1.
+#
+# A row may carry an optional ninth column, launch_env: `-` for none, or
+# NAME=VALUE[,NAME=VALUE...], each pair passed to `flux run` as
+# --env=NAME=VALUE (the launch's environment only; the probe's arguments are
+# unchanged) and echoed in the `[cpb] command:` line. Eight-column rows launch
+# with no --env.
 ############################################################################
 ############################################################################
 
@@ -90,12 +96,14 @@ echo "[cpb] node = $(hostname)"
 
 
 # The binding, copied EXACTLY from t6b_key_demand.flux:217-231.
+# `_launch_env` (an array of --env=NAME=VALUE) is set per row by the loop.
+_launch_env=()
 launch() {
     local _exe="$1" _np="$2"; shift 2
     local _nodes=$(( (_np + 3) / 4 ))
     echo "[cpb] command: flux run --ntasks=${_np} --nodes=${_nodes}" \
          "--exclusive --gpus-per-task=1 --cores-per-task=24" \
-         "--setopt=mpibind=verbose:1 ${_exe} $*"
+         "--setopt=mpibind=verbose:1 ${_launch_env[*]} ${_exe} $*"
     flux run \
         --ntasks="${_np}" \
         --nodes="${_nodes}" \
@@ -103,6 +111,7 @@ launch() {
         --gpus-per-task=1 \
         --cores-per-task=24 \
         --setopt=mpibind=verbose:1 \
+        "${_launch_env[@]}" \
         "${_exe}" "$@"
 }
 _jobid="${FLUX_JOB_ID:-$(flux getattr jobid 2>/dev/null)}"
@@ -181,7 +190,7 @@ while IFS= read -r _row <&3; do
     # shellcheck disable=SC2086
     set -- ${_row}
     _label="$1"; _level="$2"; _np="$3"; _steps="$4"; _every="$5"
-    _space="$6"; _knob="$7"; _estimate="$8"
+    _space="$6"; _knob="$7"; _estimate="$8"; _env_col="${9:--}"
     _run="${_label}_L${_level}_${_space}_np${_np}"
     _remaining=$(( BEATNIK_CPS_BUDGET - ( $(date +%s) - _t_job0 ) ))
     if [ "${_remaining}" -lt "${_estimate}" ]; then
@@ -194,7 +203,24 @@ while IFS= read -r _row <&3; do
     _args=( "${_level}" "${_steps}" "${_every}" )
     # A knob column may list several key=value pairs, comma-separated.
     [ "${_knob}" != "-" ] && _args+=( ${_knob//,/ } )
-    echo "[cpb] === ${_run}: steps ${_steps} sample_every ${_every} knob ${_knob} ==="
+    _launch_env=()
+    _env_bad=0
+    if [ "${_env_col}" != "-" ]; then
+        for _pair in ${_env_col//,/ }; do
+            if [[ "${_pair}" =~ ^[A-Za-z_][A-Za-z0-9_]*=.*$ ]]; then
+                _launch_env+=( "--env=${_pair}" )
+            else
+                _env_bad=1
+            fi
+        done
+    fi
+    if [ "${_env_bad}" -ne 0 ]; then
+        echo "[cpb] FAIL: ${_run}: launch_env '${_env_col}' is not NAME=VALUE[,NAME=VALUE]" >&2
+        echo "[cpb] FAIL: ${_run}: launch_env '${_env_col}' is not NAME=VALUE[,NAME=VALUE]"
+        _rc=1
+        continue
+    fi
+    echo "[cpb] === ${_run}: steps ${_steps} sample_every ${_every} knob ${_knob} launch_env ${_env_col} ==="
     _t0="$(date +%s)"
     launch "${_exe}" "${_np}" "${_args[@]}" "run=${_run}" \
         || { echo "[cpb] FAIL: ${_run}" >&2; _rc=1; }

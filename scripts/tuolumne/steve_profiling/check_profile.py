@@ -54,8 +54,9 @@ ACTIONS = ["maint_migrate", "maint_rebalance", "maint_rebuild"]
 SPREAD_KEYS = ["dn_build_ilist", "m2l_kernel", "l2l_kernel", "l2p", "p2m", "m2m",
                "p2p_intra_kernel", "p2p_inter_kernel", "m2l_comm", "m2m_allreduce",
                "m2l_allreduce", "p2p_ghost_comm", "dn_pre_m2l", "l2l_comm",
-               "dn_post_m2l", "ff_pack", "ff_fwd_distribute", "ff_fwd_migrate",
-               "ff_maintain", "ff_solve", "ff_contract", "ff_rev_distribute",
+               "dn_post_m2l", "ff_pack", "ff_fwd_wait", "ff_fwd_distribute",
+               "ff_fwd_migrate", "ff_maintain", "ff_solve", "ff_contract",
+               "ff_rev_wait", "ff_rev_distribute",
                "ff_rev_migrate", "ff_scatter", "ff_diagnostics",
                "ff_evaluate_total", "drv_step_wall"]
 

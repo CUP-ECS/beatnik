@@ -184,15 +184,17 @@ constexpr double kDefaultMacTheta = 0.3;
 constexpr int kDefaultOpCountCap = 65536;
 
 //---------------------------------------------------------------------------//
-// Timer keys. Beatnik's ten phases tile `ff_evaluate_total`; the Canopy keys
+// Timer keys. Beatnik's twelve phases tile `ff_evaluate_total`, among them the
+// barrier waits `ff_fwd_wait` and `ff_rev_wait` before the two distributes, so
+// a wait's `.max` minus its mean is the ranks' imbalance; the Canopy keys
 // are the ones `ff_solve` and `ff_maintain` split into. `detailed` marks a
 // key timed only at CANOPY_PROFILING_LEVEL >= 2, which prints -1 below it.
 //---------------------------------------------------------------------------//
 const std::vector<std::string> kFfPhases = {
-    "ff_pack",       "ff_fwd_distribute", "ff_fwd_migrate",
-    "ff_maintain",   "ff_solve",          "ff_contract",
-    "ff_rev_distribute", "ff_rev_migrate", "ff_scatter",
-    "ff_diagnostics" };
+    "ff_pack",       "ff_fwd_wait",       "ff_fwd_distribute",
+    "ff_fwd_migrate", "ff_maintain",      "ff_solve",
+    "ff_contract",   "ff_rev_wait",       "ff_rev_distribute",
+    "ff_rev_migrate", "ff_scatter",       "ff_diagnostics" };
 const char* const kFfTotal = "ff_evaluate_total";
 // Sub-phases of `ff_diagnostics`. They nest inside it, so they never join
 // `kFfPhases`, whose members tile `ff_evaluate_total` and feed the shares.
