@@ -101,7 +101,7 @@ ser1 np 4 17.27 s (100 steps each); HIP 19.93 s and 20.03 s (200 steps).
 
 **(a) OpenMP: confirmed, and it is almost the whole SERIAL cost.** With one
 OpenMP thread the four distribute/migrate phases fall from 339.1 to 0.41 ms per
-evaluation at np 1 (825x) and from 732.8 to 0.93 ms at np 4 (785x); the step
+evaluation at np 1 (824x) and from 732.8 to 0.93 ms at np 4 (785x); the step
 falls 3.35x at np 1 (1507.9 → 450.3 ms) and 13.9x at np 4 (2398.3 → 172.7 ms).
 `ff_solve` moves little but not zero: −5.8 % at np 1 (140.2 → 132.1 ms) and
 −4.8 % at np 4 (49.9 → 47.5 ms); `ff_maintain` falls 25 % and 40 %. Those are
@@ -138,6 +138,9 @@ is 0.93 ms/eval, 1.6 % of the step.
   `launch_env OMP_NUM_THREADS=1` (a fair Cabana baseline) is a design decision
   for the user before T2 starts. The HIP case (migrates 3.8–4.0 % at np 4) is
   unchanged.
+- T3 — its SERIAL gate (`ff_fwd_distribute` ≥ 2 % of the SERIAL L4 np 4 step)
+  has a denominator that moves 13.9x with the thread count, so it needs the
+  same `launch_env` decision as T2.
 - V1 — the "SERIAL FMM runs are slower at 4 ranks than at 1" entry is answered
   by T1's measurement (OpenMP thread count); V1's rule for it should be
   revisited with T2.
@@ -216,3 +219,26 @@ reason the design does not name.
 
 **Affects:** T2 — depends on `T1r` (resolve finding 1) instead of T1; T3 —
 its SERIAL gate needs the `launch_env` decision of `## T1`'s T2 clause.
+
+## T1 fix
+
+**Commits:** (this commit — see `git log -- scripts/tuolumne/steve_profiling/plot_profile.py`).
+Resolves the T1 review's blocking finding. `plot_profile.py` gains
+`OPTIONAL_KEYS = ("ff_fwd_wait", "ff_rev_wait")`, which `phase_stats` counts as
+0 when absent in every phase set; every other absent key still fails unless
+`--absent-as-zero` (so a level-1 run missing `ff_evaluate_total` still fails).
+`compare_profile.py` calls the same `phase_stats`; its docstring and
+`make_figures.sh`'s header say so. No install and no job: pure Python on the
+login node.
+
+Verified on `/p/lustre5/stewartj/beatnik/sp2/results/baseline` (no wait keys),
+`--basis cartesian_taylor_quantized --phases phases_beatnik.json --total ff_evaluate_total`:
+before the fix `error: timer key ff_fwd_wait absent at np=1 state=first sample=1`
+(rc 1); after it rc 0, both figures written, the two wait bars 0. On a copy of
+those CSVs with `ff_fwd_wait`/`ff_rev_wait` rows added (values copied from
+`ff_pack`), rc 0 and the wait bars carry the copied values (0.0586 ms/eval at
+np 1, 0.0352 at np 4). The review's two nits (824x; T3 in **Affects:**) are
+corrected in `## T1` above.
+
+**Affects:** T2, T3 — the `launch_env` / `OMP_NUM_THREADS` decision for their
+SERIAL legs is open and is the user's.

@@ -29,7 +29,8 @@ A bar is plot_profile.py's statistic, computed by its phase_row: the median
 over samples of the across-rank mean, divided by evals, in ms per BR
 evaluation; error bars are the medians of the across-rank min and max. The
 maintain set counts an absent timer key as 0, as plot_profile.py
---absent-as-zero does; every other set fails on one.
+--absent-as-zero does; every other set fails on one, except the keys in
+plot_profile.OPTIONAL_KEYS (the barrier waits), which count as 0 in every set.
 
 Refuses (exit 1, naming the field) inputs that differ in N, order, theta,
 ncrit or basis, or whose sets of np differ. A differing m2l_op_count_cap is

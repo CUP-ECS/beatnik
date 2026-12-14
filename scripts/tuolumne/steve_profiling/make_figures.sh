@@ -23,7 +23,8 @@
 # maintain_policy value equals it, or is "unrecorded" (steve-profiling's binary,
 # whose policy was Canopy's default, exact) when it is exact. The maintain set
 # counts absent timer keys as 0 (plot_profile.py --absent-as-zero); every other
-# set fails on one.
+# set fails on one, except the barrier waits ff_fwd_wait and ff_rev_wait
+# (plot_profile.OPTIONAL_KEYS), which count as 0 in every set.
 set -euo pipefail
 if [ $# -ne 3 ] || { [ "$3" != exact ] && [ "$3" != admissible ]; }; then
   echo "usage: $0 <results dir> <output dir> <exact|admissible>" >&2

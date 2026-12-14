@@ -137,15 +137,21 @@ def load_ranks(path, basis):
     return d
 
 
+# Keys that count as 0 when absent in every phase set: the barrier waits
+# (ff-adapter-comm T1), which logs from binaries without them never print.
+OPTIONAL_KEYS = ("ff_fwd_wait", "ff_rev_wait")
+
+
 def phase_stats(keys, timers, ranks, minus, where, absent_as_zero=False):
     """(min, max, mean, exact) of the summed keys, less `minus`, for one sample.
 
     A key absent from the sample is an error, or counts as 0 on every rank
     with absent_as_zero (Canopy prints a key only once the run has hit it).
+    A key in OPTIONAL_KEYS always counts as 0 when absent.
     """
     if not absent_as_zero:
         for k in list(keys) + list(minus):
-            if k not in timers:
+            if k not in timers and k not in OPTIONAL_KEYS:
                 raise SystemExit(f"error: timer key {k} absent at {where}")
     if minus and ranks is None:
         raise SystemExit("a phase that subtracts keys needs --ranks")
