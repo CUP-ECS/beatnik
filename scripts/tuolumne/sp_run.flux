@@ -22,7 +22,7 @@
 #
 # Usage (submit a copy in <stage>/jobs/ from the repository root; a copy,
 # named sp_run.n<nodes>.<queue>-<t>m.flux, differs from this file only in its
-# --nodes, -q and -t directive lines):
+# --nodes, -q, -t and --output directive lines):
 #   "$TASKLOOP_SUBMIT" --purpose "..." <stage>/jobs/sp_run.n<m>.<q>-<t>m.flux -- \
 #       <stage>/profile.args <np> <out> <tag> <restart path>
 #
@@ -57,15 +57,41 @@
 #                     its first line is
 #                     `<epoch> [sp_run] <tag> start=<epoch> np=<n> nodes=<m> args: <full argument list>`
 #   rss.log           `<epoch> <pid> <rss_kb> ...` every 60 s, first node only
+#   <host>-profile_bubble-<pid>.core
+#                     a crashing rank's core file (core_pattern %h-%e-%p.core,
+#                     written to the launch's working directory, <out>)
+#   stacks.<n>.<host>.txt
+#                     the start-up watchdog's snapshots, below
 # and in the job log one summary line:
 #   [sp_run] <tag> rc=<rc> wall=<s> end=<done|cap|failure>
 #
+# Diagnostics. None changes what the binary computes or its timed steps: no
+# serialized kernels and no added synchronization.
+#   - The core size limit is raised to the hard limit (the batch default is
+#     16 KB, too small for a usable core) and propagated by `flux run`; the
+#     launch runs from <out>, so cores land there.
+#   - ROCr's VM-fault and queue-fault messages are enabled explicitly
+#     (HSA_ENABLE_VM_FAULT_MESSAGE, HSA_ENABLE_QUEUE_FAULT_MESSAGE) and HIP
+#     logs errors only (AMD_LOG_LEVEL=1).
+#   - Start-up marks: `flux run -vvv` prints the job's and the exec system's
+#     events with their times, MPICH_VERSION_DISPLAY=1 prints Cray MPICH's
+#     version from rank 0 when MPI_Init completes, and the binary prints
+#     `restarted from` once the restart is read.
+#   - Start-up watchdog: if no `restarted from` line reaches the launch log
+#     within WATCHDOG_S seconds of the launch, it writes two snapshots, 120 s
+#     apart, of every node's processes (state and wchan) and the user stacks
+#     (eu-stack) of each `profile_bubble` and `time` process, into
+#     stacks.<n>.<host>.txt, and marks each in the launch log. It only reads;
+#     the launch continues to its end.
+#
 # How a run ends. The launch is capped 10 minutes under the job's remaining
-# time (`flux job timeleft`) with `flux run -t <cap>s`; a launch wall within
-# 60 s of the cap counts as a cap kill. end=done requires the
-# `### BEATNIK_PROFILE done` line, whatever the rc: a multi-node run can
-# segfault at exit after printing it (steve-profiling risk R6), and its
-# records are complete. Exit status:
+# time (`flux job timeleft`) with `flux run -t <cap>s`. It counts as a cap
+# kill only on the scheduler's own timeout exception (`job.exception ...
+# type=timeout`) or a launch wall within 60 s of the cap. A task crash, after
+# which flux-shell waits out its exit-timeout, reads end=failure. end=done
+# requires the `### BEATNIK_PROFILE done` line, whatever the rc: a multi-node
+# run can segfault at exit after printing it (steve-profiling risk R6), and
+# its records are complete. Exit status:
 #   0        end=done;
 #   non-zero end=cap, end=failure, a refusal, or no launch cap.
 ############################################################################
@@ -151,6 +177,10 @@ NODES=$(( (NP + 3) / 4 ))
 [ -e "${RESTART}" ] || refuse "restart file missing: ${RESTART}"
 [ -e "${LAUNCH_LOG}" ] && refuse "${LAUNCH_LOG} exists; refusing to mix runs."
 mkdir -p "${OUT}" || exit 1
+# Absolute paths: the launch runs from ${OUT}.
+OUT="$(cd "${OUT}" && pwd)" || exit 1
+RESTART="$(cd "$(dirname "${RESTART}")" && pwd)/$(basename "${RESTART}")"
+LAUNCH_LOG="${OUT}/${TAG}.launch.log"
 
 # Launch cap: the job's remaining time less 600 s. A launch wall at or past
 # CAP_DETECT (the cap less 60 s) counts as a cap kill.
@@ -174,11 +204,48 @@ RUN=( --restart-from "${RESTART}" )
 ) &
 RSS_PID=$!
 
+# --- diagnostics (see the header) ---------------------------------------------
+ulimit -c "$(ulimit -H -c)"
+export HSA_ENABLE_VM_FAULT_MESSAGE=1
+export HSA_ENABLE_QUEUE_FAULT_MESSAGE=1
+export AMD_LOG_LEVEL=1
+export MPICH_VERSION_DISPLAY=1
+WATCHDOG_S=300
+echo "[sp_run] diag      = core limit $(ulimit -c) to ${OUT} (core_pattern $(cat /proc/sys/kernel/core_pattern 2>&1)); watchdog ${WATCHDOG_S}s"
+
+# Start-up watchdog: reads only; started once the launch log exists.
+sp_watchdog() {
+    local _deadline=$(( $(date +%s) + WATCHDOG_S )) _snap
+    while [ "$(date +%s)" -lt "${_deadline}" ]; do
+        grep -q 'restarted from' "${LAUNCH_LOG}" && return 0
+        sleep 10
+    done
+    for _snap in 1 2; do
+        echo "$(date +%s.%N) [sp_run] watchdog: no 'restarted from' ${WATCHDOG_S}s after launch; snapshot ${_snap} to ${OUT}/stacks.${_snap}.<host>.txt" >> "${LAUNCH_LOG}"
+        flux exec -r all bash -c '
+            f="$1/stacks.$2.$(hostname).txt"
+            {
+                echo "=== $(hostname) $(date +%s.%N)"
+                ps -u "$(id -u)" -o pid,ppid,stat,wchan:32,etime,args --sort=pid
+                for p in $(pgrep -u "$(id -u)" -x "profile_bubble|time"); do
+                    echo "--- pid ${p} comm $(cat /proc/${p}/comm 2>&1) wchan $(cat /proc/${p}/wchan 2>&1)"
+                    timeout -s KILL 90 eu-stack -p "${p}" 2>&1
+                done
+            } > "${f}" 2>&1' _ "${OUT}" "${_snap}" 2>&1 \
+            | sed 's/^/[sp_run] watchdog flux exec: /'
+        echo "$(date +%s.%N) [sp_run] watchdog: snapshot ${_snap} written" >> "${LAUNCH_LOG}"
+        [ "${_snap}" -eq 1 ] && sleep 120
+    done
+}
+
 # --- launch ----------------------------------------------------------------
 echo "[sp_run] === ${TAG}: np=${NP} nodes=${NODES} ${BASE[*]} ${RUN[*]}"
 _t0=$(date +%s.%N)
 echo "${_t0} [sp_run] ${TAG} start=${_t0} np=${NP} nodes=${NODES} args: ${BASE[*]} ${RUN[*]}" > "${LAUNCH_LOG}"
-flux run -t "${CAP}s" \
+sp_watchdog &
+WATCHDOG_PID=$!
+cd "${OUT}" || refuse "cannot cd to ${OUT}"
+flux run -vvv -t "${CAP}s" \
     --ntasks="${NP}" \
     --nodes="${NODES}" \
     --exclusive \
@@ -192,25 +259,38 @@ flux run -t "${CAP}s" \
 _rc=${PIPESTATUS[0]}
 _wall=$(awk -v a="${_t0}" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }')
 
-kill "${RSS_PID}" 2>/dev/null
-wait "${RSS_PID}" 2>/dev/null
+kill "${RSS_PID}" "${WATCHDOG_PID}" 2>/dev/null
+wait "${RSS_PID}" "${WATCHDOG_PID}" 2>/dev/null
 
-# Echo the launch's record boundaries, rss and error lines into the job log.
-grep -E 'BEATNIK_PROFILE (config|done)|restarted from|nonfinite|rss_kb=|exceeded cap|rror|timeout|expired' "${LAUNCH_LOG}" | tail -n 40
+# Echo the launch's record boundaries, rss, error and diagnostic lines into
+# the job log.
+grep -E 'BEATNIK_PROFILE (config|done)|restarted from|nonfinite|rss_kb=|exceeded cap|rror|job\.exception|fault|terminated by signal|watchdog|MPI VERSION' "${LAUNCH_LOG}" | tail -n 40
+ls -l "${OUT}"/*.core 2>/dev/null | sed 's/^/[sp_run] core: /'
 
 # --- classify the end ------------------------------------------------------
-_capped=0
-if grep -qE 'type=timeout|expired' "${LAUNCH_LOG}" \
-   || awk -v w="${_wall}" -v c="${CAP_DETECT}" 'BEGIN { exit !(w >= c) }'; then
-    _capped=1
-fi
-if grep -qE '^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]' "${LAUNCH_LOG}"; then
-    _end=done; _status=0
-elif [ "${_capped}" -eq 1 ]; then
-    _end=cap; _status=1
-else
-    _end=failure; _status="${_rc}"
-    [ "${_status}" -eq 0 ] && _status=1
-fi
+# sp_classify <launch log> <wall s> <cap-detect s>: prints `<end> <capped>`.
+# Only the scheduler's own timeout exception, or a wall at or past the
+# cap-detect bound, is a cap kill.
+sp_classify() {
+    local _capped=0
+    if grep -qE 'job\.exception [^ ]+ type=timeout ' "$1" \
+       || awk -v w="$2" -v c="$3" 'BEGIN { exit !(w >= c) }'; then
+        _capped=1
+    fi
+    if grep -qE '^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]' "$1"; then
+        echo "done ${_capped}"
+    elif [ "${_capped}" -eq 1 ]; then
+        echo "cap ${_capped}"
+    else
+        echo "failure ${_capped}"
+    fi
+}
+read -r _end _capped <<< "$(sp_classify "${LAUNCH_LOG}" "${_wall}" "${CAP_DETECT}")"
+case "${_end}" in
+    done) _status=0 ;;
+    cap)  _status=1 ;;
+    *)    _status="${_rc}"
+          [ "${_status}" -eq 0 ] && _status=1 ;;
+esac
 echo "[sp_run] ${TAG} rc=${_rc} wall=${_wall} end=${_end}"
 exit "${_status}"
