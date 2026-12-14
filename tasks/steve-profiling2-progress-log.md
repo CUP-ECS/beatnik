@@ -1467,3 +1467,75 @@ limit = 605 min, rounded up to 610 min. A repeat of steve-profiling's
 
 **Affects:** T5 starts when all ten jobs end; the pdebug six should finish
 within the hour, the pbatch four may queue for many hours (R5).
+
+## T5j review
+
+**Verdict:** Passed
+**Reviewed:** `c1a96d3` (`tasks/`-only; T5j is a submit task with no code
+commit). The binary under test is T2's staged `profile_bubble` (md5
+`a0a6e413…`, T1r's source `1a05df2`).
+**Evidence:** submit task, verified without a verification job (review-task
+§4). The scheduler knows all ten IDs on the `**Jobs:**` table. `flux jobs -a`
+at review time, all submitted 2026-12-11 15:27:35–15:27:40:
+
+| tag | job | state / rc | nodes | queue | limit | queue wait | run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `exact_np01` | `f3qPCLuK7JbR` | CD / 0 | 1 | pdebug | 1800 s | 106 s | 13.0 min |
+| `exact_np04` | `f3qPCMAXDwGb` | F / 1 | 1 | pdebug | 1260 s | 106 s | 3.1 min |
+| `exact_np16` | `f3qPCMSSrDqR` | CD / 0 | 4 | pdebug | 1260 s | 105 s | 5.4 min |
+| `exact_np32` | `f3qPCNW6kMZ9` | CD / 0 | 8 | pbatch | 2700 s | 31 s | 5.0 min |
+| `exact_np64` | `f3qPCNkVRPDH` | CD / 0 | 16 | pbatch | 2700 s | 30 s | 5.8 min |
+| `adm_np01` | `f3qPCMhT6xFq` | CD / 0 | 1 | pdebug | 1320 s | 105 s | 9.9 min |
+| `adm_np04` | `f3qPCMyi15V9` | F / 1 | 1 | pdebug | 1140 s | 104 s | 3.6 min |
+| `adm_np16` | `f3qPCNE6g79H` | CD / 0 | 4 | pdebug | 1140 s | 103 s | 4.8 min |
+| `adm_np32` | `f3qPCP2R3fn7` | CD / 0 | 8 | pbatch | 2700 s | 30 s | 4.4 min |
+| `adm_np64` | `f3qPCPJiuma7` | F / 1 | 16 | pbatch | 2700 s | 29 s | 35.4 min |
+
+Each row's nodes, queue and limit equal the log's `## T5j` table, and the
+limits equal `## T3`'s "Limit inputs for T5j" (30, 21, 22, 19 min; np 16 takes
+np 4's figure; np 32/64 at 45 min in pbatch). The queue rule holds (pdebug only
+for `-t` ≤ 45m and np ≤ 16). `sp2/stage/COMMIT` names the profiling clone at
+`9c22369` (= `1a05df2` outside `tasks/`, as T2's review established) and the
+staged md5s `a0a6e413…`/`68d2882e…`; every job log echoes those md5s and the
+restart md5. `diff` of each of the eight new copies in `sp2/stage/jobs/`
+against `scripts/tuolumne/sp_run.flux` shows only `--nodes`, `-t`,
+`--output` (`sp2/logs/`) and `-q`, re-run here and equal to the log's paste.
+`grep -nE 'beatnik_exe|rev-parse|/view' scripts/tuolumne/sp_run.flux` prints
+nothing. Nothing was built, so there is no build to be clean.
+
+`review_checks.py` was not run: the range is `tasks/`-only. Scope: no file
+outside `tasks/` changed, matching **Fill in** ("nothing in the tree").
+**Removes** is empty. No prompt file `tasks/steve-profiling2_T5j.md` remains.
+
+Whether the jobs pass is T5's question, not this review's. Their outcomes, read
+from the job and launch logs, are recorded for T5:
+
+1. [follow-up] Seven runs ended `end=done`: `exact_np{01,16,32,64}` and
+   `adm_np{01,16,32}`.
+2. [follow-up] **Both np-4 runs crashed with a GPU memory access fault**, not a
+   cap. `exact_np04`: `Memory access fault by GPU node-4 … Reason: Unknown.`
+   right after `begin … sample=56 step=2057`, then `Command terminated by signal
+   6` (rank 0, Exit 134), at wall 162 s of a 577 s cap; 55 `end` records.
+   `adm_np04`: the same fault (`GPU node-5`) after `begin … sample=89
+   step=2090` (rank 1, Exit 134), wall 190 s of 456 s; 88 `end` records. The
+   two core files in the repository root, `tuolumne1043-profile_bubble-*.core`
+   and `tuolumne1031-profile_bubble-*.core`, are from these hosts. Neither
+   T2's nor T3's np-4 runs (3 steps) reached these steps. This is a defect for
+   T5 to diagnose (T5 Do 1, "a run that ended `failure`"), not a limit to
+   raise.
+3. [follow-up] **`adm_np64` hung before its first record** and was killed at
+   its 45-min limit (`type=timeout … resource allocation expired`, rc 255). The
+   launch log ends at the `mpibind` lines: no `restarted from`, no `config`,
+   0 `end` records. Raising `-t` will not help a hang.
+4. [follow-up] **`sp_run.flux` labels the two crashes `end=cap`.** Its cap test
+   (`scripts/tuolumne/sp_run.flux:203`, `grep -qE 'type=timeout|expired'`)
+   matches flux-shell's crash line `exited (Exit 134) and exit-timeout=30s has
+   expired`, so any task crash that waits out `exit-timeout` reads as a cap
+   kill. T5 Do 1 resubmits `cap` runs with `-t` raised by half; applied
+   literally, it would rerun `exact_np04` and `adm_np04` unchanged. T5 should
+   classify by the launch log (fault and signal 6 → failure). The test predates
+   T5j (T1 changed only `:207`).
+
+**Affects:** T5 — follow-ups 2–4: three of ten runs have no complete data; the
+np-4 crashes and the np-64 hang are defects for T5 Do 1, and the `end=cap`
+labels on the np-4 jobs are misclassified crashes.
