@@ -573,22 +573,6 @@ struct FmmParams
     /// this moves cost, never a velocity. It exists as a switch for
     /// canopy_profiling O6's same-job comparison.
     bool forward_route_from_reverse = true;
-
-    /// Sum `FarFieldDiagnostics::global_p2p_pair_count`'s per-leaf terms in
-    /// parallel on the host execution space. Beatnik's adapter only; there is
-    /// no Canopy counterpart, no CLI option and no Python counterpart.
-    ///
-    /// The count looks up the occupancy of every near-field neighbour of
-    /// every owned leaf. On, the owned leaves are split over the host
-    /// threads; off, one thread does every lookup. The sum is an integer, so
-    /// the count is identical either way and this moves cost only.
-    ///
-    /// **Why it is off.** Measured in canopy_profiling O6, on made the
-    /// adapter's diagnostics phase slower in every run (+10 to +101 %): the
-    /// lookups are too little work to pay for starting the host threads. The
-    /// switch is kept for the investigation in README "Future
-    /// Optimizations".
-    bool parallel_p2p_pair_count = false;
 };
 
 //---------------------------------------------------------------------------//

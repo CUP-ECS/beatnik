@@ -64,10 +64,6 @@
  *                           `FmmParams::forward_route_from_reverse`, default
  *                           the `FmmParams` default; a measurement passes it
  *                           explicitly (canopy_profiling O6)
- *     parallel_p2p_pair_count=<0|1>
- *                           `FmmParams::parallel_p2p_pair_count`, default the
- *                           `FmmParams` default; a measurement passes it
- *                           explicitly (canopy_profiling O6)
  *     canopy_report=<0|1>   Canopy's own timing tables and diagnostic lines,
  *                           default 0 (off, through
  *                           `Canopy::Profiling::set_reporting`)
@@ -339,7 +335,6 @@ struct Options
     bool dense_key_classify = Beatnik::FmmParams{}.dense_key_classify;
     bool forward_route_from_reverse =
         Beatnik::FmmParams{}.forward_route_from_reverse;
-    bool parallel_p2p_pair_count = Beatnik::FmmParams{}.parallel_p2p_pair_count;
     int canopy_report = 0;
     std::string run;
 };
@@ -458,15 +453,6 @@ Options parseOptions( int argc, char* argv[] )
                     "0 or 1" );
             o.forward_route_from_reverse = q != 0;
         }
-        else if ( key == "parallel_p2p_pair_count" )
-        {
-            const int q = parseInt( key, val );
-            if ( q != 0 && q != 1 )
-                throw std::invalid_argument(
-                    "Beatnik_Probe_FmmCost: parallel_p2p_pair_count must be 0 "
-                    "or 1" );
-            o.parallel_p2p_pair_count = q != 0;
-        }
         else if ( key == "canopy_report" )
         {
             o.canopy_report = parseInt( key, val );
@@ -489,8 +475,7 @@ Options parseOptions( int argc, char* argv[] )
                 "'. Accepted: ncrit, order, mac_theta, m2l_op_count_cap, "
                 "quantize_root_half_width, device_op_table_assembly, "
                 "indexed_comm_plan, dense_key_classify, "
-                "forward_route_from_reverse, parallel_p2p_pair_count, "
-                "canopy_report, run." );
+                "forward_route_from_reverse, canopy_report, run." );
     }
     if ( o.ncrit < 1 || o.m2l_op_count_cap < 0 || !( o.mac_theta > 0.0 ) )
         throw std::invalid_argument(
@@ -541,7 +526,6 @@ Beatnik::SolverParams makeParams( const Options& o )
     p.fmm.indexed_comm_plan = o.indexed_comm_plan;
     p.fmm.dense_key_classify = o.dense_key_classify;
     p.fmm.forward_route_from_reverse = o.forward_route_from_reverse;
-    p.fmm.parallel_p2p_pair_count = o.parallel_p2p_pair_count;
 
     p.time.steps = o.steps;
     p.time.dt = 0.003;
@@ -774,7 +758,7 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
                      "quantize_root_half_width=%d "
                      "device_op_table_assembly=%d indexed_comm_plan=%d "
                      "dense_key_classify=%d forward_route_from_reverse=%d "
-                     "parallel_p2p_pair_count=%d canopy_report=%d "
+                     "canopy_report=%d "
                      "beatnik_ff_timers=%d canopy_timers=%d "
                      "canopy_profiling_level=%d canopy_hash=%s\n",
                      run.c_str(), opt.level, want_vertices, comm_size,
@@ -786,7 +770,7 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
                      opt.indexed_comm_plan ? 1 : 0,
                      opt.dense_key_classify ? 1 : 0,
                      opt.forward_route_from_reverse ? 1 : 0,
-                     opt.parallel_p2p_pair_count ? 1 : 0, opt.canopy_report,
+                     opt.canopy_report,
                      kHaveFfTimers ? 1 : 0, kHaveCanopyTimers ? 1 : 0,
                      kCanopyLevel, canopy_hash.c_str() );
         std::fflush( stdout );
