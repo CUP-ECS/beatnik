@@ -141,3 +141,78 @@ is 0.93 ms/eval, 1.6 % of the step.
 - V1 — the "SERIAL FMM runs are slower at 4 ranks than at 1" entry is answered
   by T1's measurement (OpenMP thread count); V1's rule for it should be
   revisited with T2.
+
+## T1 review
+
+**Verdict:** Rework
+**Reviewed:** `a98f7bd^..a98f7bd` (code); `b822ccf` (doc and log) read for the
+claims. `git diff a98f7bd..HEAD -- src tests examples CMakeLists.txt cmake scripts/tuolumne`
+is not empty: it is `37a5ce2` (ff-evaluate-overheads T1 review nits), five
+files, every changed line a `//`, `///` or `#` comment or README prose, so no
+compiled statement changed and the installed binaries from `a98f7bd` stand. No
+install and no job.
+**Evidence:** implementing session's job `f3qx4UzjR9WF`, output
+`beatnik_cpb_ffac_t1.f3qx4UzjR9WF.log` read in full —
+`scripts/tuolumne/canopy_profiling_baseline.flux`, `COMPLETED`, rc 0, queue
+wait 2 min 47 s, run 9.4 min; it echoes `beatnik commit = a98f7bd…` and canopy
+`c5b448f`. All six launches print `[cpb] LAUNCH … wall=` and the job ends
+`total wall 543s rc=0`. `fmm_profile_reduce.py --self-test` passes;
+`--format probe --states` on the log passes the count check on 9/9/5/5/5/5
+`[cost]` rows with 0 excluded, and `ff_fwd_wait`, `ff_rev_wait` (and `.max`)
+have 0 sentinels in every run. `[acc]` rows of `t1ser24` and `t1ser1` are
+identical in every printed field (`acc_rel`, `acc_max_abs`, `acc_scale`, …) at
+steps 1, 25, 50, 75, 100, at np 1 and at np 4. mpibind prints `nths  1` for
+both `t1ser1` launches (np 4: one cpu per task) and `nths 24` for the others;
+the `--env=OMP_NUM_THREADS=1` reaches the `command:` line only on those rows,
+and the eight-column-equivalent `-` rows (empty `_launch_env`, `set -u`, bash
+4.4.20) launch with no `--env`. The table of `## T1` was recomputed from the
+`[cost]` rows (per-window per-evaluation values weighted by `evals`, shares
+over the sum of `step_wall × steps`) and every cell matches. Statements (a)–(c)
+follow from those numbers; the probe's header shows `m2l_op_count_cap=65536`
+(its own default) and `overflow_clears=0` in every row, so the step is not
+cap-driven. Both waits are reached by every rank: the forward wait sits after
+the `ff_pack` scope and before `int reuse`, the reverse wait before the
+reverse-distributor lambda, with no rank-dependent return or throw between
+either wait and the collective after it; below level 2 the macro is
+`do { (void)( comm ); } while ( 0 )`.
+
+1. [blocking] `scripts/tuolumne/steve_profiling/phases_beatnik.json:3,9` —
+   the two new phases make the `beatnik` phase set fail on every results
+   directory recorded before `a98f7bd`. `plot_profile.py` raises on an absent
+   phase key unless `--absent-as-zero` is given (`plot_profile.py:146-149`),
+   and neither `make_figures.sh:57` nor `compare_profile.py:76` passes it for
+   this set. Reproduced on the steve-profiling2 baseline results
+   (`/p/lustre5/stewartj/beatnik/sp2/results/baseline`, from which
+   `reports/steve_profiling2/` is built): `plot_profile.py --phases
+   phases_beatnik.json --total ff_evaluate_total …` exits with `error: timer
+   key ff_fwd_wait absent at np=1 state=first sample=1`, where the
+   `a98f7bd^` JSON writes both figures. This breaks the Conventions row "the
+   readers accept a log without them" and the **Fill in** purpose "so
+   steve-profiling's checks still tile". Fix: let the two wait keys count as
+   0 when absent in this set only (not `--absent-as-zero` for the whole set,
+   which would also zero an absent `ff_evaluate_total` or `ff_*` phase from a
+   level-1 run), in `plot_profile.py` and `compare_profile.py` alike, and
+   check it by running the `beatnik` set on one pre-`a98f7bd` results
+   directory and on one that carries the keys.
+2. [nit] `tasks/ff-adapter-comm-progress-log.md`, `## T1` (a) — "825x" at
+   np 1 is 824x from the unrounded sums (339.147 / 0.4116 ms per evaluation);
+   the np 4 785x is right.
+3. [nit] `## T1` **Affects:** omits T3, whose SERIAL gate
+   (`ff_fwd_distribute` ≥ 2 % of the SERIAL L4 np 4 step) has a denominator
+   that moves 13.9x with the thread count (2398.3 vs 172.7 ms/step); T3's
+   SERIAL rows need the same `launch_env` decision as T2's.
+4. [follow-up] T1's dependency on ff-evaluate-overheads T1 (the raised
+   `FmmParams::m2l_op_count_cap` default) does not reach this probe, which
+   pins `m2l_op_count_cap=65536` (`Beatnik_Probe_FmmCost.cpp:184`); at L4 no
+   row overflows, so T1's numbers are unaffected, but the design's stated
+   reason for the ordering does not apply to the probe's rows.
+
+The **Affects:** claims of `## T1` are justified by the job: `OMP_NUM_THREADS=1`
+removes 99.92 % (np 1) and 99.90 % (np 4) of the two distribute phases, so a
+SERIAL T2 comparison against a 24-thread Cabana arm would credit the plan
+with a thread-count effect; and at one thread SERIAL np 4 is already 2.6x
+faster than np 1, so V1's deletion rule for the O7 entry would be met for a
+reason the design does not name.
+
+**Affects:** T2 — depends on `T1r` (resolve finding 1) instead of T1; T3 —
+its SERIAL gate needs the `launch_env` decision of `## T1`'s T2 clause.
