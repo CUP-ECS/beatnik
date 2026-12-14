@@ -45,4 +45,120 @@ departed from the task's stated **Do** steps, and why — a task marked `**DONE*
 that was done differently than it was written is the quietest way for a design
 to stop describing the code.
 
-(No entries yet.)
+## T1
+
+**Commits:** `1babc0e` (code, docs, `ffo_cap_default.flux`).
+**Jobs:**
+- `f3qx61PDhiEB` — `scripts/tuolumne/ffo_cap_default.flux`, output
+  `/p/lustre5/stewartj/beatnik/ffo/T1/ffo_cap_default.f3qx61PDhiEB.log`, per-launch
+  logs in `/p/lustre5/stewartj/beatnik/ffo/T1/f3qx61PDhiEB/{A,B}.launch.log`.
+  A: default clean; B: explicit 32768 still overflows. SUMMARY: PASS.
+- `f3qx4UidQwy1` — `scripts/tuolumne/t4_fmm_vs_direct.flux 1`, output
+  `beatnik_t4_fmm_vs_direct.f3qx4UidQwy1.log` in the checkout root. FMM vs direct
+  at np 1 on HIP: PASS, 39/39 checks.
+- `f3qx4UaGczpF` — the first submission of `ffo_cap_default.flux`; it failed in
+  11 s before any launch (see "Only running revealed"). Kept for the record.
+
+**Shared install.** One `spack install` of the dev env
+(`~/spack_envs/tuolumne_beatnik`) served ff-evaluate-overheads T1 and T2 and
+ff-adapter-comm T1: HEAD `a98f7bd`, carrying `1babc0e` (T1), `769467d` (T2) and
+`a98f7bd` (ff-adapter-comm T1); canopy `c5b448f`. Every `.cpp` under
+`src tests examples` was touched first, `HIPCC_*_FLAGS_APPEND` were unset, and
+`flux jobs` showed no job of this user reading the dev env (one queued job on
+the profiling env, three on `tuolumne_trilinos`). Install 12:50–13:08, beatnik
+17 min; the binaries' mtime is 13:08:09. The build log's 85 warnings are all in
+Kokkos' `Kokkos_HIP_KernelLaunch.hpp`, none in a changed file.
+
+**Decisions** (from the task prompt, not reopened):
+- The default is the fixed value 262,144, not a formula in N (Item 1).
+- Beatnik's default differs from Canopy's `M2L_OP_COUNT_CAP` (32768,
+  `../canopy/src/Canopy_DownwardSweep.hpp:714`), which is unchanged.
+- `scripts/tuolumne/steve_profiling/profile.args` keeps its explicit
+  `--br-fmm-m2l-op-count-cap 262144`.
+- The milestone members' `kM2LOpCountCap` values (32768 at level 3, 65536 at
+  level 4) are unchanged; only their comments changed.
+- No `regression` gate run and no `milestone` run.
+
+**Beyond the Fill-in list.** `Beatnik_Probe_FmmKeyDemand.cpp`'s comment said an
+argument-less run measures "the member's configuration exactly"; with the
+member pinning 32768/65536 and the default now 262144 that was false, and it
+now says the probe runs above both pins. `t7_cap_knob.flux`'s header said the
+default "IS Canopy's own constant", so a dropped knob was indistinguishable;
+it now says a dropped default shows as `op_cap=32768` in launch A.
+
+**Measured** (np 4, 483,074 vertices, 3-step restart from step 2001):
+
+| Launch | step | s/step (max) | `op_cache_size_max` | `op_cap_min` | `demanded_max` | `overflow_clears_max` | `fb_count_cap` |
+|---|---|---|---|---|---|---|---|
+| A (default) | 2002 | 4.004 | 47,140 | 262,144 | 46,967 | 0 | 0 |
+| A | 2003 | 1.990 | 47,216 | 262,144 | 46,962 | 0 | 0 |
+| A | 2004 | 1.969 | 47,360 | 262,144 | 47,086 | 0 | 0 |
+| B (32768) | 2002 | 4.529 | 32,768 | 32,768 | 46,967 | 2 | 1,834,924 |
+| B | 2003 | 3.893 | 32,768 | 32,768 | 46,962 | 3 | 1,836,200 |
+| B | 2004 | 3.881 | 32,768 | 32,768 | 47,086 | 3 | 1,841,005 |
+
+Steady steps: 1.98 s/step at the default against 3.89 s/step at 32768
+(1.96x), consistent with steve-profiling T3's 2.157 vs 3.981. B printed 36
+`exceeded cap 32768` lines (12 per step) and A none. `fb_range_guard` is about
+90,250 in both launches — the range-guard fallback, independent of the cap.
+
+**Only running revealed.** The dev env's view had never linked
+`bin/profile_bubble` or `bin/refine_checkpoint`: the view was generated on
+Oct 12, the develop spec's hash has not changed since, and both binaries were
+added to `examples/02_adaptive_mesh_bubble/CMakeLists.txt` afterwards, so
+`spack install` and `spack env view regenerate` leave the view as it was and
+`beatnik_exe profile_bubble` fails in the dev env. The two missing symlinks were
+added by hand into `.spack-env/view/bin/`, pointing at the same install
+prefix, and the job resubmitted. Recorded in `Known_issues.md`.
+
+**Affects:** ff-adapter-comm T1 — its baseline step now runs at the 262,144
+default (a probe run pins its own cap of 65536 and is unaffected).
+
+## T2
+
+**Commits:** `769467d`.
+**Jobs:**
+- `f3qx4UrCFHP5` — `scripts/tuolumne/ffo_diag_probe.flux t2`, output
+  `/p/lustre5/stewartj/beatnik/ffo/diag/ffo_diag_probe.f3qx4UrCFHP5.log`. Four
+  runs (L4/L5 × np 1/4, 120 steps, every 40) plus the `bogus=1` failure
+  direction (rc 1, `unknown key 'bogus'`). Job rc 0, wall 122 s.
+
+Shared install with T1 (see `## T1`): binary from `a98f7bd`, which carries
+`769467d`.
+
+**Self-test.** `fmm_profile_reduce.py --self-test` prints `self-test: OK`; the
+new case shows a row with the three `ff_diag_*` keys reduces to the same
+`adp/ffe` as one without (`DIAG_SPLIT` is outside `ADAPTER`).
+
+**Implementation note.** `readDiagnostics` and `p2pPairCountLocal` are timed in
+immediately-invoked lambdas so their results stay `const`; the reduction is
+timed in a block scope. Behaviour is unchanged.
+
+**Measured** — medians over the `[cost]` rows after step 1 (steps 40, 80, 120),
+ms per evaluation, share of the step as `3 × phase / step_wall`:
+
+| Run | step_wall ms | `ff_diagnostics` | `ff_diag_read` | `ff_diag_pair_count` | `ff_diag_reduce` | remainder |
+|---|---|---|---|---|---|---|
+| L4 np 1 | 87.73 | 0.500 (1.71 %) | 0.001 | 0.496 (1.70 %) | 0.001 | 0.001 |
+| L5 np 1 | 374.78 | 6.000 (4.80 %) | 0.003 | 5.992 (4.80 %) | 0.002 | 0.003 |
+| L4 np 4 | 93.82 | 0.232 (0.74 %) | 0.001 | 0.162 (0.52 %) | 0.063 (0.20 %) | 0.001 |
+| L5 np 4 | 195.78 | 1.152 (1.77 %) | 0.002 | 1.000 (1.53 %) | 0.148 (0.23 %) | 0.002 |
+
+The remainder `ff_diagnostics − Σ ff_diag_*` is at most 3 µs, far under R5's
+10 % alarm. At np 4 `ff_diag_reduce`'s max over ranks (0.08–0.10 ms at L4,
+0.19–0.23 ms at L5) is synchronization on earlier phases, not diagnostics work.
+
+`p2p_pairs` series (global, identical at np 1 and np 4 at every step, as R3
+expects):
+
+| Level | step 1 | step 40 | step 80 | step 120 |
+|---|---|---|---|---|
+| 4 | 1,126,850 | 1,169,736 | 1,282,850 | 1,264,222 |
+| 5 | 5,001,782 | 4,970,308 | 5,210,104 | 5,778,618 |
+
+**Decision-rule verdict: T3 runs.** At level 5 np 1 `ff_diag_pair_count` is
+5.992 of 6.000 ms (99.9 %) of `ff_diagnostics`, above the one-half threshold;
+`readDiagnostics` is ~3 µs and the reduction ~2 µs at np 1.
+
+**Affects:** T3 — runs; its exact `p2p_pairs` comparison is against the series
+above (same script, `ffo_diag_probe.flux t3`).

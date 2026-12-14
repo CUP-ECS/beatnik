@@ -377,6 +377,18 @@ marked *[Canopy-side]* or *[Tessera-side]* need a change in that library.
 
 ## Scripts and documentation
 
+- **The dev env's view misses binaries added after it was generated.**
+  *Pre-existing; found in ff-evaluate-overheads T1.* With `spack develop`, the
+  beatnik spec's hash does not change when the source does, so neither `spack
+  install` nor `spack env view regenerate` relinks the view, and an executable
+  added to an `install(TARGETS …)` since the view was built (Oct 12) is in the
+  install prefix's `bin/` but not on the view's `PATH`: `beatnik_exe
+  profile_bubble` failed in the dev env (job `f3qx4UaGczpF`). Worked around by
+  linking `profile_bubble` and `refine_checkpoint` into
+  `~/spack_envs/tuolumne_beatnik/.spack-env/view/bin/` by hand. The real fix is
+  removing and regenerating the view while no job reads the env; a binary
+  added later fails the same way until then. Source:
+  `tasks/ff-evaluate-overheads-progress-log.md`, `## T1`.
 - **Comments and docs describe T4d passes as unimplemented.** *Stale since
   T4d2–T4d6j landed.* `scripts/tuolumne/run_regression_minset.flux:219-224`
   calls collapse, flips and the isotropic cleanup blocked on Tessera gaps;

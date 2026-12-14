@@ -1,6 +1,6 @@
 # Far-field evaluation overheads: the M2L op-count cap default and the diagnostics phase
 
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 
 ## Problem
 
@@ -329,7 +329,7 @@ when that diff is non-empty.
 
 ## Task sequence
 
-### T1 — Default `FmmParams::m2l_op_count_cap` to 262,144 — **NOT STARTED**
+### T1 — Default `FmmParams::m2l_op_count_cap` to 262,144 — **DONE**
 **Depends on:** none.
 **Fill in:**
 - `src/Beatnik_Params.hpp:439` → `int m2l_op_count_cap = 262144;` and the
@@ -380,7 +380,18 @@ and not a broken cap). `t4_fmm_vs_direct.flux 1` exits 0 on HIP.
 `grep -rn '32768' src examples README.md` shows only statements about
 Canopy's own default or the milestone pins.
 
-### T2 — Split `ff_diagnostics` with level-2 sub-timers and measure it — **NOT STARTED**
+**Met.** Job `f3qx61PDhiEB` (`ffo_cap_default.flux`, dev-env binary built
+from `a98f7bd`, `exe mtime` after it) printed PASS on all twelve clauses:
+launch A's config reads `m2l_op_count_cap=262144`, all three `end` lines read
+`fb_count_cap=0` and `overflow_clears_max=0`, and it printed no `exceeded
+cap`; launch B's config reads `m2l_op_count_cap=32768`, it printed `exceeded
+cap 32768` and its `fb_count_cap` is 1,834,924–1,841,005. Job `f3qx4UidQwy1`
+(`t4_fmm_vs_direct.flux 1`) exited 0, 39/39 checks on HIP. The grep shows
+only Canopy-default statements (`Beatnik_Params.hpp:280`, `:415`;
+`README.md:509`, `:513`, `:581`); `t7_cap_knob.flux` names 32768 only as
+Canopy's constant, and `Optimizations.md` has no `m2l_op_count_cap` entry.
+
+### T2 — Split `ff_diagnostics` with level-2 sub-timers and measure it — **DONE**
 **Depends on:** none.
 **Fill in:**
 - `src/Profiling.hpp`: constants `TIMER_FF_DIAG_READ = "ff_diag_read"`,
@@ -440,6 +451,14 @@ a message naming `bogus`, and every `[cost]` row of the four runs carries the
 three `ff_diag_*` keys with non-negative values (not the `-1` sentinel) whose
 sum does not exceed `ff_diagnostics`, plus a `p2p_pairs` key; the log records
 the split and the decision-rule verdict.
+
+**Met.** `fmm_profile_reduce.py --self-test` prints `self-test: OK`. Job
+`f3qx4UrCFHP5` (`ffo_diag_probe.flux t2`) ended rc 0: the `bogus=1` launch
+exited 1 with `unknown key 'bogus'`; all 16 `[cost]` rows of the four runs
+carry the three `ff_diag_*` keys non-negative, their sum at most
+`ff_diagnostics` (remainder ≤ 3 µs), and `p2p_pairs`; the reducer's count
+check passed every row. Verdict: `ff_diag_pair_count` is 99.9 % of
+`ff_diagnostics` at level 5 np 1, so T3 runs.
 
 ### T3 — Index the near-field pair count; delete the threaded path — **NOT STARTED**
 **Depends on:** T2 (and T2's verdict: "T3 runs").
