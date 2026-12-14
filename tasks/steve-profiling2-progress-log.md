@@ -1539,3 +1539,242 @@ from the job and launch logs, are recorded for T5:
 **Affects:** T5 — follow-ups 2–4: three of ten runs have no complete data; the
 np-4 crashes and the np-64 hang are defects for T5 Do 1, and the `end=cap`
 labels on the np-4 jobs are misclassified crashes.
+
+## T5
+
+**Commits:** `1410753` (`sp_run.flux`: cap test and diagnostics), and the
+`tasks/`-only commit carrying this section, T5's **DONE** and the amended T5
+entry in `tasks/steve-profiling2.md`. `reports/steve_profiling2/` is
+untracked. T5 was finished on 2026-12-14 by a second session, from the
+handoff `tasks/complete-steve-profiling2-T4.md`, after `adm_np64_r2` ended.
+
+**Jobs:** submitted 2026-12-14 09:43 PT through `$TASKLOOP_SUBMIT`. Job copies
+are in `sp2/stage/jobs/`, new copies of `sp_run.flux` at `1410753`; T5j's
+copies are untouched. Output goes to `sp2/runs/<tag>/` and job logs to
+`sp2/logs/sp_run.<jobid>.log`, all under `/p/lustre5/stewartj/beatnik/`.
+
+- `exact_np04_r2`: `f3qvT9uFoECX`, `sp_run.n1.pdebug-21m.r2.flux`,
+  `sp2/runs/exact_np04_r2/`. COMPLETED, rc 0, `end=done`, wall 406.8 s,
+  tuolumne1027.
+- `adm_np04_r2`: `f3qvTAAu7efZ`, `sp_run.n1.pdebug-19m.r2.flux`,
+  `sp2/runs/adm_np04_r2/`. COMPLETED, rc 0, `end=done`, wall 309.7 s,
+  tuolumne1023.
+- `adm_np64_r2`: `f3qvTASshuo5`, `sp_run.n16.pbatch-45m.r2.flux`,
+  `sp2/runs/adm_np64_r2/`. COMPLETED, rc 0, `end=done`, wall 241.1 s,
+  16 nodes from tuolumne1337. It queued in pbatch until 13:06:36 PT and ran
+  4.4 min.
+
+Decisions (from the T5 prompt, recorded as settled):
+
+- **The cap test was fixed before any rerun.** Only the scheduler's own
+  `type=timeout`, or `wall ≥ CAP_DETECT`, counts as a cap, so a task crash
+  reads `end=failure`. Committed with `bash -n` passing; every rerun's job copy
+  is a new copy of the fixed script.
+- **Each incomplete run is rerun exactly once, unchanged.** Same staged binary,
+  args file, restart, nodes, queue and `-t` as T5j's row. The np-4 faults are a
+  defect, not a cap, so `-t` was not raised.
+- **Diagnostics live in `sp_run.flux` itself and change no computation and no
+  timed wall.** No `AMD_SERIALIZE_*` and no extra synchronization in the step.
+- **A rerun that completes replaces the original at that point.** If one fails
+  the same way again:
+  - np 4 uses the partial samples, from whichever run has more;
+  - a repeated np-64 hang leaves `admissible` without np 64;
+  - either way, the failure gets a `Known_issues.md` entry and a
+    `tasks/sp2-*.md` design doc.
+- **The baseline is re-parsed into `sp2/results/baseline/`.**
+- **`make_figures.sh` policy argument:** `exact` for `baseline` and `exact`,
+  `admissible` for `admissible`.
+
+**Cap-test check (exit criterion).** I extracted `sp_classify` from
+`sp_run.flux` at `1410753` and ran it on the T5j launch logs with their logged
+walls and bounds. `exact_np04` (wall 162.1 s, `CAP_DETECT` 577 s; the log has
+two `expired` lines) gives `failure 0`. `adm_np64` (wall 2101.0 s, bound
+2016 s; carries `job.exception f7u7HB8b type=timeout`) gives `cap 1`, and still
+gives `cap 1` with wall 0, so the timeout line alone suffices.
+`exact_np04_r2` gives `done 0`. `bash -n scripts/tuolumne/sp_run.flux` passes,
+and `grep -c expired scripts/tuolumne/sp_run.flux` is 0 (**Removes:**).
+
+**Diagnostics added (`1410753`) and what they showed so far.**
+
+- **Core dumps:** the core limit is raised to the hard limit, and the launch
+  runs from `<out>`, so the relative `core_pattern` `%h-%e-%p.core` writes
+  cores there.
+- **Fault reporting:** `HSA_ENABLE_VM_FAULT_MESSAGE=1` and
+  `HSA_ENABLE_QUEUE_FAULT_MESSAGE=1`, and HIP error-only logging
+  (`AMD_LOG_LEVEL=1`).
+- **Start-up marks:** `flux run -vvv` and `MPICH_VERSION_DISPLAY=1`.
+- **Start-up watchdog:** 300 s. If no `restarted from` line appears in time,
+  it writes `eu-stack` snapshots per node to `<out>/stacks.<n>.<host>.txt`.
+- **What the np-4 reruns showed:**
+  - nothing to diagnose: no fault, no core, and the watchdog did not fire;
+  - `restarted from` came 14.3 s (`exact`) and 13.5 s (`adm`) after the MPI
+    version line, and about 19 s after launch;
+  - the `-vvv` event marks are in each launch log.
+- **What the np-64 rerun showed:** the hang did not recur.
+  - `restarted from` came 13.2 s after the run's start stamp, so the 300 s
+    watchdog never fired and wrote no `stacks.*` file. There is no core and
+    no fault line.
+  - The `-vvv` marks show an immediate allocation (`selection_type
+    immediate`), `exec.shell.init` on 16 shells, `MPI VERSION` (Cray MPICH
+    9.0.1.498) at 7.3 s, and `BEATNIK_PROFILE config` right after
+    `restarted from`.
+  - The HIP error-only logging prints one `hip_fatbin.cpp:566 … No
+    compatible code objects found for: gfx942:sramecc+:xnack+` line per rank
+    (64). `adm_np04_r2` has the same line, one per rank (4), and the run
+    completes, so it is benign. T5j's runs do not show it because they ran
+    without `AMD_LOG_LEVEL=1`. Every rank also prints two `libz.so.1: no
+    version information` loader warnings (128 here, 8 at np 4).
+  - T5j's `adm_np64` hang (`f3qPCPJiuma7`, no `restarted from` line in
+    2101 s) is therefore one occurrence with no stacks. Nothing in this rerun
+    explains it. No `Known_issues.md` entry and no
+    `tasks/sp2-np64-hang.md` are written, per the decision for a rerun that
+    completes.
+
+**Run table.** The T5j rows come from `reports/steve_profiling2/audit_t5j.md`
+and the rerun rows from `audit_r2_np04.md` and `audit_r2_np64.md`, all
+written by `reports/steve_profiling2/audit_runs.py`.
+
+| tag | job | rc | end | samples (last step) | setup s | steady s/step | peak rss_kb | max op_cache_size_max | fb_count_cap | exceeded | GPUs distinct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `exact_np01` | `f3qPCLuK7JbR` | 0 | done | 200 (2201) | 40.4 | 3.559 | 3489736 | 58302 | 0 | 0 | yes |
+| `exact_np04` | `f3qPCMAXDwGb` | 134 | failure (fault, signal 6; logged cap) | 55 (2056) | 19.4 | 2.006 (partial) | 2204188 | 48761 | 0 | 0 | yes |
+| `exact_np04_r2` | `f3qvT9uFoECX` | 0 | done | 200 (2201) | 19.5 | 1.876 | 2209760 | 50153 | 0 | 0 | yes |
+| `exact_np16` | `f3qPCMSSrDqR` | 0 | done | 200 (2201) | 15.4 | 1.353 | 2503032 | 49082 | 0 | 0 | yes |
+| `exact_np32` | `f3qPCNW6kMZ9` | 0 | done | 200 (2201) | 13.8 | 1.254 | 2085496 | 56248 | 0 | 0 | yes |
+| `exact_np64` | `f3qPCNkVRPDH` | 0 | done | 200 (2201) | 13.0 | 1.373 | 1868556 | 57933 | 0 | 0 | yes |
+| `adm_np01` | `f3qPCMhT6xFq` | 0 | done | 200 (2201) | 44.1 | 2.552 | 3489736 | 67652 | 0 | 0 | yes |
+| `adm_np04` | `f3qPCMyi15V9` | 134 | failure (fault, signal 6; logged cap) | 88 (2089) | 19.5 | 1.549 (partial) | 2157860 | 61647 | 0 | 0 | yes |
+| `adm_np04_r2` | `f3qvTAAu7efZ` | 0 | done | 200 (2201) | 19.4 | 1.449 | 2666632 | 62605 | 0 | 0 | yes |
+| `adm_np16` | `f3qPCNE6g79H` | 0 | done | 200 (2201) | 16.3 | 1.231 | 2422652 | 60920 | 0 | 0 | yes |
+| `adm_np32` | `f3qPCP2R3fn7` | 0 | done | 200 (2201) | 13.0 | 1.213 | 2511924 | 60619 | 0 | 0 | yes |
+| `adm_np64` | `f3qPCPJiuma7` | 255 | cap (start-up hang, 0 records) | 0 | — | — | — | — | — | 0 | yes |
+| `adm_np64_r2` | `f3qvTASshuo5` | 0 | done | 200 (2201) | 13.2 | 1.104 | 2937724 | 60028 | 0 | 0 | yes (16 nodes) |
+
+The `width_changes` and `overflow_clears` totals are 0 in every run.
+`adm_np04_r2`'s job log interleaves two ranks' `rss_kb` lines
+(`rss_kb=rss_kb=2301348`), so one rank's `/usr/bin/time` peak is lost.
+`rss.log` peaks at 2577952. `adm_np64_r2`'s job log interleaves two pairs of
+lines the same way, but its launch log holds all 64 values, so its peak is
+complete.
+
+**The np-64 hang did not recur.** `adm_np64_r2` ran all 200 steps
+(2002–2201). Its job log echoes exe md5 `a0a6e413c38047af16862e4929db0757`,
+COMMIT `9c22369` and restart md5 `ed1d743881227ea607981f84aaa93ea7`. Its 16
+shells each give tasks 0–3 GPUs 0, 1, 2 and 3, and the task exit shows
+`"signaled":0,"exitcode":0`. It replaces `adm_np64` at np 64.
+
+**The np-4 GPU fault did not recur.** Both np-4 reruns ran all 200 steps
+(2002–2201) on GPUs 0–3, with no `Memory access fault` line and task exit
+`"signaled":0,"exitcode":0`. Their provenance matches: exe md5
+`a0a6e413c38047af16862e4929db0757`, COMMIT `9c22369`, restart md5
+`ed1d743881227ea607981f84aaa93ea7`. They replace the originals at np 4, so
+neither a `Known_issues.md` entry nor `tasks/sp2-np4-gpu-fault.md` is written
+for np 4.
+
+**Parse and figures.**
+
+- `sp2/results/baseline/`: its three CSVs `cmp` equal to `sp2/t4_check/baseline/`.
+- `sp2/results/exact/`: `exact_np{01,16,32,64}` and `exact_np04_r2`, 200
+  samples each.
+- `sp2/results/admissible/`: `adm_np{01,16,32}`, `adm_np04_r2` and
+  `adm_np64_r2`, 200/200 each, `parse_profile.py --ranks` rc 0 (re-parsed
+  once `adm_np64_r2` ended).
+- **The analysis scripts are those at `39aa83a` (T4).** Commit `a98f7bd`
+  (ff-adapter-comm T1, 2026-12-14 12:50) added `ff_fwd_wait` and
+  `ff_rev_wait` to `phases_beatnik.json` and `check_profile.py`'s
+  `SPREAD_KEYS`. The staged binary predates those timers, so the checked-out
+  `make_figures.sh … admissible` wrote three sets, then exited 1 with
+  `error: timer key ff_fwd_wait absent at np=1 state=first sample=1` at the
+  `beatnik` set. Rather than edit `scripts/tuolumne/steve_profiling/`, which
+  the T5 prompt forbids, I exported that directory at `39aa83a` with
+  `git archive` to a scratch directory and ran it from there. `git diff
+  39aa83a HEAD -- scripts/tuolumne/steve_profiling/` touches only those two
+  files, and `parse_profile.py` is unchanged. The `baseline` and `exact`
+  figures and `check_profile` files were made at 09:48–09:52, before
+  `a98f7bd`, with the same version, so all three labels and `compare/` share
+  one script version. The README's command block says how to reproduce
+  this.
+- `make_figures.sh` rc 0 for all three labels (`baseline`/`exact` with
+  `exact`, `admissible` with `admissible`). All 30 label × set × state CSVs,
+  each with its `.pdf` and `.png`, carry np 1, 4, 16, 32 and 64.
+- `check_profile.py` rc 0 for all three.
+- `make_compare.sh $B/sp2/results/{baseline,exact,admissible}
+  reports/steve_profiling2` rc 0 (`make_compare.out`). It wrote all 24
+  `compare/` files, and all 8 CSVs carry np 1–64. With the np-64 rows
+  removed, each of the 8 CSVs is byte-equal to the provisional np 1–32 run's
+  (`sp2/t5_provisional/`), so every np 1–32 number in the draft stands.
+  `sp2/t5_provisional/` was then deleted.
+
+**Comparison** (steady median s/step; speed-ups against `baseline`, then
+`admissible` against `exact`):
+
+| np | baseline | exact | admissible | exact× | admissible× | adm vs exact | exact, no diag | adm, no diag | adm vs exact, no diag |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 4.306 | 3.559 | 2.552 | 1.21 | 1.69 | 1.39 | 3.361 | 1.405 | 2.39 |
+| 4 | 2.139 | 1.876 | 1.449 | 1.14 | 1.48 | 1.29 | 1.810 | 1.142 | 1.59 |
+| 16 | 1.445 | 1.353 | 1.231 | 1.07 | 1.17 | 1.10 | 1.323 | 1.140 | 1.16 |
+| 32 | 1.355 | 1.254 | 1.213 | 1.08 | 1.12 | 1.03 | 1.243 | 1.187 | 1.05 |
+| 64 | 1.385 | 1.373 | 1.104 | 1.01 (tie) | 1.25 | 1.24 | 1.358 | 1.088 | 1.25 |
+
+The "no diag" columns (user's request) subtract each steady sample's
+`ff_diagnostics` (rank mean, summed over the step's three evaluations) from
+`step_wall_max_s` before taking the median; the rank maximum gives the same
+values to 1 ms. They are a what-if, not a measured configuration:
+`ff_diagnostics` runs on every evaluation in every build
+(`src/Beatnik_FarFieldInterface.hpp:1813-1911`), and making it optional is the
+open `Optimizations.md` entry. Steady `ff_diagnostics` per step: `exact`
+0.199/0.066/0.031/0.012/0.012 s and `admissible` 1.152/0.291/0.093/0.029/0.019 s
+at np 1/4/16/32/64. The baseline without it is 4.106, 2.070, 1.412, 1.331 and
+1.374 s/step at np 1–64. The same computation, rerun on the final CSVs,
+reproduces every np 1–32 entry of the draft.
+
+`first` (cold), `admissible` against `exact`: 0.69, 0.90, 0.83, 0.93 and 1.03
+at np 1–64.
+
+**Verdict: `admissible` is faster in steady state at every np**: 1.39×,
+1.29×, 1.10×, 1.03× and 1.24× at np 1, 4, 16, 32 and 64. Only np 32 comes
+near R7's 3 % tie (3.3 %).
+
+- **The gain.** `maintain` falls from 658 to 8.6 ms per evaluation at np 1,
+  from 83 to 4.7 at np 32 and from 133 to 6.2 at np 64, because `admissible`
+  migrates on 99.2–99.7 % of evaluations where `exact` rebalances on 100 %.
+  Comm plan build and sweep setup go to about 0, and policy decision falls
+  27 → 2 ms at np 1 and 16 → 4.5 at np 64.
+- **np 64 reverses the shrinking margin.** `exact`'s Repartition grows from
+  22.7 ms per evaluation at np 32 to 85.3 at np 64 (`baseline`: 26.6 → 85.6),
+  so `admissible`'s `maintain` saving grows from 79 to 127 ms. `exact` and
+  `baseline` are slower at np 64 than at np 32; `admissible` is faster
+  (1.213 → 1.104 s/step).
+- **What offsets it.**
+  - `ff_diagnostics`: +317, +75, +21, +6 and +2 ms at np 1, 4, 16, 32 and 64.
+  - P2P ghost comm: +17–25 ms at np ≥ 4.
+  - M2L shared-locals Allreduce: +2–11 ms (+5 at np 64); M2M Allreduce +3 at
+    np 64.
+  - Reverse distribute: +50 ms at np 32, +10 at np 64.
+- **np-64 sum:** −127 (`maintain`) +31 (Solve) +10 (Reverse distribute) +2
+  (Diagnostics) = −83 ms per evaluation, about −0.25 s/step, against a
+  measured 0.27 s/step.
+- **Complete-octant empty-cell work is small:** M2L kernel +8.5 ms at np 1 and
+  under 1 % elsewhere; P2P within ±5 %; ilist build lower.
+- `check_profile_admissible.txt` flags `maintain` `other` outside
+  [−1 %, +5 %] at np 16, 32 and 64 (7.3, 9.5, 6.7 %), under 0.5 ms per
+  evaluation.
+
+The README has the phase tables.
+
+**Affects:**
+
+- No new design doc and no `Known_issues.md` entry: neither the np-4 GPU fault
+  nor the np-64 start-up hang recurred. Each is one T5j occurrence
+  (`f3qPCMAXDwGb`, `f3qPCMyi15V9`; `f3qPCPJiuma7`), with no stacks or cores
+  to diagnose. If either shows up again, `sp_run.flux`'s diagnostics are in
+  place to capture it.
+- **ff-adapter-comm / anyone plotting steve-profiling2 data.** From
+  `a98f7bd` on, `scripts/tuolumne/steve_profiling/` can no longer plot the
+  `beatnik` set, or run `check_profile.py`'s spread check, on data from a
+  binary without the `ff_fwd_wait`/`ff_rev_wait` timers. That covers
+  steve-profiling, steve-profiling2 and the baseline. Use the scripts at
+  `39aa83a` for those, or make the two keys absent-as-zero.
+- **Canopy `ExactTopology` at 64 ranks.** Repartition costs 85 ms per
+  evaluation at np 64 against 23–29 at np 16–32, under both `exact` and
+  `baseline`. This is the main reason `exact` slows from np 32 to np 64.

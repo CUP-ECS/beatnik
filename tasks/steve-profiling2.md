@@ -391,9 +391,17 @@ the repository root.
   (`src/Beatnik_Params.hpp:141-146`) names the four FMM-only members with a
   CLI option: `m2l_op_count_cap`, `maintain_policy`, `complete_octants` and
   `empty_leaf_pairs`.
-- `profile_bubble` and `sp_run.flux` exist as steve-profiling left them,
-  except that `sp_run.flux:207` matches `done` anchored,
-  `^[0-9.]+ ### BEATNIK_PROFILE done np=[0-9]` (T1).
+- `profile_bubble` exists as steve-profiling left it. `sp_run.flux` (T5,
+  `1410753`) matches `done` anchored, `^[0-9.]+ ### BEATNIK_PROFILE done
+  np=[0-9]` (T1). Its end classification `sp_classify` counts a cap only on
+  the scheduler's `job.exception … type=timeout`, or a wall at or past
+  `CAP_DETECT`, so a task crash reads `end=failure`. It also carries
+  diagnostics that change no computation or timed wall: an unlimited core
+  limit with cores written to `<out>` (`%h-%e-%p.core`), ROCr VM- and
+  queue-fault messages, HIP error-only logging (`AMD_LOG_LEVEL=1`),
+  `flux run -vvv`, `MPICH_VERSION_DISPLAY=1`, and a 300 s start-up
+  watchdog that writes per-node `eu-stack` dumps to `<out>/stacks.*` if no
+  `restarted from` line appears.
 - The analysis scripts in `scripts/tuolumne/steve_profiling/` are as Approach,
   "Analysis tooling" describes (T4, `39aa83a`): `parse_profile.py` writes the
   five config columns, `plot_profile.py` has `--absent-as-zero` and the shared
@@ -434,10 +442,25 @@ the repository root.
     (signal 6, rc 134) after 55 and 88 complete samples;
   - `adm_np64` hung before its first record, and its 45-minute limit killed
     it (rc 255).
-- `sp_run.flux`'s cap test (`:203`, `grep -qE 'type=timeout|expired'`)
-  also matches flux-shell's crash line `exited (Exit 134) and
-  exit-timeout=30s has expired`. So a task crash after which the shell waits
-  out `exit-timeout` reads `end=cap`, as both np-4 crashes did.
+- T5 reran those three once each, unchanged, from new copies of the fixed
+  `sp_run.flux` (`sp2/stage/jobs/sp_run.n1.pdebug-{21,19}m.r2.flux`,
+  `sp_run.n16.pbatch-45m.r2.flux`), as `exact_np04_r2` (`f3qvT9uFoECX`),
+  `adm_np04_r2` (`f3qvTAAu7efZ`) and `adm_np64_r2` (`f3qvTASshuo5`), into
+  `sp2/runs/<tag>_r2/`. All three ended `end=done` with 200 samples, so
+  neither failure recurred, and each replaces its original.
+- `sp2/results/{baseline,exact,admissible}/` hold the parsed CSVs of the
+  runs the report uses (baseline: steve-profiling's five; exact and
+  admissible: T5j's completed runs plus the three reruns).
+- `reports/steve_profiling2/` (untracked) holds the report: `README.md` with
+  the run checks, comparison and policy verdict, the five figure sets per
+  label at np 1–64, `compare/` (24 files), `check_profile_<label>.txt`, and
+  the run audits (`audit_runs.py`, `audit_t5j.md`,
+  `audit_r2_np{04,64}.md`). The figures come from
+  `scripts/tuolumne/steve_profiling/` at `39aa83a`. From `a98f7bd` onwards
+  the `beatnik` set needs the `ff_fwd_wait`/`ff_rev_wait` timers, which this
+  binary lacks (log `## T5`).
+- Verdict: `admissible` has the lower steady s/step than `exact` at every
+  np, 1.39×, 1.29×, 1.10×, 1.03× and 1.24× at np 1, 4, 16, 32 and 64.
 
 ## Progress log
 
@@ -832,7 +855,7 @@ returned rc 0, and `flux jobs` lists the ten (`f3qPCLuK7JbR` …
 `f3qPCPJiuma7`) in `SCHED`, each with its row's nodes, queue and limit in
 seconds. The jobs were not waited on.
 
-### T5 — audit, figures, comparison, findings — **NOT STARTED**
+### T5 — audit, figures, comparison, findings — **DONE**
 
 **Depends on:** T5j, T4.
 
@@ -854,8 +877,11 @@ The `README.md` is modelled on `reports/steve_profiling/README.md` and
 contains:
 
 - layout and the commands that regenerate everything;
-- run checks for all ten runs and the three reruns, with each failure's
-  first failing step and its `Known_issues.md` entry;
+- run checks for the runs whose data the figures use, one per label and np:
+  a rerun that completed stands in for the run it replaced, which the README
+  does not list. A point with no completed run (a recurring failure) is
+  listed with its stop reason, its first failing step and its
+  `Known_issues.md` entry;
 - **the comparison with the baseline**: steady and `first` s/step at each np
   for the three labels, the speed-up of `exact` and `admissible` against
   `baseline`, and the phases that moved most (`extended`, `beatnik`,
@@ -921,8 +947,11 @@ contains:
 
 **Exit criterion:**
 
-- Every run's status is in the log's `## T5` table. A run without
-  `end=done` is named with its last sample and stop reason.
+- Every run's status, the ten T5j runs and the three reruns, is in the log's
+  `## T5` table. A run without `end=done` is named with its last sample and
+  stop reason.
+- The README's run checks list exactly the runs the figures use. Neither
+  `exact_np04` nor `adm_np04` appears there when its `_r2` rerun completed.
 - `bash -n scripts/tuolumne/sp_run.flux` passes. Run against
   `sp2/runs/exact_np04/exact_np04.launch.log`, the fixed classification gives
   `failure`, where the T5j job logged `end=cap`. Against a launch log
@@ -946,6 +975,27 @@ contains:
   captioned as including fallback.
 - The README states the policy verdict at each np with the two steady s/step
   numbers it rests on.
+
+**Met.** The log's `## T5` table holds all thirteen runs. The two T5j np-4
+runs are `failure` (rc 134, GPU fault, signal 6) after 55 and 88 samples, and
+T5j's `adm_np64` is `cap` (rc 255, start-up hang, 0 records). The other ten are
+`done` with 200 samples. `bash -n scripts/tuolumne/sp_run.flux` passes, and
+`grep -c expired` on it is 0. The extracted `sp_classify` gives `failure` on
+`exact_np04.launch.log` and `cap` on `adm_np64.launch.log`, and still gives
+`cap` there with wall 0. The three reruns ended COMPLETED, rc 0, `end=done`.
+Each job log echoes exe md5 `a0a6e413…`, COMMIT `9c22369` and restart md5
+`ed1d7438…`. Each launch log was searched for fault and signal lines (none),
+for `mpibind` (GPUs 0–3 per node: 1 node at np 4, all 16 at np 64), and for
+its task exit (`signaled 0, exitcode 0`). So no failure recurred, and no
+`Known_issues.md` entry or `tasks/sp2-*.md` doc was needed. Each of the
+30 label × set × state figure sets has `.pdf/.png/.csv`, with CSV bars at
+np 1, 4, 16, 32 and 64. `compare/` has all 24 files, with np 1–64 in each of
+its 8 CSVs. The three `check_profile_*.txt` exit 0. These figures were made
+with the analysis scripts at `39aa83a`, because `a98f7bd` added timer keys
+this binary lacks. Every complete run has 0 `exceeded` lines and
+`fb_count_cap` total 0. The README's run checks list only the 10 `exact` and
+`admissible` runs the figures use, and its verdict table gives both steady
+s/step numbers at each np.
 
 ## Known risks
 
