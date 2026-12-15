@@ -179,10 +179,8 @@
 
 #include <mpi.h>
 
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -1477,154 +1475,42 @@ class FarFieldSolver
      * gives the global pair count with no double counting. A target or
      * neighbour key absent from `cells()` contributes zero.
      *
-     * The keys are resolved to positions in `cells()` once, by
-     * `buildPairIndex`, and the counts are read through those positions on
-     * every evaluation: one sequential pass over integer arrays, no hash
-     * lookup. The index is rebuilt whenever the evaluation's maintenance was
-     * not a `Migrate`, and whenever the size of `cells()` or of
-     * `neighbor_lists` differs from the one it was built from. A Canopy
-     * `Migrate`, under both `MaintainPolicy` values, keeps the cell-key set
-     * (so, `cells()` being in ascending key order, every position) and
-     * leaves the communication plan unbuilt; Setup, Rebuild and Rebalance
-     * rebuild both (`Canopy_Solver.hpp`, `migrate`, `auto_maintain`,
-     * `_auto_maintain_admissible`, `_finish_topology_change`). Every read
-     * checks the key at its position and throws `std::runtime_error` on a
-     * mismatch, so a stale index fails rather than returning a plausible
-     * wrong count.
+     * Cost, per evaluation, serial on the host: one pass over every cell of
+     * the replicated list to build a local hash map from key to
+     * `global_count`, then one lookup per owned leaf of `neighbor_lists` and
+     * one per near-field neighbour, several hundred thousand at icosphere
+     * level 5 and `ncrit 8`.
      *
      * It is computed on every evaluation rather than on request, because it
      * is the number every accuracy claim on this path has to carry: a solve
      * that is entirely P2P agrees with `BRSolverDirect` to round-off and
      * reads as success.
      */
-    long long p2pPairCountLocal()
+    long long p2pPairCountLocal() const
     {
         const auto& cells = _impl->builder().cells();
-        const auto& neighbors = _impl->commPlan().p2p_plan().neighbor_lists;
-        if ( !_pair_index_valid ||
-             _diagnostics.maintenance !=
-                 FarFieldDiagnostics::Maintenance::Migrate ||
-             cells.size() != _pair_cells_size ||
-             neighbors.size() != _pair_neighbor_lists_size )
-            buildPairIndex( cells, neighbors );
+        std::unordered_map<Canopy::MortonKey, long long> occupancy;
+        occupancy.reserve( cells.size() * 2 );
+        for ( const auto& c : cells )
+            occupancy[c.key] = static_cast<long long>( c.global_count );
 
-        auto count_at = [&]( const int idx, const Canopy::MortonKey key ) {
-            if ( cells[idx].key != key )
-                throw std::runtime_error(
-                    "FarFieldSolver: the near-field pair-count index is "
-                    "stale (cells()[" +
-                    std::to_string( idx ) +
-                    "] holds a key other than the one it was built for) "
-                    "after a maintenance it was reused across; the index's "
-                    "invalidation rule does not match Canopy's" );
-            return static_cast<long long>( cells[idx].global_count );
-        };
         long long pairs = 0;
-        const int num_targets = static_cast<int>( _pair_target_cell.size() );
-        for ( int t = 0; t < num_targets; ++t )
-        {
-            long long sources = 0;
-            for ( int s = _pair_source_offsets[t];
-                  s < _pair_source_offsets[t + 1]; ++s )
-                sources +=
-                    count_at( _pair_source_cell[s], _pair_source_key[s] );
-            pairs += count_at( _pair_target_cell[t], _pair_target_key[t] ) *
-                     sources;
-        }
-        return pairs;
-    }
-
-    /**
-     * @brief Resolve every target and neighbour key of `neighbors` to its
-     * position in `cells`, for `p2pPairCountLocal`.
-     *
-     * `FmmParams::pair_index_build` selects how each key is resolved.
-     * `HashMap` fills a local `std::unordered_map` from key to position in
-     * one pass over `cells`, then does one lookup per key. `FlatKeys` copies
-     * `cells`' keys into `_pair_flat_keys` in one pass, then does one
-     * `std::lower_bound` per key over that contiguous array. Both give the
-     * same positions, so the index and the count are identical either way.
-     *
-     * `cells` must be in strictly ascending key order (Canopy's
-     * `TreeBuilder::build` leaves it so); otherwise this throws
-     * `std::runtime_error` under either strategy, because a binary search
-     * over an unordered list resolves keys to wrong cells without any other
-     * sign. A key absent from `cells` is dropped: a target with all its
-     * neighbours, a neighbour alone. Host only.
-     */
-    template <class CellList, class NeighborLists>
-    void buildPairIndex( const CellList& cells, const NeighborLists& neighbors )
-    {
-        _pair_index_valid = false;
-        for ( std::size_t i = 1; i < cells.size(); ++i )
-            if ( !( cells[i - 1].key < cells[i].key ) )
-                throw std::runtime_error(
-                    "FarFieldSolver: TreeBuilder::cells() is not in strictly "
-                    "ascending key order at position " +
-                    std::to_string( i ) +
-                    "; the near-field pair-count index needs it to "
-                    "binary-search keys" );
-        const bool use_hash =
-            _params.pair_index_build == FarFieldPairIndexBuild::HashMap;
-        std::unordered_map<Canopy::MortonKey, int> position;
-        _pair_flat_keys.clear();
-        if ( use_hash )
-        {
-            position.reserve( cells.size() );
-            for ( std::size_t i = 0; i < cells.size(); ++i )
-                position.emplace( cells[i].key, static_cast<int>( i ) );
-        }
-        else
-        {
-            _pair_flat_keys.reserve( cells.size() );
-            for ( const auto& c : cells )
-                _pair_flat_keys.push_back( c.key );
-        }
-        auto find = [&]( const Canopy::MortonKey key ) {
-            if ( use_hash )
-            {
-                const auto it = position.find( key );
-                return it != position.end() ? it->second : -1;
-            }
-            const auto it = std::lower_bound( _pair_flat_keys.begin(),
-                                              _pair_flat_keys.end(), key );
-            return ( it != _pair_flat_keys.end() && *it == key )
-                       ? static_cast<int>( it - _pair_flat_keys.begin() )
-                       : -1;
-        };
-
-        _pair_target_cell.clear();
-        _pair_target_key.clear();
-        _pair_source_offsets.assign( 1, 0 );
-        _pair_source_cell.clear();
-        _pair_source_key.clear();
+        const auto& neighbors = _impl->commPlan().p2p_plan().neighbor_lists;
         for ( const auto& entry : neighbors )
         {
-            const int target = find( entry.first );
-            if ( target < 0 )
+            const auto target = occupancy.find( entry.first );
+            if ( target == occupancy.end() )
                 continue;
+            long long sources = 0;
             for ( const auto& key : entry.second )
             {
-                const int source = find( key );
-                if ( source < 0 )
-                    continue;
-                _pair_source_cell.push_back( source );
-                _pair_source_key.push_back( key );
+                const auto source = occupancy.find( key );
+                if ( source != occupancy.end() )
+                    sources += source->second;
             }
-            if ( _pair_source_cell.size() >
-                 static_cast<std::size_t>(
-                     std::numeric_limits<int>::max() ) )
-                throw std::runtime_error(
-                    "FarFieldSolver: the near-field pair-count index has more "
-                    "neighbour entries than an int offset can address" );
-            _pair_target_cell.push_back( target );
-            _pair_target_key.push_back( entry.first );
-            _pair_source_offsets.push_back(
-                static_cast<int>( _pair_source_cell.size() ) );
+            pairs += target->second * sources;
         }
-        _pair_cells_size = cells.size();
-        _pair_neighbor_lists_size = neighbors.size();
-        _pair_index_valid = true;
+        return pairs;
     }
 
     /**
@@ -2057,38 +1943,6 @@ class FarFieldSolver
     /// Set until the first successful `setup()`. After that the reuse branch
     /// applies, subject to the forward distributor's own validation.
     bool _first_call = true;
-
-    /// The near-field pair-count index `buildPairIndex` builds and
-    /// `p2pPairCountLocal` reads, all host-side and rank-local. Positions are
-    /// indices into `TreeBuilder::cells()`. For each owned leaf of
-    /// `neighbor_lists` whose key is in `cells()`, in the map's iteration
-    /// order: `_pair_target_cell` is its position, and its neighbours present
-    /// in `cells()` are `_pair_source_cell[_pair_source_offsets[t]]` up to
-    /// `[_pair_source_offsets[t + 1]]` (CSR; `_pair_source_offsets` has one
-    /// entry more than `_pair_target_cell`). `_pair_target_key` and
-    /// `_pair_source_key` are the keys the positions were resolved for, and
-    /// every read checks them.
-    std::vector<int> _pair_target_cell;
-    std::vector<int> _pair_source_offsets;
-    std::vector<int> _pair_source_cell;
-    std::vector<Canopy::MortonKey> _pair_target_key;
-    std::vector<Canopy::MortonKey> _pair_source_key;
-
-    /// Under `FarFieldPairIndexBuild::FlatKeys`: the keys of
-    /// `TreeBuilder::cells()` in its order (ascending), copied by the last
-    /// `buildPairIndex` and binary-searched by it; host-side, rank-local, one
-    /// entry per cell of the globally replicated list. A member so that a
-    /// rebuild reuses its allocation. Empty under `HashMap`, and read only
-    /// inside `buildPairIndex`.
-    std::vector<Canopy::MortonKey> _pair_flat_keys;
-
-    /// Sizes of `cells()` and of `neighbor_lists` the index was built from;
-    /// either differing forces a rebuild.
-    std::size_t _pair_cells_size = 0;
-    std::size_t _pair_neighbor_lists_size = 0;
-
-    /// False until the first `buildPairIndex`, and while one is in progress.
-    bool _pair_index_valid = false;
 
     /// Under `FmmParams::forward_route_from_reverse`: the rank on which Canopy
     /// holds each owned row's tuple, recorded from the last reverse migrate

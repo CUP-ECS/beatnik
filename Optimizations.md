@@ -141,15 +141,13 @@ recorded in that library's own lists.
   `FarFieldSolver::evaluate`'s last phase (`ff_diagnostics`:
   `readDiagnostics`, `p2pPairCountLocal` and one 9-element `MPI_Allreduce`)
   costs 2–9 ms per evaluation on HIP at np 1 (2.7 % of the step at icosphere
-  level 4 and 5.7 % at level 5, `ncrit 8`; canopy_profiling O6). Splitting the
-  pair count's neighbour lookups over the host threads
-  (`FmmParams::parallel_p2p_pair_count`) made the phase **slower**, so those
-  lookups are not where the time goes. The other candidates are the
-  `std::unordered_map` that `p2pPairCountLocal` builds over every cell of the
-  tree on each evaluation, and `readDiagnostics`. First step: Beatnik level-2
-  sub-timers inside `ff_diagnostics`. Then, depending on what they show:
-  - drop the per-evaluation map: build the key-to-count table only when the
-    tree changes, or look up counts in the key-sorted cell list;
+  level 4 and 5.7 % at level 5, `ncrit 8`; canopy_profiling O6). Level-2
+  sub-timers put 99.9 % of the phase in the pair count (`ff_diag_pair_count`
+  5.992 of 6.000 ms at level 5 np 1; ff-evaluate-overheads T2), which builds a
+  `std::unordered_map` over every cell of the tree and looks up each owned
+  leaf and near-field neighbour in it on each evaluation. Threading the
+  lookups (canopy_profiling O6) and indexing the count by positions in the
+  cell list (ff-evaluate-overheads T3, T3a) both measured slower. What remains:
   - compute the count only on evaluations whose diagnostics a caller reads.
     The readers are FmmVsDirect, Milestone0Fmm, FmmScan, FmmKeyDemand and
     FmmCost, so each would need a way to request it.

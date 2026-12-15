@@ -192,22 +192,6 @@ enum class FarFieldBasis
     SolidHarmonic,   ///< Solid-harmonic expansion of the bare 1/r kernel.
 };
 
-/// How the FMM far field's near-field pair-count index resolves each target
-/// and neighbour key to its position in Canopy's `TreeBuilder::cells()` when
-/// the index is rebuilt. `FmmParams::pair_index_build` holds it; there is no
-/// CLI option. Both strategies produce identical indices and identical pair
-/// counts, so this moves cost only. It exists for the same-job comparison of
-/// task ff-evaluate-overheads T3a, and T3 deletes it.
-enum class FarFieldPairIndexBuild
-{
-    /// A `std::unordered_map` from key to position, filled in one pass over
-    /// `cells()` on each rebuild; each key is then one hash lookup.
-    HashMap,
-    /// A copy of `cells()`' keys in a contiguous vector, filled in one pass
-    /// on each rebuild; each key is then one binary search over it.
-    FlatKeys,
-};
-
 /// How the FMM far field's automatic maintenance decides whether the current
 /// tree can be kept. Mirrors `Canopy::MaintainPolicy`
 /// (`Canopy_Solver.hpp`) enumerator for enumerator; it is a separate type so
