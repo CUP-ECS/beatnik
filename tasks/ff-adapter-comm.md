@@ -4,7 +4,7 @@
 
 ## Problem
 
-Every `FarFieldSolver::evaluate` (`src/Beatnik_FarFieldInterface.hpp:1565`)
+Every `FarFieldSolver::evaluate` (`src/Beatnik_FarFieldInterface.hpp:1571`)
 moves the source tuples from Tessera's decomposition into Canopy's and the
 results back, through `Cabana::Distributor` and `Cabana::migrate`. Two entries
 of `Optimizations.md`, "Far-field (FMM) evaluation", measure what that costs:
@@ -32,8 +32,8 @@ that measurement.
 - Changing Cabana. Every cost below is avoidable from Beatnik through
   Cabana's public `CommunicationPlan` accessors; Known risks R6 says what to do
   if a Cabana change turns out to be the only route.
-- The claims handshake of `buildForwardDistributor`
-  (`src/Beatnik_FarFieldInterface.hpp:1269-1342`), which runs only under
+- The claims handshake of `claimedForwardDestinations`
+  (`src/Beatnik_FarFieldInterface.hpp:1290-1363`), which runs only under
   `FmmParams::forward_route_from_reverse = false` (not the default). Its claims
   migrate stays on Cabana.
 - Load imbalance between ranks in `ff_solve` or `ff_maintain`. T1 measures how
@@ -125,7 +125,8 @@ Cabana arm at every sampled state.
 `FmmParams::persistent_comm_plan` (`bool`, default `true`) selects the plan
 route for the forward migrate (from either forward-route builder) and the
 reverse distribute and migrate; `false` keeps the Cabana route that exists
-now. It follows `forward_route_from_reverse` (`src/Beatnik_Params.hpp:534-549`):
+now. It follows `forward_route_from_reverse` (`src/Beatnik_Params.hpp:560-575`)
+and sits after it (`:577-593`):
 Beatnik's adapter only, no CLI option, no Python counterpart, a probe knob
 `persistent_comm_plan=<0|1>`, and a README "FMM tunables" row. It exists for
 the same-job comparison that every measurement in this design rests on.
@@ -136,9 +137,9 @@ T1 adds two level-2 phases, `ff_fwd_wait` and `ff_rev_wait`: an
 `MPI_Barrier` on the adapter's communicator inside a
 `BEATNIK_SCOPED_TIMER_DETAILED` scope, placed immediately before the forward
 distribute block and immediately before the reverse distribute. They compile
-to nothing below profiling level 2 (`src/Profiling.hpp:284-295`), so
+to nothing below profiling level 2 (`src/Profiling.hpp:308-327`), so
 production carries no extra barrier. The probe reports each phase's mean and
-max over ranks (`tests/regression_tests/Beatnik_Probe_FmmCost.cpp:630-640`), so
+max over ranks (`tests/regression_tests/Beatnik_Probe_FmmCost.cpp:660-673`), so
 a wait's max-minus-mean is the imbalance and the distribute phase after it is
 the distributor's own cost.
 
@@ -257,23 +258,41 @@ merge:
 
 ## Current state
 
-- `evaluate` (`src/Beatnik_FarFieldInterface.hpp:1565-1915`) times ten level-2
-  phases (`src/Profiling.hpp:69-79`, `:164-178`). Step 3 builds the forward
-  `Cabana::Distributor` inside `ff_fwd_distribute` (`:1619-1632`), from
-  `routedForwardDistributor` (`:1368-1383`) by default or
-  `buildForwardDistributor` (`:1269-1342`), and `MPI_LAND`-reduces validity in
-  the same scope; `Cabana::migrate` runs in `ff_fwd_migrate` (`:1634-1642`).
-  The `!reuse` branch copies locally and calls `setup()` (`:1656-1667`).
-  Step 6 builds the reverse distributor from each tuple's origin rank in
-  `ff_rev_distribute` (`:1736-1752`) and migrates in `ff_rev_migrate`
-  (`:1754-1760`). `recordForwardRoute` (`:1398-1459`) takes a
-  `const Cabana::Distributor<MemorySpace>&` and records, per owned row, the
-  neighbour block its tuple came back in; `evaluate` keeps the record only if
-  the evaluation completes (`:1912`).
-- Both forward builders return a `Cabana::Distributor`; their only caller is
-  `evaluate` at `:1626-1628`. `recordForwardRoute`'s only caller is `:1808-1810`.
-- `ff_fwd_wait` and `ff_rev_wait` exist (T1); there is no
-  `persistent_comm_plan` and no `src/Beatnik_FarFieldCommPlan.hpp`.
+- `evaluate` (`src/Beatnik_FarFieldInterface.hpp:1571-2006`) times twelve
+  level-2 phases, ten work phases and two waits (`src/Profiling.hpp:76-88`,
+  `:182-201`). `FmmParams::persistent_comm_plan` (`src/Beatnik_Params.hpp:577-593`,
+  default `true`) selects the route as `use_plan` (`:1633`). Step 3 takes the
+  forward destination View from `routedForwardDestinations` (`:1391-1406`) by
+  default or `claimedForwardDestinations` (`:1290-1363`) inside
+  `ff_fwd_distribute` (`:1640-1653`), builds `_forward_plan` or a
+  `Cabana::Distributor` from it, and `MPI_LAND`-reduces validity in the same
+  scope; `ff_fwd_migrate` (`:1656-1672`) runs `_forward_plan.migrate` straight
+  into `_canopy_particles` (whose storage Canopy keeps no copy of) or
+  `Cabana::migrate` into a fresh AoSoA. The `!reuse` branch copies locally and
+  calls `setup()` (`:1686-1697`). Step 6 fills the origin-rank View — the
+  grow-only member `_origin_ranks` under the plan, a fresh View otherwise — and
+  builds `_reverse_plan` or a `Cabana::Distributor` in `ff_rev_distribute`
+  (`:1773-1806`), then migrates in `ff_rev_migrate` (`:1808-1819`) into the
+  member `_returned_particles` or a fresh AoSoA. `recordForwardRoute`
+  (`:1409-1487`) is a template over the reverse plan type and records, per
+  owned row, the neighbour block its tuple came back in; its only caller is
+  `:1866-1869`, and `evaluate` keeps the record only if the evaluation
+  completes (`:2004`).
+- `src/Beatnik_FarFieldCommPlan.hpp` defines
+  `FarFieldCommPlan<ExecutionSpace, MemorySpace>` as "The Beatnik plan" above:
+  `build()` with one `MPI_Alltoall`, block-count-and-scan stable steering
+  (blocks of 32 elements), `migrate()` with exact-source `MPI_Irecv`/`MPI_Isend`
+  and one `MPI_Waitall`, grow-only byte buffers. `FarFieldSolver` holds
+  `_forward_plan`, `_reverse_plan`, `_returned_particles` and `_origin_ranks`
+  (`:2041-2050`); both plans are constructed from the solver's communicator in
+  the constructor (`:538-553`). The claims handshake's own migrate stays a
+  `Cabana::Distributor` (`:1320`).
+- The probe takes `persistent_comm_plan=<0|1>`
+  (`tests/regression_tests/Beatnik_Probe_FmmCost.cpp:67-70`, `:472-480`, `:563`,
+  header `:793-818`); README "FMM tunables" has its row (`README.md:518`).
+  `tests/unit_tests/Beatnik_Test_FarFieldCommPlan.cpp` is in the unit tier and
+  `scripts/tuolumne/ff_adapter_comm_check.flux` sweeps it and
+  `Beatnik_Test_FmmVsDirect` over ranks 1–6 with a per-launch `flux run -t`.
 - `canopy_profiling_baseline.flux`'s rows have eight columns
   (`label level ranks steps sample_every space knob estimate`) and an optional
   ninth, `launch_env` (`-` or `NAME=VALUE[,NAME=VALUE]`), passed to `flux run` as
@@ -284,15 +303,20 @@ merge:
 - At one OpenMP thread the Cabana route's SERIAL L4 step is 450.3 ms at np 1
   and 172.7 ms at np 4, with the four distribute/migrate phases at 0.41 and
   0.93 ms per evaluation (`tasks/ff-adapter-comm-progress-log.md`, `## T1`).
+  T2's same-job pairs put the plan route's four phases at 0.28 / 0.23 ms per
+  evaluation on SERIAL np 1 / np 4 and 0.42 / 0.78 ms on HIP np 1 / np 4,
+  against the Cabana route's 0.48 / 0.91 and 0.53 / 3.61 ms (`## T2`).
 - The baseline: canopy_profiling O6's SERIAL `o1` rows (jobs `f3gpoMCibuNo`
   np 1, `f3gpoMgdYP7M` np 4; logs `beatnik_o6_*.f3gpo*.log` at the repo root)
   and HIP shares (`tasks/canopy_profiling-progress-log.md`, `## O6`). Every
   claim in this design is nonetheless a same-job pair, so a later Canopy
   change between O6 and these tasks does not invalidate a result.
 - Unit-tier tests compile on `Kokkos::DefaultExecutionSpace` only and register
-  at one rank (`tests/unit_tests/CMakeLists.txt:97-128`); multi-rank sweeps are
-  batch scripts, e.g. `scripts/tuolumne/t4_fmm_vs_direct.flux` (two nodes,
-  ranks 1–6, HIP).
+  at one rank (`tests/unit_tests/CMakeLists.txt:105-136`);
+  `Beatnik_Test_FarFieldCommPlan` also instantiates `Kokkos::Serial` /
+  `Kokkos::HostSpace` inside that one binary. Multi-rank sweeps are batch
+  scripts, e.g. `scripts/tuolumne/t4_fmm_vs_direct.flux` (two nodes, ranks
+  1–6, HIP) and `ff_adapter_comm_check.flux`.
 
 ## Progress log
 
@@ -392,7 +416,7 @@ passed the count check on every `[cost]` row of all six runs, with
 states at np 1 and at np 4, and mpibind reported `nths 1` for the `t1ser1`
 launches. The log carries the table and statements (a)–(c).
 
-### T2 — The persistent plan, its test, and the adapter's plan route — **NOT STARTED**
+### T2 — The persistent plan, its test, and the adapter's plan route — **DONE**
 
 **Depends on:** T1; [ff-evaluate-overheads](ff-evaluate-overheads.md) T3 and T4, each **DONE**
 or NOT TAKEN.
@@ -411,33 +435,32 @@ or NOT TAKEN.
   steering rules, and provenance (Cabana `a62b012`, the two files above).
   Add it to `HEADERS_PUBLIC` in `src/CMakeLists.txt`.
 - `src/Beatnik_Params.hpp`: `bool persistent_comm_plan = true;` after
-  `forward_route_from_reverse` (`:549`), documented in its style.
+  `forward_route_from_reverse` (`:575`), documented in its style.
 - `src/Beatnik_FarFieldInterface.hpp`:
   - `buildForwardDistributor` and `routedForwardDistributor` return the
     destination View (`Kokkos::View<int*, MemorySpace>`, one rank per owned
     row, `-1` for none) instead of a `Cabana::Distributor`, and are renamed
     `claimedForwardDestinations` and `routedForwardDestinations`; their one
-    caller (`:1626-1628`) builds a `Cabana::Distributor` or calls
+    caller (`:1640-1653`) builds a `Cabana::Distributor` or calls
     `_forward_plan.build(…)` from the View by `_params.persistent_comm_plan`,
     still inside `ff_fwd_distribute`, before the `MPI_LAND`.
   - The forward and reverse migrates call `_forward_plan.migrate` /
     `_reverse_plan.migrate` under the switch, inside their existing timer
-    scopes. The reverse destination View (`origin_ranks`, `:1739-1749`)
+    scopes. The reverse destination View (`origin_ranks`, `:1773-1806`)
     becomes a member grown on demand, so the plan route allocates nothing per
     evaluation.
   - `recordForwardRoute` becomes `template <class Plan> bool
     recordForwardRoute( const Plan& reverse, const aosoa_type& returned, int
     ns )`; its body is unchanged.
   - Members `FarFieldCommPlan<ExecutionSpace, MemorySpace> _forward_plan,
-    _reverse_plan`, constructed from `_comm` in the constructor (`:525`).
+    _reverse_plan`, constructed from `_comm` in the constructor (`:538`).
 - `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`: knob
-  `persistent_comm_plan=<0|1>` in the option comment (`:40-75`), the parser
-  (beside `:440-447`), `p.fmm` (beside `:531`) and the header line (beside
-  `:764-776`).
+  `persistent_comm_plan=<0|1>` in the option comment (`:40-86`), the parser
+  (`:472-480`), `p.fmm` (`:563`) and the header line (`:793-818`).
 - `README.md`: a `persistent_comm_plan` row in the "FMM tunables" table
-  (beside `:517`).
+  (`:518`).
 - `tests/unit_tests/Beatnik_Test_FarFieldCommPlan.cpp` (new), in
-  `BEATNIK_UNIT_TEST_SOURCES` (`tests/unit_tests/CMakeLists.txt:42-83`). It
+  `BEATNIK_UNIT_TEST_SOURCES` (`tests/unit_tests/CMakeLists.txt:42-91`). It
   runs every case for `<Kokkos::Serial, Kokkos::HostSpace>` and for
   `<Kokkos::DefaultExecutionSpace, Kokkos::DefaultExecutionSpace::memory_space>`
   in one binary, reduces exit codes with `MPI_MAX` as the tier requires, and
@@ -471,7 +494,7 @@ return type and old names are replaced, not kept beside the new ones.
 **Reference:** `../cabana/core/src/impl/Cabana_CommunicationPlan_Mpi.hpp:360-498`,
 `impl/Cabana_Migrate_Mpi.hpp:40-168`,
 `Cabana_CommunicationPlanBase.hpp:461-560` (accessor semantics);
-`src/Beatnik_FarFieldInterface.hpp:1398-1459` (how the reverse blocks are read).
+`src/Beatnik_FarFieldInterface.hpp:1409-1487` (how the reverse blocks are read).
 
 **Do:**
 1. Write the header and the unit test first; the adapter edits after.
@@ -497,6 +520,25 @@ ff_rev_migrate` is lower in the `=1` arm than in the `=0` arm in every one of
 the four runs (the SERIAL runs at `OMP_NUM_THREADS=1`), by more than 0.6 % of
 the `=0` arm's step wall in the HIP L4 np 4 run. If the phases fall only on SERIAL, or only on HIP, the task records
 which and still meets the criterion only if the HIP L4 np 4 condition holds.
+
+**Met.** Binaries from `1f90cba` (exe mtime 14:08:49, after the commit),
+canopy `c5b448f`. Job `f3r9rnpLDXRh` (`ff_adapter_comm_check.flux`) printed
+`Beatnik_Test_FarFieldCommPlan SUMMARY: PASS (6/6)` and
+`Beatnik_Test_FmmVsDirect SUMMARY: PASS (6/6)` and exited 0; every rank of
+every plan-test launch printed `[PASS] … (96/96 checks)`, covering the
+Serial/HostSpace and HIP instances, case 4 (every rank caught
+`std::invalid_argument` naming the last rank, then `std::logic_error` from
+`migrate`, then rebuilt) and case 5, with `nths 1` on all 21 plan-test tasks.
+HIP probe job `f3r9rnxtsNqD` and SERIAL probe job `f3r9ro7TXEEj`
+(`OMP_NUM_THREADS=1`, `nths 1` on all 10 tasks) ended rc 0 with every launch
+printing `[cpb] LAUNCH … wall=`; `fmm_profile_reduce.py --format probe
+--states` passed the count check on every `[cost]` row of all eight runs with
+no sentinel. `[acc]` is identical in every printed non-timing field between
+the arms at all 9 HIP states and all 5 SERIAL states of every run. The
+four-phase sum is lower in the `=1` arm in all four runs: per evaluation
+0.420 vs 0.534 ms (HIP np 1), 0.782 vs 3.606 ms (HIP np 4), 0.282 vs 0.480 ms
+(SERIAL np 1), 0.229 vs 0.910 ms (SERIAL np 4); at HIP L4 np 4 the summed
+difference is 1694 ms, 7.86 % of the `=0` arm's step wall (threshold 0.6 %).
 
 ### T3 — Forward plan by transposing the reverse plan (conditional) — **NOT STARTED**
 
@@ -532,7 +574,7 @@ the log, and V1 depends on T2.
 **Removes:** the forward plan's `MPI_Alltoall` on the route path (the
 `build()` call it replaces at that site).
 
-**Reference:** `recordForwardRoute` (`src/Beatnik_FarFieldInterface.hpp:1398-1459`)
+**Reference:** `recordForwardRoute` (`src/Beatnik_FarFieldInterface.hpp:1409-1487`)
 for why the route's destinations are exactly the reverse plan's import ranks.
 
 **Do:** one install; the same three jobs as T2 step 2.

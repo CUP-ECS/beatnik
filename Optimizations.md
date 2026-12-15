@@ -116,6 +116,24 @@ recorded in that library's own lists.
   starts from a fresh Cabana allocation. Buffer reuse in Cabana or a
   host-staged route would remove it. Observed in canopy_profiling O6 (`## O6`,
   "Out of scope").
+- **`FarFieldCommPlan::build()` is launch- and sync-bound on HIP.** Under
+  `persistent_comm_plan` the HIP L4 np 4 forward and reverse distributes are
+  0.197 and 0.188 ms per evaluation, and at np 1 the forward one (0.181 ms) is
+  above the Cabana route's (0.165 ms), for 2562 tuples: each build is a fill,
+  a count kernel, a fence and device-to-host copy, the `MPI_Alltoall`, a
+  host-to-device copy of the slot map and three steering kernels, so its cost
+  is fixed overhead, not volume. Fusing the count into the block-count kernel,
+  keeping the counts and slot map in host-pinned memory, and skipping the
+  steering kernels when there is a single export neighbour would cut the
+  launches and syncs; ff-adapter-comm T3 removes the forward plan's
+  `MPI_Alltoall` but keeps its kernels. Observed in ff-adapter-comm T2
+  (`tasks/ff-adapter-comm-progress-log.md`, `## T2`).
+- **`recordForwardRoute` allocates four Views per evaluation.** Two host
+  Views of block ends and ranks and their device copies
+  (`src/Beatnik_FarFieldInterface.hpp:1426-1445`), inside `ff_scatter`, at
+  every evaluation under `forward_route_from_reverse`, though the plan route
+  otherwise allocates only on growth. Grow-only members would remove them.
+  Observed in ff-adapter-comm T2 (`## T2`).
 - **The indexed comm plan's mark arrays grow with cells × ranks.**
   *[Canopy-side]* `_m2l_send_mark` and `_p2p_send_mark`
   (`../canopy/src/Canopy_CommunicationPlan.hpp:376-378`) are `cells × nprocs`

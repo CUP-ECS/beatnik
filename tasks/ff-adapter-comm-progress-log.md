@@ -284,3 +284,175 @@ The `## T1` nits (824x; T3 in **Affects:**) are corrected as the review asked.
 **Affects:** T2 — ready for `write-prompt` (T1 Passed; no `T1r` task is
 needed, the fix landed as `e7932a2`); T2, T3 — the `launch_env` /
 `OMP_NUM_THREADS` decision for their SERIAL legs stays open for the user.
+
+## T2
+
+**Commits:** `f5c950b` (plan header, adapter route, `FmmParams` member, probe
+knob, README row, unit test, sweep script), `1f90cba` (unit-test compile fix);
+the design-doc and log commit that records them follows.
+**Jobs:** all three submitted together from the checkout root, binaries from
+`1f90cba` (exe mtime 14:08:49; commit 14:02:21), canopy `c5b448f`:
+- `f3r9rnpLDXRh` — `scripts/tuolumne/ff_adapter_comm_check.flux`, output
+  `beatnik_ffac_check.f3r9rnpLDXRh.log`. Both binaries at ranks 1–6:
+  `Beatnik_Test_FarFieldCommPlan SUMMARY: PASS (6/6)`,
+  `Beatnik_Test_FmmVsDirect SUMMARY: PASS (6/6)`, rc 0. Passing direction,
+  and the failure direction through unit cases 4 and 5.
+- `f3r9rnxtsNqD` — `scripts/tuolumne/canopy_profiling_baseline.flux`, output
+  `beatnik_cpb_ffac_t2hip.f3r9rnxtsNqD.log`; HIP L4 np 1 and np 4, 200 steps,
+  `sample_every 25`, `=1` then `=0` at np 1, `=0` then `=1` at np 4. rc 0.
+  `[acc]` identical; the four phases lower with `=1` in both runs, by 7.86 %
+  of the `=0` step wall at np 4.
+- `f3r9ro7TXEEj` — the same script, output
+  `beatnik_cpb_ffac_t2ser.f3r9ro7TXEEj.log`; SERIAL L4 np 1 and np 4, 100
+  steps, `sample_every 25`, same arm order, every row `launch_env
+  OMP_NUM_THREADS=1`. rc 0. `[acc]` identical; the four phases lower with `=1`
+  in both runs.
+
+Submit lines (`$S` holds the two four-row sweep files, rows `<t2on|t2off> 4
+<np> <steps> 25 <HIP|SERIAL> <knob string>,persistent_comm_plan=<1|0>
+<estimate> <-|OMP_NUM_THREADS=1>`):
+`flux batch scripts/tuolumne/ff_adapter_comm_check.flux`;
+`BEATNIK_CPS_BUDGET=800 BEATNIK_CPS_SWEEP="$(cat $S/t2hip_sweep)" flux batch -t 15m --job-name=beatnik_cpb_ffac_t2hip scripts/tuolumne/canopy_profiling_baseline.flux`;
+the same with `t2ser_sweep` and `--job-name=beatnik_cpb_ffac_t2ser`.
+
+**Install.** Every `.cpp` under `src tests examples` touched after `f5c950b`,
+`HIPCC_*_FLAGS_APPEND` unset, and `flux jobs` showed one job of this user,
+`f3r8wSBXsgZM` (pending, `canopy-scale-profile`), which activates
+`~/spack_envs/tuolumne_trilinos` and runs staged binaries, so nothing read the
+dev env. The first `spack install` stopped on a compile error in the new unit
+test (below); after `1f90cba` the second, run the same way without a second
+touch (the headers had not changed since it), rebuilt incrementally and
+succeeded: beatnik `ckhvawf` at HEAD `1f90cba`, canopy `c5b448f`. Warnings:
+110 across both build logs, every one an `amdgpu-waves-per-eu` occupancy note
+on Canopy's `UpwardSweep`/`DownwardSweep` kernels in Kokkos'
+`Kokkos_HIP_KernelLaunch.hpp`; none names a Beatnik file or the plan.
+
+**Decisions** (not reopened):
+- Every probe row passes the Conventions knob string
+  `quantize_root_half_width=1,device_op_table_assembly=1,indexed_comm_plan=1,dense_key_classify=1,forward_route_from_reverse=1,p2p_pair_count=1`
+  plus `persistent_comm_plan=<0|1>`. `p2p_pair_count=1` reproduces T1's and
+  O6's conditions (the old `parallel_p2p_pair_count` key no longer exists) and
+  touches none of the four distribute/migrate phases.
+- Every SERIAL row, in both arms, carries `launch_env OMP_NUM_THREADS=1`;
+  mpibind printed `nths  1` for all 10 SERIAL tasks.
+- No regression-gate run and no milestone run (Build budget).
+
+**Destination storage.** Under the plan the forward migrate writes straight
+into `_canopy_particles`, reusing its storage. Canopy keeps no copy of it:
+`Solver::setup`/`auto_maintain` take the AoSoA by reference and hold no AoSoA
+or slice member; `TreePartitioner::sort_particles_by_leaf` permutes it in
+place through a scratch View; `migrate_particles` builds a new AoSoA and
+rebinds the caller's handle (`particles = migrated`), after which the next
+forward migrate reuses that allocation. So no separate persistent destination
+is needed. The reverse migrate writes into the new member
+`_returned_particles`, and the reverse plan's destination View is the
+grow-only member `_origin_ranks`, passed as a `subview` of `num_local`
+entries. The `=0` arm is the code as it was.
+
+**Signatures changed.**
+- `buildForwardDistributor( int, int& )` → `Kokkos::View<int*, MemorySpace>
+  claimedForwardDestinations( int, int& )`; `routedForwardDistributor` →
+  `routedForwardDestinations`, same return type, returning `_route_dests`
+  itself when valid and a fresh View of `ns` `-1` entries otherwise. Their one
+  caller builds the plan or a `Cabana::Distributor` from the View, held in a
+  `std::optional`, inside `ff_fwd_distribute` before the `MPI_LAND`.
+- `recordForwardRoute` → `template <class Plan> bool recordForwardRoute(
+  const Plan&, const aosoa_type&, int )`, body unchanged.
+- `FarFieldSolver` gains `_forward_plan`, `_reverse_plan` (constructed from the
+  constructor's `comm` under `BEATNIK_ENABLE_CANOPY`), `_returned_particles`
+  and `_origin_ranks`.
+- New `FarFieldCommPlan<ExecutionSpace, MemorySpace>`: `build( View<const
+  int*, MemorySpace> )`, `template <class AoSoA> migrate( const AoSoA&,
+  AoSoA& )`, the six Cabana-named accessors. Steering is stable by counting
+  exports per (slot, block of 32 elements), an exclusive `parallel_scan` over
+  that table in slot-major order, and a per-block walk in ascending index;
+  every kernel is on `RangePolicy<ExecutionSpace>`, and the count View is
+  zeroed with `deep_copy( ExecutionSpace(), … )` so nothing runs on
+  `MemorySpace::execution_space`. Buffers are grow-only `char` Views
+  reinterpreted as the AoSoA's `tuple_type`; messages are `MPI_BYTE` in
+  `INT_MAX`-byte pieces, as `cabanaIsend` chunks them. The destructor skips
+  `MPI_Comm_free` if MPI is already finalized.
+
+**Only building or running revealed.** One compile error, no runtime bug:
+Cabana's default AoSoA vector length is 64 on `HIPSpace` and 16 on
+`HostSpace`, so a host mirror of a device AoSoA is not
+`AoSoA<…, HostSpace>`; the test now names a host type at the device vector
+length (`1f90cba`). The plan's forward order (self first, ascending rank,
+ascending index) changed no printed `[acc]` digit at np 4 on either backend,
+so R2 did not fire.
+
+**Measured** — per run, per evaluation in ms; then the sum over the run in ms;
+waits at np 4 as mean (max over ranks); the four-phase column adds its share
+of summed step wall. 600 evaluations per HIP run, 300 per SERIAL run.
+
+| Run | arm | step ms (sum s) | fwd_wait | fwd_distribute | fwd_migrate | rev_wait | rev_distribute | rev_migrate | four phases |
+|---|---|---|---|---|---|---|---|---|---|
+| HIP np1 | =1 | 91.91 (18.38) | 0.001; 0.5 | 0.181; 108.6 | 0.035; 21.3 | 0.001; 0.5 | 0.168; 100.7 | 0.036; 21.5 | 0.420; 252.0; 1.37 % |
+| HIP np1 | =0 | 91.08 (18.22) | 0.001; 0.5 | 0.165; 99.2 | 0.094; 56.7 | 0.001; 0.5 | 0.190; 114.2 | 0.083; 50.0 | 0.533; 320.1; 1.76 % |
+| HIP np4 | =1 | 87.75 (17.55) | 0.053 (0.103); 31.8 | 0.197; 118.0 | 0.196; 117.3 | 0.503 (0.800); 301.7 | 0.188; 112.8 | 0.202; 121.3 | 0.782; 469.4; 2.67 % |
+| HIP np4 | =0 | 107.80 (21.56) | 0.139 (0.219); 83.2 | 0.516; 309.4 | 1.339; 803.5 | 0.527 (0.837); 316.2 | 0.542; 325.0 | 1.209; 725.6 | 3.606; 2163.6; 10.04 % |
+| SERIAL np1 | =1 | 487.85 (48.79) | 0.001; 0.3 | 0.034; 10.2 | 0.061; 18.4 | 0.002; 0.7 | 0.092; 27.7 | 0.094; 28.1 | 0.281; 84.4; 0.17 % |
+| SERIAL np1 | =0 | 483.68 (48.37) | 0.001; 0.3 | 0.085; 25.6 | 0.068; 20.5 | 0.002; 0.7 | 0.227; 68.0 | 0.100; 30.0 | 0.480; 144.1; 0.30 % |
+| SERIAL np4 | =1 | 170.39 (17.04) | 0.050 (0.090); 15.1 | 0.028; 8.4 | 0.072; 21.7 | 0.334 (0.502); 100.1 | 0.039; 11.6 | 0.090; 27.0 | 0.229; 68.7; 0.40 % |
+| SERIAL np4 | =0 | 173.09 (17.31) | 0.039 (0.067); 11.8 | 0.285; 85.4 | 0.100; 30.1 | 0.333 (0.503); 99.8 | 0.410; 123.1 | 0.114; 34.3 | 0.910; 273.0; 1.58 % |
+
+The criterion, per run — four-phase sum `=0` minus `=1`, summed, as a share
+of the `=0` arm's summed step wall: HIP np 1 68.1 ms, 0.37 %; **HIP np 4
+1694.1 ms, 7.86 % (threshold 0.6 %)**; SERIAL np 1 59.7 ms, 0.12 %; SERIAL
+np 4 204.3 ms, 1.18 %. Lower in all four, so the phases fall on both
+backends.
+
+- **HIP np 4** — the migrates fall 85 % (forward) and 83 % (reverse), the
+  distributes 62 % and 65 %, and the step wall 18.6 % (107.80 → 87.75 ms);
+  `ff_solve` (−1.27 ms) and `ff_maintain` (−1.60 ms) per evaluation also
+  fall, as does the forward wait's mean (0.139 → 0.053 ms).
+- **np 1** — on HIP the forward distribute is 9 % *higher* with the plan
+  (0.181 vs 0.165 ms; see `Optimizations.md`), while the migrates fall 57–63 %
+  and the reverse distribute 12 %. The step wall is +0.91 % (HIP) and +0.86 %
+  (SERIAL) with `=1`, all of it outside the four phases (HIP: `ff_solve`
+  +0.35, `ff_maintain` +0.07 ms/eval; SERIAL: +1.05 and +0.48 ms/eval); in
+  both jobs the `=1` row was the job's first launch. Run order and the
+  forward order Canopy receives are confounded in these pairs, so the step
+  difference at np 1 is not separated here; it is above T3's HIP L4 spread
+  (0.6 %) and is V1's to settle.
+
+`[acc]` per state, identical between the arms in every printed non-timing
+field (`time`, `acc_rel`, `acc_relative`, `acc_max_abs`, `acc_scale`,
+`acc_nonfinite`) in all four runs; the values also coincide across HIP/SERIAL
+and np 1/np 4 at every printed digit:
+
+| step | 1 | 25 | 50 | 75 | 100 | 125 | 150 | 175 | 200 |
+|---|---|---|---|---|---|---|---|---|---|
+| `acc_rel` | 1.13375935e-3 | 1.12437286e-3 | 1.11437921e-3 | 1.07969892e-3 | 1.0379613e-3 | 1.06597611e-3 | 1.01137407e-3 | 9.57372017e-4 | 8.78848605e-4 |
+| `acc_max_abs` | 1.168658e-6 | 2.89649646e-5 | 5.76100577e-5 | 8.43311686e-5 | 1.09296885e-4 | 1.42427696e-4 | 1.65275054e-4 | 1.86814025e-4 | 2.01469521e-4 |
+
+(SERIAL runs stop at step 100.)
+
+**T3's gate numbers** — the `=1` arm's `ff_fwd_distribute` as a share of step
+wall, per `[cost]` row (`ff_fwd_distribute × evals / (step_wall × steps)`),
+median over the states after step 1: **HIP L4 np 4 0.685 %** (threshold
+0.5 %: met) and **SERIAL L4 np 4 0.050 %** at `OMP_NUM_THREADS=1` (threshold
+2 %: not met). T3 is therefore taken, by its HIP clause. Summed over the run
+the HIP np 4 value is 0.672 % (118.0 ms of 17.55 s), 0.197 ms per evaluation.
+
+**Optimizations noticed** (recorded in `Optimizations.md`):
+`FarFieldCommPlan::build()` is fixed launch-and-sync overhead on HIP (about
+0.19 ms per build at 2562 tuples), and `recordForwardRoute` allocates four
+Views per evaluation.
+
+**Design-doc corrections made here.** Line citations into
+`Beatnik_FarFieldInterface.hpp`, `Beatnik_Params.hpp`, `Profiling.hpp`, the
+probe, the README and the unit-test `CMakeLists.txt` re-cited against
+`1f90cba`; "Current state" rewritten for the plan route.
+
+**Affects:**
+- T3 — taken: its HIP gate is met (0.685 % ≥ 0.5 %), its SERIAL gate is not
+  (0.050 %). Its exit criterion compares against this section's `=1`
+  `ff_fwd_distribute` at HIP L4 np 4: 0.197 ms per evaluation, 118.0 ms over
+  the run, 0.672 % of the summed step wall (job `f3r9rnxtsNqD`). Removing the
+  `MPI_Alltoall` alone may not clear 0.6 % of the step: the build's kernels and
+  syncs are most of the 0.197 ms (`Optimizations.md`).
+- V1j / V1 — the HIP L4 np 4 adapter phases fall from 10.0 % to 2.7 % of the
+  step and the step 18.6 %, so the "latency-bound" entry's deletion criterion
+  looks reachable; the np 1 step-wall moves (+0.9 %, outside the four phases,
+  `=1` launched first) are what V1's longer SMS pairs should settle.
