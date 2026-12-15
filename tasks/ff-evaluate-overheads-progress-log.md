@@ -647,3 +647,49 @@ included by `Beatnik_FarFieldInterface.hpp`, so T4's
 `std::numeric_limits<double>::quiet_NaN()` adds `#include <limits>`; its
 `ffo_diag_probe.flux t4` `p2p_pairs` comparison is against the series
 above (job `f3r94tAANQvB`). ff-adapter-comm T2 — still waits on T4.
+
+## T3 review
+
+**Verdict:** Passed
+**Reviewed:** `6cd29e2^..6cd29e2` (code, `Optimizations.md`,
+`Optimizations_rejected.md`, `ffo_pair_index_arms.flux` deleted); `b6b0271`
+read as the docs commit.
+**Evidence:** implementing session's jobs, output read; no install and no job.
+`git diff 6cd29e2..HEAD -- src tests examples CMakeLists.txt cmake scripts` is
+empty (`b6b0271` touches only `tasks/`).
+- `f3r94tAANQvB` (`scripts/tuolumne/ffo_diag_probe.flux t3`, output
+  `/p/lustre5/stewartj/beatnik/ffo/diag/ffo_diag_probe.f3r94tAANQvB.log`, all
+  177 lines): COMPLETED rc 0, queue wait 2 s, run 2.4 min; commit `6cd29e2`,
+  dirty 0, canopy `c5b448f`, `exe mtime` 12:28:37 after the commit. An
+  independent parse of the `[cost]` rows against T2's job `f3qx4UrCFHP5`
+  finds `p2p_pairs`, `particles` and `m2l_pairs` equal in 16 of 16 rows,
+  step 1 included. Recomputed medians over steps 40/80/120 match `## T3`
+  exactly: `ff_diag_pair_count` at level 5 np 1 4.906 ms (windows 5.172 /
+  4.906 / 4.857) against the 6.591 ms bound, `ff_diagnostics` 4.913 ms
+  (4.09 %); the remainder `ff_diagnostics − Σ ff_diag_*` is at most 2.6 µs in
+  every row. Failure direction: `bogus=1` exited rc 1 with "unknown key
+  'bogus'", its accepted list without `pair_index_build`.
+- `f3r94tHw4eb1` (`scripts/tuolumne/t4_fmm_vs_direct.flux`, ranks 1–6, output
+  `beatnik_t4_fmm_vs_direct.f3r94tHw4eb1.log` in the checkout root, 3,237
+  lines): COMPLETED rc 0, queue wait 15 s, run 1.3 min; commit `6cd29e2`,
+  `exe mtime` 12:28:37. `[t4] PASS np=1` … `np=6`, `SUMMARY: PASS (6/6 rank
+  counts)`, 39/39 at np 1 and 41/41 per rank otherwise, on HIP; its negative
+  cases fail as designed.
+- Removal grep (`parallel_p2p_pair_count|pair_index_build|FarFieldPairIndexBuild|buildPairIndex|_pair_index_valid`
+  over `src tests examples scripts README.md Optimizations.md`) prints
+  nothing. The one mechanical-pass hit, `Optimizations_rejected.md:22`
+  naming `parallel_p2p_pair_count`, is the rejected-optimization record
+  CLAUDE.md requires.
+- Code: `p2pPairCountLocal` differs from `769467d`'s only by the doc comment
+  and the deleted threaded block, and is `const`; `Beatnik_Types.hpp`,
+  `Beatnik_Params.hpp` and `Beatnik_Probe_FmmCost.cpp` are byte-identical to
+  `b70cfa6^`; no `_pair_*` member, `<algorithm>` or `<limits>` name remains;
+  `grep -n unordered_map` hits only the include and `p2pPairCountLocal`; no
+  Kokkos View, kernel or `parallel_` in the function; the 9-element
+  `MPI_Allreduce` stays unconditional. The design doc's re-read line
+  citations match the tree. No history words in code or docs outside
+  `tasks/`, and no whitespace-only hunks.
+
+**Affects:** T4 — the gate is clear; it starts from the restored
+`p2pPairCountLocal`, adds `#include <limits>` for its NaN, and compares
+`p2p_pairs` against `## T3`'s series (job `f3r94tAANQvB`).
