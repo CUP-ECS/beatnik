@@ -124,10 +124,22 @@ void expect( Beatnik::Test::Recorder& rec, bool ok, const std::string& what )
         rec.fail( what );
 }
 
+/// The element AoSoA in `MemorySpace`, at that space's default vector length.
+template <class MemorySpace>
+using aosoa_type = Cabana::AoSoA<member_types, MemorySpace>;
+
+/// A host AoSoA with the same vector length as `aosoa_type<MemorySpace>`, so
+/// a mirror between the two is that type. Cabana's default vector length
+/// differs between host and device spaces.
+template <class MemorySpace>
+using host_aosoa_type =
+    Cabana::AoSoA<member_types, Kokkos::HostSpace,
+                  aosoa_type<MemorySpace>::vector_length>;
+
 template <class MemorySpace>
 struct Elements
 {
-    Cabana::AoSoA<member_types, MemorySpace> src;
+    aosoa_type<MemorySpace> src;
     Kokkos::View<int*, MemorySpace> dests;
 };
 
@@ -137,7 +149,7 @@ Elements<MemorySpace> makeElements( const Layout& l, int rank, int size,
                                     int extra = 0 )
 {
     const int n = elementCount( l, rank );
-    Cabana::AoSoA<member_types, Kokkos::HostSpace> src_h( "src_h", n + extra );
+    host_aosoa_type<MemorySpace> src_h( "src_h", n + extra );
     Kokkos::View<int*, Kokkos::HostSpace> dests_h( "dests_h", n );
     auto s_rank = Cabana::slice<0>( src_h );
     auto s_index = Cabana::slice<1>( src_h );
@@ -191,7 +203,7 @@ std::map<int, std::size_t> expectedExports( const Layout& l, int me, int size )
  * plan's migrated elements on the host, for the caller's own comparisons.
  */
 template <class ExecutionSpace, class MemorySpace>
-Cabana::AoSoA<member_types, Kokkos::HostSpace>
+host_aosoa_type<MemorySpace>
 checkMigrate( Beatnik::Test::Recorder& rec,
               Beatnik::FarFieldCommPlan<ExecutionSpace, MemorySpace>& plan,
               const Layout& l, const std::string& label )
@@ -203,11 +215,11 @@ checkMigrate( Beatnik::Test::Recorder& rec,
 
     auto e = makeElements<MemorySpace>( l, rank, size );
     plan.build( e.dests );
-    Cabana::AoSoA<member_types, MemorySpace> dst( "dst", 0 );
+    aosoa_type<MemorySpace> dst( "dst", 0 );
     plan.migrate( e.src, dst );
 
     Cabana::Distributor<MemorySpace> dist( MPI_COMM_WORLD, e.dests );
-    Cabana::AoSoA<member_types, MemorySpace> dst_c( "dst_c",
+    aosoa_type<MemorySpace> dst_c( "dst_c",
                                                     dist.totalNumImport() );
     Cabana::migrate( dist, e.src, dst_c );
 
@@ -363,7 +375,7 @@ void runChecks( Beatnik::Test::Recorder& rec, const std::string& space )
 
         // The same build again: identical output.
         auto e = makeElements<MemorySpace>( Layout{ 23, 10, 1 }, rank, size );
-        Cabana::AoSoA<member_types, MemorySpace> again( "again", 0 );
+        aosoa_type<MemorySpace> again( "again", 0 );
         plan.migrate( e.src, again );
         auto again_h =
             Cabana::create_mirror_view_and_copy( Kokkos::HostSpace(), again );
@@ -425,7 +437,7 @@ void runChecks( Beatnik::Test::Recorder& rec, const std::string& space )
         bool logic = false;
         try
         {
-            Cabana::AoSoA<member_types, MemorySpace> dst( "dst", 0 );
+            aosoa_type<MemorySpace> dst( "dst", 0 );
             plan.migrate( e.src, dst );
         }
         catch ( const std::logic_error& )
@@ -447,7 +459,7 @@ void runChecks( Beatnik::Test::Recorder& rec, const std::string& space )
         try
         {
             auto e = makeElements<MemorySpace>( Layout{ 51 }, rank, size );
-            Cabana::AoSoA<member_types, MemorySpace> dst( "dst", 0 );
+            aosoa_type<MemorySpace> dst( "dst", 0 );
             plan.migrate( e.src, dst );
         }
         catch ( const std::logic_error& )
@@ -465,7 +477,7 @@ void runChecks( Beatnik::Test::Recorder& rec, const std::string& space )
         bool mismatch = false;
         try
         {
-            Cabana::AoSoA<member_types, MemorySpace> dst( "dst", 0 );
+            aosoa_type<MemorySpace> dst( "dst", 0 );
             plan.migrate( longer.src, dst );
         }
         catch ( const std::logic_error& )
