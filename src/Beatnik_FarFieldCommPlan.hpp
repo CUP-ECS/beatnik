@@ -25,21 +25,23 @@
  * - **Ownership.** The plan owns a duplicate of the communicator it is
  *   constructed from (freed by the destructor), its count and steering Views
  *   and its send and receive buffers. It holds no reference to the
- *   destination View passed to `build()` or to any AoSoA passed to
+ *   destination View passed to a build or to any AoSoA passed to
  *   `migrate()`.
  * - **Units.** Every count is a number of elements (tuples): `numExport( n )`
  *   elements go to `neighborRank( n )`. The send and receive buffers are
  *   arrays of the AoSoA's `tuple_type`, held as bytes so one plan serves any
  *   tuple type; MPI messages are byte counts.
  * - **Allocation.** Views are allocated in the constructor and grown — never
- *   shrunk — in `build()` and `migrate()` when a call needs more than the
+ *   shrunk — in the builds and `migrate()` when a call needs more than the
  *   last one did. A run at a fixed element count allocates nothing after its
  *   first evaluation.
  * - **Kernels** run on `Kokkos::RangePolicy<ExecutionSpace>`, never on
  *   `MemorySpace::execution_space`: on a `Kokkos::Serial` build whose
  *   `MemorySpace` is `Kokkos::HostSpace`, the latter is `Kokkos::OpenMP`.
  * - **MPI.** `build()` makes one collective, an `MPI_Alltoall` of the
- *   per-rank export counts. `migrate()` makes none: one `MPI_Irecv` per
+ *   per-rank export counts. `buildTransposed()` makes none: it takes the
+ *   counts from a built plan of the opposite direction (see its comment).
+ *   `migrate()` makes none: one `MPI_Irecv` per
  *   import neighbour with an exact source, one `MPI_Isend` per export
  *   neighbour, one `MPI_Waitall`. There is no barrier and no wildcard
  *   receive. MPI's non-overtaking rule on one (source, tag, communicator)
@@ -69,11 +71,13 @@
  * `build()` is collective and every rank reaches its one collective. A rank
  * holding a destination outside `[-1, comm_size)` sends `-1` in every slot of
  * the `MPI_Alltoall`, so every rank sees it and every rank throws
- * `std::invalid_argument` naming the offending ranks. `migrate()` throws
- * `std::logic_error` before posting any message if no `build()` has
- * succeeded, or if the source's size differs from the element count of the
- * last `build()` — local checks, which every rank takes alike when every rank
- * passes the same arrays.
+ * `std::invalid_argument` naming the offending ranks. `buildTransposed()`
+ * neither throws nor communicates: it returns `false` on this rank alone, and
+ * a caller that needs every rank to agree reduces the result. `migrate()`
+ * throws `std::logic_error` before posting any message if no `build()` or
+ * `buildTransposed()` has succeeded, or if the source's size differs from the
+ * element count of the last build — local checks, which every rank takes
+ * alike when every rank passes the same arrays.
  *
  * PROVENANCE
  * ----------
@@ -164,32 +168,15 @@ class FarFieldCommPlan
      * @throws std::invalid_argument on **every** rank if any rank holds a
      *         destination outside `[-1, comm_size)`; the message names those
      *         ranks. The plan is then unbuilt until the next successful
-     *         `build()`.
+     *         build.
      */
     void build( Kokkos::View<const int*, MemorySpace> export_ranks )
     {
         _built = false;
-        const int n = static_cast<int>( export_ranks.extent( 0 ) );
         const int size = _size;
 
-        // 1. Validate, and count exports per destination rank. The counts are
-        //    sums, so the atomic order does not reach them.
-        auto counts = _rank_counts;
-        Kokkos::deep_copy( ExecutionSpace(), counts, 0 );
-        int invalid = 0;
-        Kokkos::parallel_reduce(
-            "beatnik_ff_comm_plan_count",
-            Kokkos::RangePolicy<ExecutionSpace>( 0, n ),
-            KOKKOS_LAMBDA( const int i, int& bad ) {
-                const int d = export_ranks( i );
-                if ( d < -1 || d >= size )
-                    ++bad;
-                else if ( d >= 0 )
-                    Kokkos::atomic_add( &counts( d ), 1 );
-            },
-            invalid );
-        ExecutionSpace().fence();
-        Kokkos::deep_copy( _rank_counts_host, counts );
+        // 1. Validate, and count exports per destination rank.
+        const int invalid = countExports( export_ranks );
 
         // 2. One collective. A rank with an invalid destination sends -1 to
         //    every rank, itself included, so every rank throws below.
@@ -208,101 +195,69 @@ class FarFieldCommPlan
                 " hold an export destination outside [-1, " +
                 std::to_string( size ) + ")" );
 
-        // 3. Neighbours: self first if present, then ascending rank.
-        _neighbors.clear();
-        _num_export.clear();
-        _num_import.clear();
-        auto add_neighbor = [&]( const int r ) {
-            _neighbors.push_back( r );
-            _num_export.push_back(
-                static_cast<std::size_t>( _send_counts[r] ) );
-            _num_import.push_back(
-                static_cast<std::size_t>( _recv_counts[r] ) );
-        };
-        if ( _send_counts[_rank] > 0 || _recv_counts[_rank] > 0 )
-            add_neighbor( _rank );
+        // 3.-4. Neighbours and steering.
+        finishBuild( export_ranks );
+    }
+
+    /**
+     * @brief Build the plan that sends every element back along the route
+     *        `reverse` brought it in, with no collective.
+     *
+     * `reverse` is a built plan on the same communicator size whose imports
+     * this plan's elements answer: element `i` is exported to the rank whose
+     * neighbour block of `reverse`'s imports held it. This plan then exports
+     * `reverse.numImport( n )` elements to `reverse.neighborRank( n )` and
+     * imports `reverse.numExport( n )` from it, so the counts `build()`
+     * learns from its `MPI_Alltoall` are already known. The neighbour order,
+     * the steering and the import layout are exactly those `build()` gives
+     * for the same `export_ranks`.
+     *
+     * @param reverse The plan whose transpose this is; not `*this`.
+     * @param export_ranks `export_ranks( i )` is the rank element `i` goes
+     *        to, or `-1` if it is not exported. Not retained.
+     *
+     * @note MPI. None. A rank may call it alone. Every rank's result is
+     *       consistent with its neighbours' only if each rank's counts match
+     *       its own `reverse`; callers that need every rank to agree reduce
+     *       the result themselves.
+     *
+     * @return `true` if every per-rank export count equals
+     *         `reverse`'s import count from that rank (in particular, no
+     *         destination is outside `reverse`'s neighbours or outside
+     *         `[-1, comm_size)`). On `false` nothing throws and the plan is
+     *         unbuilt until the next successful build, so a `migrate()`
+     *         throws `std::logic_error`.
+     */
+    bool buildTransposed( const FarFieldCommPlan& reverse,
+                          Kokkos::View<const int*, MemorySpace> export_ranks )
+    {
+        _built = false;
+        if ( &reverse == this || !reverse._built || reverse._size != _size ||
+             reverse._rank != _rank )
+            return false;
+        const int size = _size;
+
+        if ( countExports( export_ranks ) > 0 )
+            return false;
+
+        // The forward counts are the reverse plan's, transposed.
         for ( int r = 0; r < size; ++r )
-            if ( r != _rank && ( _send_counts[r] > 0 || _recv_counts[r] > 0 ) )
-                add_neighbor( r );
-
-        // Each export neighbour's slot: its position among the neighbours
-        // that receive anything, which is the order of the steering blocks.
-        _total_num_export = 0;
-        _total_num_import = 0;
-        int num_slots = 0;
+        {
+            _send_counts[r] = 0;
+            _recv_counts[r] = 0;
+        }
+        for ( int k = 0; k < reverse.numNeighbor(); ++k )
+        {
+            const int r = reverse._neighbors[k];
+            _send_counts[r] = static_cast<int>( reverse._num_import[k] );
+            _recv_counts[r] = static_cast<int>( reverse._num_export[k] );
+        }
         for ( int r = 0; r < size; ++r )
-            _slot_host( r ) = -1;
-        for ( std::size_t k = 0; k < _neighbors.size(); ++k )
-        {
-            _total_num_export += _num_export[k];
-            _total_num_import += _num_import[k];
-            if ( _num_export[k] > 0 )
-                _slot_host( _neighbors[k] ) = num_slots++;
-        }
-        Kokkos::deep_copy( _slot, _slot_host );
+            if ( _rank_counts_host( r ) != _send_counts[r] )
+                return false;
 
-        // 4. Stable steering. Elements are cut into blocks of kBlock; each
-        //    block counts its exports per slot, an exclusive scan over
-        //    (slot, block) in slot-major order gives each (slot, block) its
-        //    first position, and each block then walks its elements in
-        //    ascending index.
-        growView( _steering, "beatnik_ff_comm_plan_steering",
-                  _total_num_export );
-        const int num_blocks = ( n + kBlock - 1 ) / kBlock;
-        const std::size_t num_cells =
-            static_cast<std::size_t>( num_blocks ) * num_slots;
-        growView( _block_offsets, "beatnik_ff_comm_plan_block_offsets",
-                  num_cells );
-        if ( num_cells > 0 )
-        {
-            auto slot = _slot;
-            auto offsets = _block_offsets;
-            auto steering = _steering;
-            const int block = kBlock;
-            Kokkos::parallel_for(
-                "beatnik_ff_comm_plan_block_count",
-                Kokkos::RangePolicy<ExecutionSpace>( 0, num_blocks ),
-                KOKKOS_LAMBDA( const int b ) {
-                    for ( int k = 0; k < num_slots; ++k )
-                        offsets( k * num_blocks + b ) = 0;
-                    const int end = ( b + 1 ) * block < n ? ( b + 1 ) * block
-                                                          : n;
-                    for ( int i = b * block; i < end; ++i )
-                    {
-                        const int d = export_ranks( i );
-                        if ( d >= 0 )
-                            ++offsets( slot( d ) * num_blocks + b );
-                    }
-                } );
-            Kokkos::parallel_scan(
-                "beatnik_ff_comm_plan_block_scan",
-                Kokkos::RangePolicy<ExecutionSpace>(
-                    0, static_cast<int>( num_cells ) ),
-                KOKKOS_LAMBDA( const int j, int& update, const bool final ) {
-                    const int v = offsets( j );
-                    if ( final )
-                        offsets( j ) = update;
-                    update += v;
-                } );
-            Kokkos::parallel_for(
-                "beatnik_ff_comm_plan_steer",
-                Kokkos::RangePolicy<ExecutionSpace>( 0, num_blocks ),
-                KOKKOS_LAMBDA( const int b ) {
-                    const int end = ( b + 1 ) * block < n ? ( b + 1 ) * block
-                                                          : n;
-                    for ( int i = b * block; i < end; ++i )
-                    {
-                        const int d = export_ranks( i );
-                        if ( d >= 0 )
-                            steering( offsets( slot( d ) * num_blocks + b )++ ) =
-                                i;
-                    }
-                } );
-            ExecutionSpace().fence();
-        }
-
-        _num_export_element = static_cast<std::size_t>( n );
-        _built = true;
+        finishBuild( export_ranks );
+        return true;
     }
 
     /**
@@ -318,8 +273,9 @@ class FarFieldCommPlan
      *       does.
      *
      * @throws std::logic_error before any message is posted if no `build()`
-     *         has succeeded, or if `src.size()` is not the element count of
-     *         the last `build()`; after completing every request, if MPI
+     *         or `buildTransposed()` has succeeded, or if `src.size()` is not
+     *         the element count of the last build; after completing every
+     *         request, if MPI
      *         reports a failure.
      */
     template <class AoSoA>
@@ -328,7 +284,7 @@ class FarFieldCommPlan
         if ( !_built )
             throw std::logic_error(
                 "FarFieldCommPlan::migrate: called before a successful "
-                "build()" );
+                "build() or buildTransposed()" );
         if ( static_cast<std::size_t>( src.size() ) != _num_export_element )
             throw std::logic_error(
                 "FarFieldCommPlan::migrate: the source holds " +
@@ -447,6 +403,138 @@ class FarFieldCommPlan
 
     /// The plan's one MPI tag; it has its own communicator.
     static constexpr int kTag = 4721;
+
+    /// Validate `export_ranks` and count its exports per destination rank
+    /// into `_rank_counts` and `_rank_counts_host`. Returns the number of
+    /// destinations outside `[-1, comm_size)`. The counts are sums, so the
+    /// atomic order does not reach them.
+    int countExports( Kokkos::View<const int*, MemorySpace> export_ranks )
+    {
+        const int n = static_cast<int>( export_ranks.extent( 0 ) );
+        const int size = _size;
+        auto counts = _rank_counts;
+        Kokkos::deep_copy( ExecutionSpace(), counts, 0 );
+        int invalid = 0;
+        Kokkos::parallel_reduce(
+            "beatnik_ff_comm_plan_count",
+            Kokkos::RangePolicy<ExecutionSpace>( 0, n ),
+            KOKKOS_LAMBDA( const int i, int& bad ) {
+                const int d = export_ranks( i );
+                if ( d < -1 || d >= size )
+                    ++bad;
+                else if ( d >= 0 )
+                    Kokkos::atomic_add( &counts( d ), 1 );
+            },
+            invalid );
+        ExecutionSpace().fence();
+        Kokkos::deep_copy( _rank_counts_host, counts );
+        return invalid;
+    }
+
+    /// From the per-rank `_send_counts` and `_recv_counts`, set the
+    /// neighbours, the slots and the stable steering of `export_ranks`, and
+    /// mark the plan built.
+    void finishBuild( Kokkos::View<const int*, MemorySpace> export_ranks )
+    {
+        const int n = static_cast<int>( export_ranks.extent( 0 ) );
+        const int size = _size;
+
+        // 3. Neighbours: self first if present, then ascending rank.
+        _neighbors.clear();
+        _num_export.clear();
+        _num_import.clear();
+        auto add_neighbor = [&]( const int r ) {
+            _neighbors.push_back( r );
+            _num_export.push_back(
+                static_cast<std::size_t>( _send_counts[r] ) );
+            _num_import.push_back(
+                static_cast<std::size_t>( _recv_counts[r] ) );
+        };
+        if ( _send_counts[_rank] > 0 || _recv_counts[_rank] > 0 )
+            add_neighbor( _rank );
+        for ( int r = 0; r < size; ++r )
+            if ( r != _rank && ( _send_counts[r] > 0 || _recv_counts[r] > 0 ) )
+                add_neighbor( r );
+
+        // Each export neighbour's slot: its position among the neighbours
+        // that receive anything, which is the order of the steering blocks.
+        _total_num_export = 0;
+        _total_num_import = 0;
+        int num_slots = 0;
+        for ( int r = 0; r < size; ++r )
+            _slot_host( r ) = -1;
+        for ( std::size_t k = 0; k < _neighbors.size(); ++k )
+        {
+            _total_num_export += _num_export[k];
+            _total_num_import += _num_import[k];
+            if ( _num_export[k] > 0 )
+                _slot_host( _neighbors[k] ) = num_slots++;
+        }
+        Kokkos::deep_copy( _slot, _slot_host );
+
+        // 4. Stable steering. Elements are cut into blocks of kBlock; each
+        //    block counts its exports per slot, an exclusive scan over
+        //    (slot, block) in slot-major order gives each (slot, block) its
+        //    first position, and each block then walks its elements in
+        //    ascending index.
+        growView( _steering, "beatnik_ff_comm_plan_steering",
+                  _total_num_export );
+        const int num_blocks = ( n + kBlock - 1 ) / kBlock;
+        const std::size_t num_cells =
+            static_cast<std::size_t>( num_blocks ) * num_slots;
+        growView( _block_offsets, "beatnik_ff_comm_plan_block_offsets",
+                  num_cells );
+        if ( num_cells > 0 )
+        {
+            auto slot = _slot;
+            auto offsets = _block_offsets;
+            auto steering = _steering;
+            const int block = kBlock;
+            Kokkos::parallel_for(
+                "beatnik_ff_comm_plan_block_count",
+                Kokkos::RangePolicy<ExecutionSpace>( 0, num_blocks ),
+                KOKKOS_LAMBDA( const int b ) {
+                    for ( int k = 0; k < num_slots; ++k )
+                        offsets( k * num_blocks + b ) = 0;
+                    const int end = ( b + 1 ) * block < n ? ( b + 1 ) * block
+                                                          : n;
+                    for ( int i = b * block; i < end; ++i )
+                    {
+                        const int d = export_ranks( i );
+                        if ( d >= 0 )
+                            ++offsets( slot( d ) * num_blocks + b );
+                    }
+                } );
+            Kokkos::parallel_scan(
+                "beatnik_ff_comm_plan_block_scan",
+                Kokkos::RangePolicy<ExecutionSpace>(
+                    0, static_cast<int>( num_cells ) ),
+                KOKKOS_LAMBDA( const int j, int& update, const bool final ) {
+                    const int v = offsets( j );
+                    if ( final )
+                        offsets( j ) = update;
+                    update += v;
+                } );
+            Kokkos::parallel_for(
+                "beatnik_ff_comm_plan_steer",
+                Kokkos::RangePolicy<ExecutionSpace>( 0, num_blocks ),
+                KOKKOS_LAMBDA( const int b ) {
+                    const int end = ( b + 1 ) * block < n ? ( b + 1 ) * block
+                                                          : n;
+                    for ( int i = b * block; i < end; ++i )
+                    {
+                        const int d = export_ranks( i );
+                        if ( d >= 0 )
+                            steering( offsets( slot( d ) * num_blocks + b )++ ) =
+                                i;
+                    }
+                } );
+            ExecutionSpace().fence();
+        }
+
+        _num_export_element = static_cast<std::size_t>( n );
+        _built = true;
+    }
 
     /// Grow `v` to at least `n` entries, never shrinking it. The contents are
     /// not preserved.

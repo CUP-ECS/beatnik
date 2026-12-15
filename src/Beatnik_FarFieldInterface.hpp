@@ -1378,10 +1378,11 @@ class FarFieldSolver
      *     each of this evaluation's rows.
      *
      * The record is consumed here and re-recorded at the end of this
-     * evaluation. Building the plan or distributor from the result is
-     * collective, so a rank whose record is invalid still returns
+     * evaluation. A rank whose record is invalid still returns
      * destinations, `ns` entries of `-1` that export nothing, and reports 0
-     * for the caller's `MPI_LAND`, as `claimedForwardDestinations` does.
+     * for the caller's `MPI_LAND`, as `claimedForwardDestinations` does: a
+     * `Cabana::Distributor` built from them is collective, and the persistent
+     * plan's `buildTransposed` returns `false` on them without communicating.
      *
      * @param ns Owned source count for **this** evaluation.
      * @param[out] valid_local 1 if this rank's record is valid, else 0.
@@ -1629,7 +1630,12 @@ class FarFieldSolver
         // and migrates straight into `_canopy_particles`, reusing its
         // storage: Canopy keeps no copy of that storage between calls (it
         // permutes in place and, on a migrate, rebinds the handle it is
-        // given). Otherwise a fresh `Cabana::Distributor` and AoSoA.
+        // given). Otherwise a fresh `Cabana::Distributor` and AoSoA. On the
+        // route path the plan is the transpose of the last evaluation's
+        // reverse plan, whose imports the route's destinations name, so it
+        // makes no collective; its local count check folds into the
+        // validity reduction below. The claims path builds it with its
+        // `MPI_Alltoall`.
         const bool use_plan = _params.persistent_comm_plan;
         int reuse = _first_call ? 0 : 1;
         if ( reuse )
@@ -1640,11 +1646,17 @@ class FarFieldSolver
             {
                 BEATNIK_SCOPED_TIMER_DETAILED(
                     Profiling::TIMER_FF_FWD_DISTRIBUTE );
+                const bool routed = _params.forward_route_from_reverse;
                 const auto dests =
-                    _params.forward_route_from_reverse
-                        ? routedForwardDestinations( ns, valid_local )
-                        : claimedForwardDestinations( ns, valid_local );
-                if ( use_plan )
+                    routed ? routedForwardDestinations( ns, valid_local )
+                           : claimedForwardDestinations( ns, valid_local );
+                if ( use_plan && routed )
+                {
+                    if ( !_forward_plan.buildTransposed( _reverse_plan,
+                                                         dests ) )
+                        valid_local = 0;
+                }
+                else if ( use_plan )
                     _forward_plan.build( dests );
                 else
                     forward.emplace( _comm, dests );
