@@ -161,7 +161,12 @@ spans more than one node. Tiers, the installed-path runners and CI:
   scalability refinement that is not a correctness issue), add it to the task's
   progress log and record it in [Optimizations.md](Optimizations.md) with a
   reference to the task where it was observed. When an optimization is
-  implemented, remove it from `Optimizations.md`.
+  implemented and kept, remove it from `Optimizations.md`. If it is
+  implemented but rejected because it gave no speedup, remove it from
+  `Optimizations.md` and add it to `Optimizations_rejected.md` (create the file
+  if it does not exist), with the task where it was tried and the measurement
+  that rejected it. Check `Optimizations_rejected.md` before proposing or
+  implementing an optimization, so the same one is not tried twice.
 - **Record known issues.** Known defects deferred to a later session are
   tracked in [Known_issues.md](Known_issues.md). When a test failure or bug is
   confirmed but not fixed this session, add it to the task's progress log and
