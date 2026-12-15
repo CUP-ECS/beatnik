@@ -693,3 +693,97 @@ empty (`b6b0271` touches only `tasks/`).
 **Affects:** T4 — the gate is clear; it starts from the restored
 `p2pPairCountLocal`, adds `#include <limits>` for its NaN, and compares
 `p2p_pairs` against `## T3`'s series (job `f3r94tAANQvB`).
+
+## T4 (stopped: the bitwise velocity clause fails)
+
+**Commits:** `8a5c39c` (code, README, `Optimizations.md`,
+`ffo_diag_probe.flux`); the design-doc and log commit that carries this
+section.
+**Jobs:**
+- `f3r9LRrW1QuD` — `scripts/tuolumne/ffo_diag_probe.flux t4`, output
+  `/p/lustre5/stewartj/beatnik/ffo/diag/ffo_diag_probe.f3r9LRrW1QuD.log`.
+  rc 0, wall 169 s; commit `8a5c39c`, dirty 0, canopy `c5b448f`, `exe mtime`
+  13:02:30 (commit 12:45:18). Shows the count direction (16/16 requested rows
+  equal to T3), the sentinel direction (`t4_L5_np1_off`: `p2p_pairs=-1`,
+  `p2p_frac=nan` in all 4 rows), the time direction (`Off` 0.005 % of the
+  step) and the failure direction (`bogus=1` rc 1 naming `bogus`, the
+  accepted list naming `p2p_pair_count`).
+- `f3r9LRzaVVxB` — `scripts/tuolumne/t4_fmm_vs_direct.flux 1`, output
+  `beatnik_t4_fmm_vs_direct.f3r9LRzaVVxB.log` in the checkout root. **rc 1**:
+  42/43 checks; group 9's sentinels pass (`global_p2p_pair_count -1`, fraction
+  `nan`, particles 2562) and its bitwise velocity check fails: **2674 of 7686
+  components** differ between the `Off` solver and the production arm. Same
+  commit and `exe mtime`.
+
+**Decisions** (from the task prompt, not reopened):
+- `p2pPairCountLocal`'s last doc paragraph rewritten: the count runs only
+  under `FarFieldPairCount::EveryEvaluation`, every accuracy claim requests it
+  (an all-P2P solve matches `BRSolverDirect` to round-off), and `Off` reports
+  `-1` / quiet NaN.
+- The `ff_diag_pair_count` scope stays; the branch on `_params.p2p_pair_count`
+  is inside it, returning 0 under `Off` without calling `p2pPairCountLocal()`.
+  The branch is on `FmmParams`, so every rank takes it and the 9-element
+  `MPI_Allreduce` runs unchanged on all of them. The `global[4]` round-trip
+  throw and the fallback-breakdown publication are untouched.
+- Under `Off` the sentinels are published after the reduction in place of
+  `global[1]`; under `EveryEvaluation`, `global[1]` and the fraction as before.
+- `profile_bubble` sets the request on `cl.solver.fmm` in `main` after
+  `parseCommandLine` (`:520`); no CLI option; README CLI column "none
+  (Beatnik adapter only)".
+- Requests only where diagnostics are read: FmmScan's arm `FmmParams`
+  (`:819`), not its softening probe; Milestone0Fmm's `makeFmmParams`
+  (claim A's solver and claim B's final-state probe; `Milestone0FmmL4.cpp`
+  includes the file), its doc comment rewritten, `makeParams` unchanged.
+- The FmmVsDirect check is group 9, np 1 only, exact `==` per component on
+  host mirrors against the production arm's `u_fmm`.
+
+**Per-reader NaN check** (by reading):
+- FmmVsDirect: every bound is a plain `<` on `p2p_fraction`
+  (`:771`, `:857`, `:858`, `:900`, `:964`): fails on NaN. The skew note
+  (`:1121`) prints only.
+- Milestone0Fmm (and L4): claim A `p.p2p_fraction < kP2PFractionBound`
+  (`:1525`), claim B `claim_b_p2p_fraction < kP2PFractionBound` (`:2007`):
+  fail on NaN. `p2p_lo`/`p2p_hi` (`:1746-1749`) feed a note only.
+- FmmScan: no bound on the fraction (printed, `:614`). Its one check,
+  `CHECK_EQ` of the gradient and potential evaluations' `global_p2p_pair_count`
+  (`:868`), would pass at `-1 == -1` under `Off`; it is a same-tree
+  consistency check, not a bound, and the arm requests the count.
+- FmmKeyDemand, FmmCost, `profile_bubble`: print only. The reducer counts
+  `p2p_pairs=-1` as sentinels and takes `p2p_frac=nan` as a value (median
+  `nan`); the count check passes 4/4 on the `Off` run. No reducer change.
+
+**Install.** One `spack install` of the dev env after `8a5c39c`, with
+`HIPCC_*_FLAGS_APPEND` unset and the probe, FmmVsDirect and `profile_bubble`
+`.cpp` touched; `flux jobs` showed one pending job of this user
+(`f3r8wSBXsgZM`, canopy-dev, env `tuolumne_trilinos`), not reading the dev
+env. beatnik 17 min 04 s, binaries 13:02:30. The build log has 85 warnings,
+all in Kokkos' `Kokkos_HIP_KernelLaunch.hpp`, none in a changed file.
+
+**Measured** — medians over steps 40/80/120, ms per evaluation, share as
+`3 × phase / step_wall`:
+
+| Run | step_wall T3 / T4 | `ff_diagnostics` T3 | `ff_diagnostics` T4 | `ff_diag_pair_count` T3 | `ff_diag_pair_count` T4 |
+|---|---|---|---|---|---|
+| L4 np 1 | 87.79 / 79.38 | 0.493 | 0.486 (1.84 %) | 0.489 | 0.482 |
+| L5 np 1 | 360.65 / 367.02 | 4.913 | 5.124 (4.19 %) | 4.906 | 5.117 |
+| L4 np 4 | 85.76 / 92.70 | 0.211 | 0.240 (0.78 %) | 0.160 | 0.165 |
+| L5 np 4 | 194.92 / 196.24 | 1.087 | 1.153 (1.76 %) | 0.972 | 0.999 |
+| L5 np 1 `Off` | — / 354.97 | — | **0.00602 (0.005 %)** | — | 0.00056 |
+
+`p2p_pairs` in the four requested runs equals `## T3`'s series in all 16
+rows (step 1 included), with `particles` and `m2l_pairs` equal too. The
+`Off` clause of the criterion is met: 0.005 % against the 1 % bound.
+
+**Why it stops.** Group 9's exact comparison fails: 2674 of 7686 components
+differ (the magnitude is not printed). Under `Off` the only code that
+changes is a `const` host read after the solve, so the request is not a
+plausible cause; the likelier one is that two separate FMM solves on the same
+state are not bit-reproducible, which this file's own header already records
+(two runs differ by 1.15e-15 of field RMS at np 1, "localized to the solve").
+Telling the two apart needs a control (two `EveryEvaluation` solvers compared
+the same way) and so a second install, outside the one-install budget; a
+tolerance in place of `==` would change what **DONE** means. T4 is not DONE;
+the decision is the user's.
+
+**Affects:** T4 — needs a decision on group 9's velocity clause;
+ff-adapter-comm T2 — still waits on T4.

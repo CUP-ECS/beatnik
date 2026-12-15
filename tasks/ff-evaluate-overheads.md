@@ -646,18 +646,28 @@ include and `p2pPairCountLocal` (log `## T3`).
   `p2pPairCountLocal()` and contribute 0 to its `local[]` slot; after the
   reduction publish `global_p2p_pair_count = -1` and `p2p_pair_fraction =
   std::numeric_limits<double>::quiet_NaN()`. The `MPI_Allreduce` is
-  unchanged. The two declarations (`:289-298`) document the sentinels.
+  unchanged. The two declarations (`:290-306`) document the sentinels. Add
+  `#include <limits>` to the alphabetical block (`:182-190`): T3 removed it.
 - Each reader sets `p2p_pair_count = FarFieldPairCount::EveryEvaluation` on
-  the `FmmParams` it builds: `profile_bubble.cpp`, `Beatnik_Probe_FmmCost.cpp`
-  (`:520-528`), `Beatnik_Probe_FmmKeyDemand.cpp` (`:319-329`),
-  `Beatnik_Test_FmmScan.cpp`, `Beatnik_Test_Milestone0Fmm.cpp`
-  (`makeFmmParams`, `:1081-1090`; `Milestone0FmmL4.cpp` shares it — confirm
-  by reading), `Beatnik_Test_FmmVsDirect.cpp` (`makeFmmParams`, `:466`).
+  the `FmmParams` it builds: `profile_bubble.cpp` (`main`, `:520`),
+  `Beatnik_Probe_FmmCost.cpp` (`makeParams`, `:549`),
+  `Beatnik_Probe_FmmKeyDemand.cpp` (`makeFmmParams`, `:313-337`),
+  `Beatnik_Test_FmmScan.cpp` (the arm's `FmmParams`, `:819`),
+  `Beatnik_Test_Milestone0Fmm.cpp` (`makeFmmParams`, `:1081-1095`;
+  `Milestone0FmmL4.cpp` includes that file), `Beatnik_Test_FmmVsDirect.cpp`
+  (`makeFmmParams`, `:470-484`).
   Re-run the reader `grep` from Current state first; a new hit is a reader.
 - `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp`: one added check: a solver
   built with `Off` reports `global_p2p_pair_count == -1` and a NaN
   `p2p_pair_fraction` after one evaluation, and its velocities equal the
   `EveryEvaluation` solver's bit for bit.
+- `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`: the probe key
+  `p2p_pair_count=<0|1>`, default `1`, any other value throwing with the
+  key named; listed in the header doc and the accepted list, and echoed in
+  the `[fmmcost] header` line.
+- `scripts/tuolumne/ffo_diag_probe.flux`: one more launch, level 5, np 1,
+  `p2p_pair_count=0`, `run=<label>_L5_np1_off`, between the four runs and
+  the `bogus=1` launch; the header comment describes it.
 - README: a `p2p_pair_count` row in the FMM tunables table.
 - `Optimizations.md`: delete the diagnostics-phase entry.
 
