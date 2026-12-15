@@ -696,3 +696,80 @@ updated to T3's pairs.
   np 1 step-wall direction flipped between T2 and T3 (+0.9 % → −7.2 %), and
   the np 4 forward wait's arm order flipped too; both are for V1's SMS pairs
   to settle, not to read from these single pairs.
+
+## T3 review
+
+**Verdict:** Passed
+**Reviewed:** `265b6cb^..2ba2eca` (code and comments); `5f7005b` (doc, log,
+`Optimizations.md`) read for the claims.
+`git diff 2ba2eca..HEAD -- src tests examples CMakeLists.txt cmake scripts/tuolumne`
+is empty, so by the Conventions' last row the installed binaries and the
+implementing session's job outputs stand. No install and no job.
+**Evidence:** implementing session's jobs, outputs read in full; each echoes
+`commit = 2ba2eca…` (canopy `c5b448f`), exe mtime 14:50:30; all three queued
+7 min 23 s behind a full `pdebug`:
+- `f3rABeaSN4bh` — `scripts/tuolumne/ff_adapter_comm_check.flux`,
+  `beatnik_ffac_check.f3rABeaSN4bh.log`; `COMPLETED`, rc 0, run 1.9 min.
+  `Beatnik_Test_FarFieldCommPlan` and `Beatnik_Test_FmmVsDirect` `PASS` at
+  ranks 1–6 (5 and 6 on two nodes), `SUMMARY: PASS (6/6)` for both,
+  `exit rc=0`; 21 plan-test rank lines, 15 at `106/106` and 6 at `114/114`
+  (each launch's last rank, which alone runs case 7), every launch under
+  `flux run -t 3m` with `nths 1`. Passing direction is case 6 (route equals the
+  destinations; `buildTransposed` gives `build()`'s neighbour order, counts and
+  migrated positions). Failure direction is case 7, read in the source: on the
+  last rank only, a moved destination and then a destination of `comm_size`
+  each make `buildTransposed` return `false` without throwing, and `migrate()`
+  then throws `std::logic_error`; the other ranks never call it, so at ranks
+  2–6 a collective inside it would have hung past the timeout. Every rank holds
+  at least 20 elements, so case 7's fallback index is in bounds.
+- `f3rABeipe12o` — `canopy_profiling_baseline.flux`,
+  `beatnik_cpb_ffac_t3hip.f3rABeipe12o.log`; `COMPLETED`, rc 0, run 2.2 min.
+  `f3rABerya3vo` — same script, `beatnik_cpb_ffac_t3ser.f3rABerya3vo.log`;
+  `COMPLETED`, rc 0, run 3.3 min; every SERIAL `command:` line carries
+  `--env=OMP_NUM_THREADS=1` and mpibind prints `nths  1` for all 10 tasks. All
+  eight launches print `[cpb] LAUNCH … wall=`; every `[fmmcost] header`
+  carries the Conventions knob string and the arm's `persistent_comm_plan`.
+  `fmm_profile_reduce.py --format probe --states` passes the count check on
+  9/9/9/9 and 5/5/5/5 `[cost]` rows, 0 excluded, 0 sentinels.
+- Recomputed independently from the `[cost]` and `[acc]` rows: `[acc]`
+  (`time`, `acc_rel`, `acc_relative`, `acc_max_abs`, `acc_scale`,
+  `acc_nonfinite`) is identical between the arms at all 9 HIP and 5 SERIAL
+  states of each rank count, and identical to T2's logs at all 36 and 20
+  (run, state) pairs. Four-phase sum per evaluation, `=1` vs `=0`: HIP np 1
+  0.319 vs 0.527 ms, HIP np 4 0.693 vs 3.562 ms, SERIAL np 1 0.273 vs 0.453 ms,
+  SERIAL np 4 0.222 vs 0.904 ms, lower in all four; at HIP L4 np 4 the summed
+  difference is 1721.2 ms, 8.40 % of the `=0` step wall (threshold 0.6 %). The
+  `=1` HIP np 4 `ff_fwd_distribute` is 0.149 ms per evaluation, 89.6 ms over
+  the run. Every number in `## T3`'s table, criterion paragraph and cross-job
+  paragraph matches.
+- `grep -n "_forward_plan.build(" src/Beatnik_FarFieldInterface.hpp` hits only
+  `:1660`, the `else if ( use_plan )` branch of the claims path.
+
+Read against the task and the Conventions: the call site zeroes
+`valid_local` on a `false` before the unchanged `MPI_LAND`, so a mismatch on
+any rank sends every rank to `setup()` and no rank calls
+`_forward_plan.migrate` on an unbuilt plan. `buildTransposed` marks the plan
+unbuilt on entry, makes no MPI call, and returns `false` on a self, unbuilt or
+differently sized `reverse`, an invalid destination, or any per-rank count
+mismatch. The global consistency argument in `## T3` holds because every
+rank's `_reverse_plan` comes from the same collective reverse build. `build()`
+is `countExports` + `MPI_Alltoall` + `finishBuild` with its kernels moved
+verbatim. Every kernel is on `RangePolicy<ExecutionSpace>` and captures only
+locals. `MPI_` in the header is still the `Alltoall`, `Isend`/`Irecv` and one
+`Waitall`, with no barrier or `MPI_ANY_SOURCE`. No Canopy name appears. Every
+touched file is in **Fill in** or follows from it: the `Beatnik_Params.hpp`
+comment and README row are the Conventions' "Keep README.md in sync". The
+diff adds no history wording, TODO or `#if 0`. `countExports` and
+`finishBuild` each have two callers, so nothing is left dead. The prompt file
+`tasks/ff-adapter-comm_T3.md` is gone. The four candidates from
+`review_checks.py` are K4 host-device copies: the plan's per-build count and
+slot copies, which T2 already had, and test-side mirrors. All are dismissed.
+
+1. [nit] `tasks/ff-adapter-comm.md`, T3 **Fill in** — it declares `void
+   buildTransposed(…)` while the same paragraph and the code return `bool`.
+   `## T3` **Signatures added** and the design's "Current state" both give
+   `bool`, so no session is misled. Accepted with no change.
+
+**Affects:** none — V1j is ready for `write-prompt`; `## T3`'s **Affects:**
+(V1j / V1 compare against the transposed forward build from beatnik
+`2ba2eca`, canopy `c5b448f`) stands.
