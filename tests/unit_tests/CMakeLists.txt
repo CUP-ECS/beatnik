@@ -80,6 +80,14 @@ set(BEATNIK_UNIT_TEST_SOURCES
   # BEATNIK_UNIT_RANKS=4. Writes to BEATNIK_TEST_SCRATCH, which must name a
   # parallel filesystem: the checkpoints go through MPI-IO.
   Beatnik_Test_Restart.cpp
+  # The far-field adapter's persistent communication plan
+  # (Beatnik_FarFieldCommPlan.hpp) against Cabana's distributor and migrate:
+  # neighbour order, stable steering, reuse across grow/shrink/grow, an empty
+  # rank, and two failure directions (an invalid destination makes every rank
+  # throw; a size mismatch throws). Runs on Kokkos::Serial/HostSpace and on the
+  # default space in one binary. ITS RANK SWEEP (1-6) IS
+  # scripts/tuolumne/ff_adapter_comm_check.flux. Writes no files.
+  Beatnik_Test_FarFieldCommPlan.cpp
   )
 
 # The registered ctest entry runs at ONE rank; the rank sweep is the

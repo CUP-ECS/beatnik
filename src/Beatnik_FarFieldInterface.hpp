@@ -138,8 +138,10 @@
  * It is the **tag-reverse handshake** proven on `origin/develop-canopy`
  * (`src/FmmBRSolver.hpp:198-296` and `:325-480` on that branch, verified at 1
  * and 4 ranks): a tag travels with each particle through every Canopy
- * migration, and a `Cabana::Distributor` built from the tags currently held
- * routes fresh data in and results out.
+ * migration, and a communication plan built from the tags currently held
+ * routes fresh data in and results out: Beatnik's `FarFieldCommPlan`
+ * (`Beatnik_FarFieldCommPlan.hpp`) under `FmmParams::persistent_comm_plan`,
+ * else a `Cabana::Distributor`.
  *
  * It is simpler here than there. Under `SourceQuadrature::Vertex` the sources
  * are exactly the owned vertices in owned order, and the targets are the same
@@ -163,6 +165,7 @@
 #define BEATNIK_FARFIELDINTERFACE_HPP
 
 #include <Beatnik_Config.hpp>
+#include <Beatnik_FarFieldCommPlan.hpp>
 #include <Beatnik_Params.hpp>
 #include <Beatnik_Types.hpp>
 #include <Profiling.hpp>
@@ -183,6 +186,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -534,6 +538,10 @@ class FarFieldSolver
     FarFieldSolver( MPI_Comm comm, const FmmParams& params )
         : _comm( comm )
         , _params( params )
+#ifdef BEATNIK_ENABLE_CANOPY
+        , _forward_plan( comm )
+        , _reverse_plan( comm )
+#endif
     {
         MPI_Comm_rank( _comm, &_rank );
 #ifdef BEATNIK_ENABLE_CANOPY
@@ -1248,26 +1256,28 @@ class FarFieldSolver
      * @brief Route this evaluation's fresh tuples into Canopy's ordering.
      *
      * Step 3 of the round trip, the reuse branch, and the five-step
-     * tag-reverse handshake from `origin/develop-canopy`'s
-     * `FmmBRSolver::buildForwardDistributor` (`src/FmmBRSolver.hpp:198-296` on
-     * that branch), reduced from a 2-D grid index to one integer:
+     * tag-reverse handshake from `origin/develop-canopy`'s `FmmBRSolver`
+     * (`src/FmmBRSolver.hpp:198-296` on that branch), reduced from a 2-D grid
+     * index to one integer:
      *
      *   1. on every rank, for each tuple Canopy currently holds, pack a claim
      *      `(owned_index, my_rank)` destined for `tag.origin_rank`;
      *   2. migrate the claims back to the ranks that own those indices;
      *   3. fill `owned_index -> canopy_rank` from the claims received;
-     *   4. read one destination rank per mesh-ordered row out of that map;
-     *   5. build the forward `Distributor` from those destinations.
+     *   4. read one destination rank per mesh-ordered row out of that map,
+     *      which is the forward migrate's destination View; the caller builds
+     *      the forward plan or `Cabana::Distributor` from it.
      *
      * The route under `FmmParams::forward_route_from_reverse` off. On, the
-     * destinations come from `routedForwardDistributor` instead, and are the
-     * same ones.
+     * destinations come from `routedForwardDestinations` instead, and are the
+     * same ones. The claims migrate itself is always a
+     * `Cabana::Distributor`, whatever `FmmParams::persistent_comm_plan` says.
      *
      * **It also validates**, because Beatnik's source set is not fixed the way
      * develop-canopy's grid was: refinement, coarsening and mesh load
      * balancing all change how many owned vertices a rank has and what a given
      * index means. A stale map does not fail loudly — an unclaimed row gets
-     * `-1`, which `Cabana::Distributor` reads as "drop this element", so the
+     * `-1`, which both routes read as "drop this element", so the
      * source would silently vanish from the sum. The out-parameter therefore
      * reports whether every row was claimed exactly once and no claim was out
      * of range; the caller reduces that over the communicator and falls back
@@ -1275,9 +1285,10 @@ class FarFieldSolver
      *
      * @param ns Owned source count for **this** evaluation.
      * @param[out] valid_local 1 if this rank's map is complete, else 0.
+     * @return One destination rank per owned row, `-1` for an unclaimed row.
      */
-    Cabana::Distributor<MemorySpace>
-    buildForwardDistributor( int ns, int& valid_local )
+    Kokkos::View<int*, MemorySpace>
+    claimedForwardDestinations( int ns, int& valid_local )
     {
         using claim_member_types = Cabana::MemberTypes<int[2]>;
         using claim_aosoa = Cabana::AoSoA<claim_member_types, MemorySpace>;
@@ -1348,18 +1359,18 @@ class FarFieldSolver
                           ? 1
                           : 0;
 
-        return Cabana::Distributor<MemorySpace>( _comm, dest_ranks );
+        return dest_ranks;
     }
 
     /**
-     * @brief The forward distributor from the route the last reverse migrate
+     * @brief The forward destinations from the route the last reverse migrate
      *        recorded (`FmmParams::forward_route_from_reverse`).
      *
      * `recordForwardRoute` wrote, for every owned row, the rank its tuple
      * came back from. Canopy's tuples do not move between the end of that
      * evaluation and this forward migrate, so that rank still holds the
      * tuple, and it is the rank the claims handshake of
-     * `buildForwardDistributor` would name. The record is valid exactly when
+     * `claimedForwardDestinations` would name. The record is valid exactly when
      * the claims would validate:
      *   - the last evaluation completed and returned each of its rows once
      *     (checked when it was recorded); and
@@ -1367,16 +1378,18 @@ class FarFieldSolver
      *     each of this evaluation's rows.
      *
      * The record is consumed here and re-recorded at the end of this
-     * evaluation. Construction is collective, so a rank whose record is
-     * invalid still builds a distributor, one that exports nothing, and
-     * reports 0 for the caller's `MPI_LAND`, as `buildForwardDistributor`
-     * does.
+     * evaluation. Building the plan or distributor from the result is
+     * collective, so a rank whose record is invalid still returns
+     * destinations, `ns` entries of `-1` that export nothing, and reports 0
+     * for the caller's `MPI_LAND`, as `claimedForwardDestinations` does.
      *
      * @param ns Owned source count for **this** evaluation.
      * @param[out] valid_local 1 if this rank's record is valid, else 0.
+     * @return One destination rank per owned row: the record itself when it
+     *         is valid, else a fresh View of `-1`.
      */
-    Cabana::Distributor<MemorySpace>
-    routedForwardDistributor( int ns, int& valid_local )
+    Kokkos::View<int*, MemorySpace>
+    routedForwardDestinations( int ns, int& valid_local )
     {
         valid_local = ( _route_valid &&
                         static_cast<int>( _route_dests.extent( 0 ) ) == ns )
@@ -1384,29 +1397,34 @@ class FarFieldSolver
                           : 0;
         _route_valid = false;
         if ( valid_local )
-            return Cabana::Distributor<MemorySpace>( _comm, _route_dests );
+            return _route_dests;
 
         Kokkos::View<int*, MemorySpace> none(
             "beatnik_far_field_forward_dests", ns );
         Kokkos::deep_copy( none, -1 );
-        return Cabana::Distributor<MemorySpace>( _comm, none );
+        return none;
     }
 
     /**
      * @brief Record, for every owned row, the rank its tuple came back from.
      *
-     * `Cabana::migrate` places its imports in contiguous blocks, one per
-     * neighbour in the distributor's neighbour order, the block from
-     * `neighborRank( n )` holding `numImport( n )` tuples. A returned tuple's
-     * position therefore names the rank that held it in Canopy's
-     * decomposition, and its tag names the row.
+     * `Cabana::migrate` and `FarFieldCommPlan::migrate` both place their
+     * imports in contiguous blocks, one per neighbour in the plan's neighbour
+     * order, the block from `neighborRank( n )` holding `numImport( n )`
+     * tuples. A returned tuple's position therefore names the rank that held
+     * it in Canopy's decomposition, and its tag names the row.
+     *
+     * @tparam Plan `Cabana::Distributor<MemorySpace>` or
+     *         `FarFieldCommPlan<ExecutionSpace, MemorySpace>`: the reverse
+     *         migrate's plan, read through the accessors the two share.
      *
      * @return Whether the record is complete: one returned tuple per owned
      *         row, every row filled. The caller keeps it only if the whole
      *         evaluation then completes.
      */
-    bool recordForwardRoute( const Cabana::Distributor<MemorySpace>& reverse,
-                             const aosoa_type& returned, int ns )
+    template <class Plan>
+    bool recordForwardRoute( const Plan& reverse, const aosoa_type& returned,
+                             int ns )
     {
         const int num_neighbors = reverse.numNeighbor();
         Kokkos::View<int*, Kokkos::HostSpace> end_host(
@@ -1607,31 +1625,50 @@ class FarFieldSolver
         BEATNIK_PROFILING_WAIT( Profiling::TIMER_FF_FWD_WAIT, _comm );
 
         // Step 3: route it into Canopy's ordering, then maintain the tree.
+        // Under `persistent_comm_plan` the forward plan is rebuilt in place
+        // and migrates straight into `_canopy_particles`, reusing its
+        // storage: Canopy keeps no copy of that storage between calls (it
+        // permutes in place and, on a migrate, rebinds the handle it is
+        // given). Otherwise a fresh `Cabana::Distributor` and AoSoA.
+        const bool use_plan = _params.persistent_comm_plan;
         int reuse = _first_call ? 0 : 1;
         if ( reuse )
         {
             int valid_local = 0;
             int valid_global = 0;
-            auto forward = [&] {
+            std::optional<Cabana::Distributor<MemorySpace>> forward;
+            {
                 BEATNIK_SCOPED_TIMER_DETAILED(
                     Profiling::TIMER_FF_FWD_DISTRIBUTE );
-                auto distributor =
+                const auto dests =
                     _params.forward_route_from_reverse
-                        ? routedForwardDistributor( ns, valid_local )
-                        : buildForwardDistributor( ns, valid_local );
+                        ? routedForwardDestinations( ns, valid_local )
+                        : claimedForwardDestinations( ns, valid_local );
+                if ( use_plan )
+                    _forward_plan.build( dests );
+                else
+                    forward.emplace( _comm, dests );
                 MPI_Allreduce( &valid_local, &valid_global, 1, MPI_INT,
                                MPI_LAND, _comm );
-                return distributor;
-            }();
+            }
             if ( valid_global )
             {
                 {
                     BEATNIK_SCOPED_TIMER_DETAILED(
                         Profiling::TIMER_FF_FWD_MIGRATE );
-                    aosoa_type migrated( "beatnik_far_field_canopy_particles",
-                                         forward.totalNumImport() );
-                    Cabana::migrate( forward, _mesh_particles, migrated );
-                    _canopy_particles = migrated;
+                    if ( use_plan )
+                    {
+                        _forward_plan.migrate( _mesh_particles,
+                                               _canopy_particles );
+                    }
+                    else
+                    {
+                        aosoa_type migrated(
+                            "beatnik_far_field_canopy_particles",
+                            forward->totalNumImport() );
+                        Cabana::migrate( *forward, _mesh_particles, migrated );
+                        _canopy_particles = migrated;
+                    }
                 }
                 BEATNIK_SCOPED_TIMER_DETAILED( Profiling::TIMER_FF_MAINTAIN );
                 _diagnostics.maintenance =
@@ -1728,13 +1765,31 @@ class FarFieldSolver
         // tag.owned_index. The wait (level 2 only) absorbs the imbalance of
         // the solve and contraction, so the reverse distribute times the
         // distributor alone.
+        // Under `persistent_comm_plan` the origin-rank View and the returned
+        // AoSoA are members, grown on demand, and the reverse plan is rebuilt
+        // in place; otherwise all three are fresh.
         BEATNIK_PROFILING_WAIT( Profiling::TIMER_FF_REV_WAIT, _comm );
-        Cabana::Distributor<MemorySpace> reverse = [&] {
+        std::optional<Cabana::Distributor<MemorySpace>> reverse;
+        {
             BEATNIK_SCOPED_TIMER_DETAILED( Profiling::TIMER_FF_REV_DISTRIBUTE );
-            Kokkos::View<int*, MemorySpace> origin_ranks(
-                Kokkos::ViewAllocateWithoutInitializing(
-                    "beatnik_far_field_origin_ranks" ),
-                num_local );
+            Kokkos::View<int*, MemorySpace> origin_ranks;
+            if ( use_plan )
+            {
+                if ( static_cast<int>( _origin_ranks.extent( 0 ) ) < num_local )
+                    _origin_ranks = Kokkos::View<int*, MemorySpace>(
+                        Kokkos::ViewAllocateWithoutInitializing(
+                            "beatnik_far_field_origin_ranks" ),
+                        num_local );
+                origin_ranks = Kokkos::subview(
+                    _origin_ranks, std::make_pair( 0, num_local ) );
+            }
+            else
+            {
+                origin_ranks = Kokkos::View<int*, MemorySpace>(
+                    Kokkos::ViewAllocateWithoutInitializing(
+                        "beatnik_far_field_origin_ranks" ),
+                    num_local );
+            }
             auto tag =
                 Cabana::slice<FarFieldMember::Tag>( _canopy_particles );
             Kokkos::parallel_for(
@@ -1744,14 +1799,22 @@ class FarFieldSolver
                     origin_ranks( p ) = tag( p, FarFieldMember::OriginRank );
                 } );
             Kokkos::fence();
-            return Cabana::Distributor<MemorySpace>( _comm, origin_ranks );
-        }();
+            if ( use_plan )
+                _reverse_plan.build( origin_ranks );
+            else
+                reverse.emplace( _comm, origin_ranks );
+        }
 
         aosoa_type returned = [&] {
             BEATNIK_SCOPED_TIMER_DETAILED( Profiling::TIMER_FF_REV_MIGRATE );
+            if ( use_plan )
+            {
+                _reverse_plan.migrate( _canopy_particles, _returned_particles );
+                return _returned_particles;
+            }
             aosoa_type r( "beatnik_far_field_returned",
-                          reverse.totalNumImport() );
-            Cabana::migrate( reverse, _canopy_particles, r );
+                          reverse->totalNumImport() );
+            Cabana::migrate( *reverse, _canopy_particles, r );
             return r;
         }();
 
@@ -1802,7 +1865,8 @@ class FarFieldSolver
             Kokkos::fence();
             if ( _params.forward_route_from_reverse )
                 route_recorded =
-                    recordForwardRoute( reverse, returned, ns ) &&
+                    ( use_plan ? recordForwardRoute( _reverse_plan, returned, ns )
+                           : recordForwardRoute( *reverse, returned, ns ) ) &&
                     scatter_bad == 0;
         }
 
@@ -1974,14 +2038,25 @@ class FarFieldSolver
     /// survives that and lets the pair above be routed into it.
     aosoa_type _canopy_particles{ "beatnik_far_field_canopy_particles", 0 };
 
+    /// Under `FmmParams::persistent_comm_plan`: the forward plan (mesh rows
+    /// to Canopy's ranks) and the reverse plan (back to each tuple's origin
+    /// rank), each rebuilt in place at every evaluation, and the reverse
+    /// migrate's destination and the reverse plan's destination View, grown
+    /// on demand and never shrunk. Constructed from the solver's
+    /// communicator, which each plan duplicates once.
+    FarFieldCommPlan<ExecutionSpace, MemorySpace> _forward_plan;
+    FarFieldCommPlan<ExecutionSpace, MemorySpace> _reverse_plan;
+    aosoa_type _returned_particles{ "beatnik_far_field_returned", 0 };
+    Kokkos::View<int*, MemorySpace> _origin_ranks;
+
     /// Set until the first successful `setup()`. After that the reuse branch
-    /// applies, subject to the forward distributor's own validation.
+    /// applies, subject to the forward destinations' own validation.
     bool _first_call = true;
 
     /// Under `FmmParams::forward_route_from_reverse`: the rank on which Canopy
     /// holds each owned row's tuple, recorded from the last reverse migrate
     /// by `recordForwardRoute`, and whether that record is usable. Cleared
-    /// by `routedForwardDistributor` and set again only by an evaluation
+    /// by `routedForwardDestinations` and set again only by an evaluation
     /// that completes.
     Kokkos::View<int*, MemorySpace> _route_dests;
     bool _route_valid = false;

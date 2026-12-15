@@ -26,8 +26,10 @@ set(HEADERS_PUBLIC
   Beatnik_IOInterface.hpp        # Tessera HDF5: checkpoint read/write
   Beatnik_FarFieldInterface.hpp  # Canopy: FMM far-field kernel sums
 
-  # Distributed-memory communication points.
+  # Distributed-memory communication points, and the far-field adapter's
+  # persistent element-to-rank plan (names no Canopy type).
   Beatnik_Communication.hpp
+  Beatnik_FarFieldCommPlan.hpp
 
   # Discrete differential geometry and the solution state.
   Beatnik_MeshGeometry.hpp

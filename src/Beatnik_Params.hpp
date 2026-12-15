@@ -574,6 +574,24 @@ struct FmmParams
     /// canopy_profiling O6's same-job comparison.
     bool forward_route_from_reverse = true;
 
+    /// Move the adapter's tuples with Beatnik's persistent communication
+    /// plan (`Beatnik_FarFieldCommPlan.hpp`). Beatnik's adapter only; there is
+    /// no Canopy counterpart, no CLI option and no Python counterpart.
+    ///
+    /// On, the forward migrate (whichever route above supplied its
+    /// destinations) and the reverse distribute and migrate use two plans the
+    /// solver keeps for its life: each keeps its duplicated communicator, its
+    /// buffers and its migrate destination across evaluations, runs its
+    /// kernels on Beatnik's execution space, and exchanges counts with one
+    /// `MPI_Alltoall`. Off, every evaluation builds a `Cabana::Distributor`
+    /// per direction and migrates with `Cabana::migrate`. The plan orders a
+    /// neighbour's tuples by ascending source index and its neighbours self
+    /// first, then by ascending rank, where Cabana's order can differ; the
+    /// probe's `[acc]` comparison between the two is what checks that this
+    /// reaches no velocity. It exists as a switch for ff-adapter-comm's
+    /// same-job comparison.
+    bool persistent_comm_plan = true;
+
     /// Compute the global near-field (P2P) pair count at every evaluation.
     /// Beatnik's adapter only; there is no Canopy counterpart, no CLI option
     /// and no Python counterpart.
