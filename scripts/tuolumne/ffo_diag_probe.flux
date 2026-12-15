@@ -21,8 +21,13 @@
 # Beatnik_Probe_FmmCost on HIP, FMM-driven, 120 steps with a [cost] row every
 # 40, at (level 4, np 1), (level 5, np 1), (level 4, np 4) and (level 5, np 4),
 # with ncrit=8 order=3 mac_theta=0.3 m2l_op_count_cap=65536 passed
-# explicitly, then one `bogus=1` launch that must exit non-zero naming
-# `bogus` (the probe rejects unknown keys rather than ignoring them).
+# explicitly. Those four runs request the near-field pair count (the probe's
+# default, p2p_pair_count=1). Then one run at (level 5, np 1) with
+# p2p_pair_count=0, run=<label>_L5_np1_off: the pair count left Off, so its
+# [cost] rows report p2p_pairs=-1 and p2p_frac=nan and its ff_diagnostics is
+# the phase as production pays it. Last, one `bogus=1` launch that must exit
+# non-zero naming `bogus` (the probe rejects unknown keys rather than
+# ignoring them).
 #
 # Each [cost] row carries ff_diagnostics and its sub-phases ff_diag_read,
 # ff_diag_pair_count and ff_diag_reduce, plus the integer p2p_pairs.
@@ -120,6 +125,15 @@ for _cfg in "4 1" "5 1" "4 4" "5 4"; do
         || { echo "[ffd] FAIL: ${_run}" >&2; _rc=1; }
     echo "[ffd] LAUNCH ${_run} wall=$(( $(date +%s) - _t0 ))s"
 done
+
+# The pair count left Off: the phase as production pays it, and the sentinels.
+_run="${LABEL}_L5_np1_off"
+echo "[ffd] === ${_run} ==="
+_t0="$(date +%s)"
+# shellcheck disable=SC2086
+launch 1 5 120 40 ${KNOBS} p2p_pair_count=0 "run=${_run}" \
+    || { echo "[ffd] FAIL: ${_run}" >&2; _rc=1; }
+echo "[ffd] LAUNCH ${_run} wall=$(( $(date +%s) - _t0 ))s"
 
 # The failure direction: an unknown key must stop the probe, naming itself.
 echo "[ffd] === ${LABEL}_bogus (must exit non-zero naming bogus) ==="

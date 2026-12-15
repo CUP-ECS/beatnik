@@ -515,6 +515,10 @@ int main( int argc, char* argv[] )
             Beatnik::Example::applyTightRemeshDefaults(
                 cl.solver.remesh_tight );
             Beatnik::Example::parseCommandLine( argc, argv, cl );
+            // The `end` record reports `p2p_frac`, so the near-field pair
+            // count is requested; no CLI option sets it.
+            cl.solver.fmm.p2p_pair_count =
+                Beatnik::FarFieldPairCount::EveryEvaluation;
 
             if ( cl.help )
             {

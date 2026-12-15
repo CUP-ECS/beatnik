@@ -573,6 +573,22 @@ struct FmmParams
     /// this moves cost, never a velocity. It exists as a switch for
     /// canopy_profiling O6's same-job comparison.
     bool forward_route_from_reverse = true;
+
+    /// Compute the global near-field (P2P) pair count at every evaluation.
+    /// Beatnik's adapter only; there is no Canopy counterpart, no CLI option
+    /// and no Python counterpart.
+    ///
+    /// Under `FarFieldPairCount::Off` the count is not computed, and after
+    /// every evaluation `FarFieldDiagnostics::global_p2p_pair_count` (global)
+    /// reports `-1` and `FarFieldDiagnostics::p2p_pair_fraction` (global) a
+    /// quiet NaN, so a reader that compares either against a bound without
+    /// requesting the count fails rather than passes. Under
+    /// `EveryEvaluation` both are the measured global values. The count is a
+    /// serial host pass, about 99.9 % of the adapter's diagnostics phase
+    /// (ff-evaluate-overheads T2), and the velocities are identical either
+    /// way. A caller that reads either field, such as every accuracy claim on
+    /// this path, sets `EveryEvaluation`.
+    FarFieldPairCount p2p_pair_count = FarFieldPairCount::Off;
 };
 
 //---------------------------------------------------------------------------//

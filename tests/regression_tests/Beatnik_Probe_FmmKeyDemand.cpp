@@ -322,10 +322,15 @@ Beatnik::SolverParams makeParams( int subdivisions,
 /// are not cap-driven (demand is never limited by this cap). A
 /// negative value means "absent". The caller rejects a negative `argv[2]`
 /// before reaching here, so the sentinel cannot be a user's value.
+///
+/// The near-field pair count is requested
+/// (`FarFieldPairCount::EveryEvaluation`) because every probed row reports
+/// `global_p2p_frac`.
 Beatnik::FmmParams makeFmmParams( int op_count_cap = -1 )
 {
     Beatnik::FmmParams f;
     f.ncrit = kNcrit;
+    f.p2p_pair_count = Beatnik::FarFieldPairCount::EveryEvaluation;
     if ( op_count_cap >= 0 )
         f.m2l_op_count_cap = op_count_cap;
     return f;

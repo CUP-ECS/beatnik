@@ -64,6 +64,14 @@
  *                           `FmmParams::forward_route_from_reverse`, default
  *                           the `FmmParams` default; a measurement passes it
  *                           explicitly (canopy_profiling O6)
+ *     p2p_pair_count=<0|1>  `FmmParams::p2p_pair_count`: 1 requests the
+ *                           near-field pair count
+ *                           (`FarFieldPairCount::EveryEvaluation`), 0 leaves
+ *                           it `Off`, so every `[cost]` row reports
+ *                           `p2p_pairs=-1` and `p2p_frac=nan` and the
+ *                           `ff_diag_pair_count` timer measures the phase
+ *                           without the count; default 1, because the probe
+ *                           reports both fields
  *     canopy_report=<0|1>   Canopy's own timing tables and diagnostic lines,
  *                           default 0 (off, through
  *                           `Canopy::Profiling::set_reporting`)
@@ -335,6 +343,9 @@ struct Options
     bool dense_key_classify = Beatnik::FmmParams{}.dense_key_classify;
     bool forward_route_from_reverse =
         Beatnik::FmmParams{}.forward_route_from_reverse;
+    /// Request the near-field pair count; default on, since the probe
+    /// reports `p2p_pairs` and `p2p_frac`.
+    bool p2p_pair_count = true;
     int canopy_report = 0;
     std::string run;
 };
@@ -453,6 +464,14 @@ Options parseOptions( int argc, char* argv[] )
                     "0 or 1" );
             o.forward_route_from_reverse = q != 0;
         }
+        else if ( key == "p2p_pair_count" )
+        {
+            const int q = parseInt( key, val );
+            if ( q != 0 && q != 1 )
+                throw std::invalid_argument(
+                    "Beatnik_Probe_FmmCost: p2p_pair_count must be 0 or 1" );
+            o.p2p_pair_count = q != 0;
+        }
         else if ( key == "canopy_report" )
         {
             o.canopy_report = parseInt( key, val );
@@ -475,7 +494,8 @@ Options parseOptions( int argc, char* argv[] )
                 "'. Accepted: ncrit, order, mac_theta, m2l_op_count_cap, "
                 "quantize_root_half_width, device_op_table_assembly, "
                 "indexed_comm_plan, dense_key_classify, "
-                "forward_route_from_reverse, canopy_report, run." );
+                "forward_route_from_reverse, p2p_pair_count, canopy_report, "
+                "run." );
     }
     if ( o.ncrit < 1 || o.m2l_op_count_cap < 0 || !( o.mac_theta > 0.0 ) )
         throw std::invalid_argument(
@@ -526,6 +546,9 @@ Beatnik::SolverParams makeParams( const Options& o )
     p.fmm.indexed_comm_plan = o.indexed_comm_plan;
     p.fmm.dense_key_classify = o.dense_key_classify;
     p.fmm.forward_route_from_reverse = o.forward_route_from_reverse;
+    p.fmm.p2p_pair_count = o.p2p_pair_count
+                               ? Beatnik::FarFieldPairCount::EveryEvaluation
+                               : Beatnik::FarFieldPairCount::Off;
 
     p.time.steps = o.steps;
     p.time.dt = 0.003;
@@ -758,7 +781,7 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
                      "quantize_root_half_width=%d "
                      "device_op_table_assembly=%d indexed_comm_plan=%d "
                      "dense_key_classify=%d forward_route_from_reverse=%d "
-                     "canopy_report=%d "
+                     "p2p_pair_count=%d canopy_report=%d "
                      "beatnik_ff_timers=%d canopy_timers=%d "
                      "canopy_profiling_level=%d canopy_hash=%s\n",
                      run.c_str(), opt.level, want_vertices, comm_size,
@@ -770,7 +793,7 @@ void runProbe( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
                      opt.indexed_comm_plan ? 1 : 0,
                      opt.dense_key_classify ? 1 : 0,
                      opt.forward_route_from_reverse ? 1 : 0,
-                     opt.canopy_report,
+                     opt.p2p_pair_count ? 1 : 0, opt.canopy_report,
                      kHaveFfTimers ? 1 : 0, kHaveCanopyTimers ? 1 : 0,
                      kCanopyLevel, canopy_hash.c_str() );
         std::fflush( stdout );

@@ -181,6 +181,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -288,13 +289,20 @@ struct FarFieldDiagnostics
 
     /// Global count of near-field (P2P) source-target pairs, computed by the
     /// adapter — Canopy reports no such counter. See
-    /// `FarFieldSolver::p2pPairCountLocal` for how and why.
+    /// `FarFieldSolver::p2pPairCountLocal` for how and why. Computed only
+    /// when `FmmParams::p2p_pair_count` is
+    /// `FarFieldPairCount::EveryEvaluation`; under `Off` every evaluation
+    /// reports the sentinel `-1`, which is not a count.
     long long global_p2p_pair_count = 0;
 
-    /// `global_p2p_pair_count` over the square of `global_particle_count`.
-    /// **A solve that is entirely P2P agrees with `BRSolverDirect` to
-    /// round-off at any order and reads as success**, so no accuracy figure
-    /// taken from this path is interpretable without this number beside it.
+    /// `global_p2p_pair_count` over the square of `global_particle_count`,
+    /// global and dimensionless. **A solve that is entirely P2P agrees with
+    /// `BRSolverDirect` to round-off at any order and reads as success**, so
+    /// no accuracy figure taken from this path is interpretable without this
+    /// number beside it. Under `FarFieldPairCount::Off` every evaluation
+    /// reports a quiet NaN, which fails every `<`, `<=`, `>` and `>=` bound
+    /// check, so a reader that did not request the count fails rather than
+    /// passes.
     double p2p_pair_fraction = 0.0;
 
     /// Global M2L pair count, reduced from `DownwardSweep`'s
@@ -1481,10 +1489,16 @@ class FarFieldSolver
      * one per near-field neighbour, several hundred thousand at icosphere
      * level 5 and `ncrit 8`.
      *
-     * It is computed on every evaluation rather than on request, because it
-     * is the number every accuracy claim on this path has to carry: a solve
-     * that is entirely P2P agrees with `BRSolverDirect` to round-off and
-     * reads as success.
+     * `evaluate` calls it only under `FarFieldPairCount::EveryEvaluation`
+     * (`FmmParams::p2p_pair_count`). Every accuracy claim on this path
+     * requests it, because it is the number such a claim has to carry: a
+     * solve that is entirely P2P agrees with `BRSolverDirect` to round-off
+     * and reads as success. Under `Off` the rank contributes 0 to the
+     * reduction and the adapter publishes the sentinels instead:
+     * `global_p2p_pair_count == -1` and a quiet-NaN `p2p_pair_fraction`.
+     *
+     * Rank-local: the return value is this rank's contribution, a count of
+     * pairs, and the global count is its sum over the communicator.
      */
     long long p2pPairCountLocal() const
     {
@@ -1824,10 +1838,18 @@ class FarFieldSolver
               _diagnostics.global_m2l_fallback_pairs_count_cap >= 0 &&
               _diagnostics.global_m2l_fallback_pairs_depth_dropped >= 0 );
         auto nonneg = []( long long v ) { return ( v > 0 ) ? v : 0; };
-        // Rank-local near-field pair count, timed on its own.
-        const long long p2p_pairs_local = [&]() {
+        // Rank-local near-field pair count, timed on its own. Computed only
+        // on request; under `Off` the rank contributes 0 and the sentinels
+        // are published after the reduction. The branch is on `FmmParams`,
+        // which every rank holds identically, so every rank takes it alike
+        // and the reduction below runs on all of them.
+        const bool count_p2p_pairs =
+            _params.p2p_pair_count == FarFieldPairCount::EveryEvaluation;
+        const long long p2p_pairs_local = [&]() -> long long {
             BEATNIK_SCOPED_TIMER_DETAILED(
                 Profiling::TIMER_FF_DIAG_PAIR_COUNT );
+            if ( !count_p2p_pairs )
+                return 0;
             return p2pPairCountLocal();
         }();
         long long local[9] = {
@@ -1856,7 +1878,6 @@ class FarFieldSolver
                 "duplicated source is a wrong velocity, not a slow one." );
 
         _diagnostics.global_particle_count = global[0];
-        _diagnostics.global_p2p_pair_count = global[1];
         _diagnostics.global_m2l_pair_count = global[2];
         _diagnostics.global_m2l_fallback_pair_count = global[3];
         // `global[8]` counts the ranks that could NOT measure. Zero means
@@ -1878,9 +1899,22 @@ class FarFieldSolver
             _diagnostics.global_m2l_fallback_pairs_count_cap = -1;
             _diagnostics.global_m2l_fallback_pairs_depth_dropped = -1;
         }
-        const double n = static_cast<double>( global[0] );
-        _diagnostics.p2p_pair_fraction =
-            ( n > 0.0 ) ? static_cast<double>( global[1] ) / ( n * n ) : 0.0;
+        // An unrequested pair count is reported as the `-1` / NaN sentinels,
+        // never as `global[1]`, which is then a sum of zeros.
+        if ( count_p2p_pairs )
+        {
+            _diagnostics.global_p2p_pair_count = global[1];
+            const double n = static_cast<double>( global[0] );
+            _diagnostics.p2p_pair_fraction =
+                ( n > 0.0 ) ? static_cast<double>( global[1] ) / ( n * n )
+                            : 0.0;
+        }
+        else
+        {
+            _diagnostics.global_p2p_pair_count = -1;
+            _diagnostics.p2p_pair_fraction =
+                std::numeric_limits<double>::quiet_NaN();
+        }
 
         // The cumulative counters, counted only for an
         // evaluation that completed.

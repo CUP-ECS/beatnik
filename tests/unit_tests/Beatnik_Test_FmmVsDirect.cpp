@@ -117,10 +117,17 @@
  *    The global source set is unchanged, so rank 0's own rows must come back
  *    unchanged, and every rank must return from a collective Canopy has no test
  *    for.
+ * 9. **An unrequested pair count.** At one rank, a solver with
+ *    `FmmParams::p2p_pair_count` left `Off` reports
+ *    `global_p2p_pair_count == -1` and a NaN `p2p_pair_fraction`, and its
+ *    velocity equals the production arm's bit for bit on the same state.
  *
- * NOTHING HERE IS ASSERTED BITWISE, AND THAT IS MEASURED RATHER THAN ASSUMED
+ * ONLY GROUP 9 IS ASSERTED BITWISE, AND THAT IS MEASURED RATHER THAN ASSUMED
  * -------------------------------------------------------------------------
- * Two runs of an identical binary on an identical command line differ by
+ * Group 9 compares two solvers that differ only in a host count outside the
+ * solve, in one process on one state, so its comparison is exact. Every
+ * other comparison is between different computations. Two runs of an
+ * identical binary on an identical command line differ by
  * **1.15e-15 (np1)** and **1.88e-15 (np4)** of field RMS, localized to the
  * solve rather than to I/O (T3, `tasks/canopy/add-canopy-progress-log.md`). The
  * spun-up state this test compares on is downstream of five timesteps, so it
@@ -461,14 +468,18 @@ Beatnik::SolverParams makeSpinUpParams()
 
 //---------------------------------------------------------------------------//
 /// `FmmParams` for one dispatch arm. Everything except `basis` and `order` is
-/// the `FmmParams` default, with the single exception of `ncrit`, which this
-/// test must lower to make the far field live at all (see `kNcrit`).
+/// the `FmmParams` default, with two exceptions: `ncrit`, which this test must
+/// lower to make the far field live at all (see `kNcrit`), and the near-field
+/// pair count request (`FarFieldPairCount::EveryEvaluation`), because the
+/// liveness bound reads `p2p_pair_fraction`. Group 9 sets the request back to
+/// `Off` on one solver to check the sentinels.
 Beatnik::FmmParams makeFmmParams( Beatnik::FarFieldBasis basis, int order )
 {
     Beatnik::FmmParams f;
     f.basis = basis;
     f.order = order;
     f.ncrit = kNcrit;
+    f.p2p_pair_count = Beatnik::FarFieldPairCount::EveryEvaluation;
     return f;
 }
 
@@ -1117,6 +1128,60 @@ void runChecks( Beatnik::Test::Recorder& rec )
         BEATNIK_CHECK_EQ( rec, skew_diag.global_particle_count, kVertices );
         BEATNIK_CHECK_TRUE( rec, skew_diff <=
                                      kRedistributionTolerance * scale );
+    }
+
+    //-----------------------------------------------------------------------//
+    // Group 9 -- AN UNREQUESTED PAIR COUNT REPORTS THE SENTINELS AND MOVES NO
+    // VELOCITY.
+    //
+    // A solver at the production arm's parameters with the request left `Off`
+    // evaluates the same state. Its diagnostics must carry the `-1` count and
+    // the NaN fraction -- the NaN is what makes every `<` bound above fail for
+    // a reader that forgot to request -- and its velocity must equal the
+    // production arm's bit for bit: the request changes which host count
+    // runs, never the solve. One rank only; the branch is on `FmmParams`,
+    // identical on every rank, so a rank count adds nothing to it.
+    //-----------------------------------------------------------------------//
+    if ( comm_size != 1 )
+    {
+        rec.note( "unrequested pair count: checked at one rank only" );
+    }
+    else
+    {
+        Beatnik::FmmParams off_params = makeFmmParams(
+            Beatnik::FarFieldBasis::CartesianTaylor, kProductionOrder );
+        off_params.p2p_pair_count = Beatnik::FarFieldPairCount::Off;
+        fmm_type fmm_off( comm, off_params );
+        vector_view u_off( "beatnik_t4_u_pair_count_off", n_owned );
+        fmm_off.computeInterfaceVelocity( mesh, geometry, state, *quadrature,
+                                          params.zmodel, u_off );
+        const auto& off_diag = fmm_off.farField().diagnostics();
+
+        // Exact comparison on the host mirrors: a component counts as
+        // differing unless the two are `==`, so a NaN in either differs.
+        auto h_off =
+            Kokkos::create_mirror_view_and_copy( Kokkos::HostSpace(), u_off );
+        auto h_on =
+            Kokkos::create_mirror_view_and_copy( Kokkos::HostSpace(), u_fmm );
+        long long differing = 0;
+        for ( int i = 0; i < n_owned; ++i )
+            for ( int c = 0; c < 3; ++c )
+                if ( !( h_off( i, c ) == h_on( i, c ) ) )
+                    ++differing;
+
+        std::ostringstream os;
+        os << "unrequested pair count: global_p2p_pair_count "
+           << off_diag.global_p2p_pair_count << ", p2p fraction "
+           << off_diag.p2p_pair_fraction << " (requested: "
+           << production.p2p_fraction << "); " << differing << " of "
+           << 3 * static_cast<long long>( n_owned )
+           << " velocity components differ from the production arm's";
+        rec.note( os.str() );
+
+        BEATNIK_CHECK_EQ( rec, off_diag.global_p2p_pair_count, -1 );
+        BEATNIK_CHECK_TRUE( rec, std::isnan( off_diag.p2p_pair_fraction ) );
+        BEATNIK_CHECK_EQ( rec, off_diag.global_particle_count, kVertices );
+        BEATNIK_CHECK_EQ( rec, differing, 0 );
     }
 }
 

@@ -1078,13 +1078,19 @@ Beatnik::SolverParams makeParams( const std::string& checkpoint_dir,
     return p;
 }
 
-/// `FmmParams` for claim A's standalone evaluations — the same two fields
-/// claim B's `SolverParams::fmm` sets in `makeParams`, to the same values, so
-/// the two claims cannot be at different configurations.
+/// `FmmParams` for the standalone evaluations: claim A's and claim B's
+/// final-state probe. `ncrit` and `m2l_op_count_cap` are the two fields claim
+/// B's `SolverParams::fmm` sets in `makeParams`, to the same values, so the
+/// two claims cannot be at different configurations. The third field, the
+/// near-field pair count request (`FarFieldPairCount::EveryEvaluation`), is
+/// set only here: both standalone solvers report `p2p_pair_fraction` and
+/// bound it by `kP2PFractionBound`, while claim B's solver run reads no pair
+/// count. The request changes no velocity.
 Beatnik::FmmParams makeFmmParams()
 {
     Beatnik::FmmParams f;
     f.ncrit = kNcrit;
+    f.p2p_pair_count = Beatnik::FarFieldPairCount::EveryEvaluation;
     // The M2L operator column-count cap, per level (`kM2LOpCountCap`, set in
     // the `#if BEATNIK_M0_FMM_LEVEL` block above). It is read here rather than
     // written as a literal because this function sits OUTSIDE those arms: a

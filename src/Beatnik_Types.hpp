@@ -192,6 +192,18 @@ enum class FarFieldBasis
     SolidHarmonic,   ///< Solid-harmonic expansion of the bare 1/r kernel.
 };
 
+/// Whether the FMM far-field adapter computes the global near-field (P2P)
+/// pair count. `FmmParams::p2p_pair_count` holds it. The count is a serial
+/// host pass over the replicated cell list on every evaluation, and no
+/// production caller reads it, so it is computed only on request. Under
+/// `Off`, `FarFieldDiagnostics::global_p2p_pair_count` reports `-1` and
+/// `FarFieldDiagnostics::p2p_pair_fraction` a quiet NaN.
+enum class FarFieldPairCount
+{
+    Off,             ///< Not computed; the two fields carry the sentinels.
+    EveryEvaluation, ///< Computed and reduced at every evaluation.
+};
+
 /// How the FMM far field's automatic maintenance decides whether the current
 /// tree can be kept. Mirrors `Canopy::MaintainPolicy`
 /// (`Canopy_Solver.hpp`) enumerator for enumerator; it is a separate type so

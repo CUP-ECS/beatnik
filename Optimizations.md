@@ -137,20 +137,6 @@ recorded in that library's own lists.
   paths use only the `NComps=3` gradient. A switch to skip it would save that
   work. Observed in framework T3a (`tasks/framework-progress-log.md`, `## T3a —
   Canopy survey`, item 2).
-- **Find and cut the cost of the far-field adapter's diagnostics phase.**
-  `FarFieldSolver::evaluate`'s last phase (`ff_diagnostics`:
-  `readDiagnostics`, `p2pPairCountLocal` and one 9-element `MPI_Allreduce`)
-  costs 2–9 ms per evaluation on HIP at np 1 (2.7 % of the step at icosphere
-  level 4 and 5.7 % at level 5, `ncrit 8`; canopy_profiling O6). Level-2
-  sub-timers put 99.9 % of the phase in the pair count (`ff_diag_pair_count`
-  5.992 of 6.000 ms at level 5 np 1; ff-evaluate-overheads T2), which builds a
-  `std::unordered_map` over every cell of the tree and looks up each owned
-  leaf and near-field neighbour in it on each evaluation. Threading the
-  lookups (canopy_profiling O6) and indexing the count by positions in the
-  cell list (ff-evaluate-overheads T3, T3a) both measured slower. What remains:
-  - compute the count only on evaluations whose diagnostics a caller reads.
-    The readers are FmmVsDirect, Milestone0Fmm, FmmScan, FmmKeyDemand and
-    FmmCost, so each would need a way to request it.
 
 ## Direct Birkhoff-Rott sum
 

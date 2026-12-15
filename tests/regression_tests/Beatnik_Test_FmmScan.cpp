@@ -814,6 +814,9 @@ void runScan( Beatnik::Test::Recorder& rec, int argc, char* argv[] )
             f.ncrit = a.ncrit;
             f.mac_theta = a.mac_theta;
             f.max_depth = a.max_depth;
+            // Every arm reports `p2p_frac` and `p2p_pairs`, so it requests
+            // the near-field pair count.
+            f.p2p_pair_count = Beatnik::FarFieldPairCount::EveryEvaluation;
 
             far_field_type ff( comm, f );
 
