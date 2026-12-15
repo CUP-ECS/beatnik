@@ -258,39 +258,48 @@ merge:
 
 ## Current state
 
-- `evaluate` (`src/Beatnik_FarFieldInterface.hpp:1571-2006`) times twelve
+- `evaluate` (`src/Beatnik_FarFieldInterface.hpp:1572-2018`) times twelve
   level-2 phases, ten work phases and two waits (`src/Profiling.hpp:76-88`,
-  `:182-201`). `FmmParams::persistent_comm_plan` (`src/Beatnik_Params.hpp:577-593`,
-  default `true`) selects the route as `use_plan` (`:1633`). Step 3 takes the
-  forward destination View from `routedForwardDestinations` (`:1391-1406`) by
+  `:182-201`). `FmmParams::persistent_comm_plan` (`src/Beatnik_Params.hpp:577-595`,
+  default `true`) selects the route as `use_plan` (`:1639`). Step 3 takes the
+  forward destination View from `routedForwardDestinations` (`:1392-1407`) by
   default or `claimedForwardDestinations` (`:1290-1363`) inside
-  `ff_fwd_distribute` (`:1640-1653`), builds `_forward_plan` or a
-  `Cabana::Distributor` from it, and `MPI_LAND`-reduces validity in the same
-  scope; `ff_fwd_migrate` (`:1656-1672`) runs `_forward_plan.migrate` straight
-  into `_canopy_particles` (whose storage Canopy keeps no copy of) or
-  `Cabana::migrate` into a fresh AoSoA. The `!reuse` branch copies locally and
-  calls `setup()` (`:1686-1697`). Step 6 fills the origin-rank View — the
-  grow-only member `_origin_ranks` under the plan, a fresh View otherwise — and
-  builds `_reverse_plan` or a `Cabana::Distributor` in `ff_rev_distribute`
-  (`:1773-1806`), then migrates in `ff_rev_migrate` (`:1808-1819`) into the
+  `ff_fwd_distribute` (`:1646-1665`). On the route path under the plan it
+  builds `_forward_plan` with `buildTransposed( _reverse_plan, dests )`, no
+  collective, and a `false` zeroes `valid_local`; on the claims path it calls
+  `_forward_plan.build`; otherwise it builds a `Cabana::Distributor`; then it
+  `MPI_LAND`-reduces validity in the same scope. `ff_fwd_migrate`
+  (`:1668-1684`) runs `_forward_plan.migrate` straight into `_canopy_particles`
+  (whose storage Canopy keeps no copy of) or `Cabana::migrate` into a fresh
+  AoSoA. The `!reuse` branch copies locally and calls `setup()`
+  (`:1698-1709`). Step 6 fills the origin-rank View — the grow-only member
+  `_origin_ranks` under the plan, a fresh View otherwise — and builds
+  `_reverse_plan` or a `Cabana::Distributor` in `ff_rev_distribute`
+  (`:1785-1818`), then migrates in `ff_rev_migrate` (`:1820-1831`) into the
   member `_returned_particles` or a fresh AoSoA. `recordForwardRoute`
-  (`:1409-1487`) is a template over the reverse plan type and records, per
+  (`:1426-1488`) is a template over the reverse plan type and records, per
   owned row, the neighbour block its tuple came back in; its only caller is
-  `:1866-1869`, and `evaluate` keeps the record only if the evaluation
-  completes (`:2004`).
+  `:1878-1881`, and `evaluate` keeps the record only if the evaluation
+  completes (`:2016`).
 - `src/Beatnik_FarFieldCommPlan.hpp` defines
   `FarFieldCommPlan<ExecutionSpace, MemorySpace>` as "The Beatnik plan" above:
-  `build()` with one `MPI_Alltoall`, block-count-and-scan stable steering
-  (blocks of 32 elements), `migrate()` with exact-source `MPI_Irecv`/`MPI_Isend`
-  and one `MPI_Waitall`, grow-only byte buffers. `FarFieldSolver` holds
-  `_forward_plan`, `_reverse_plan`, `_returned_particles` and `_origin_ranks`
-  (`:2041-2050`); both plans are constructed from the solver's communicator in
-  the constructor (`:538-553`). The claims handshake's own migrate stays a
+  `build()` (`:173-200`) with one `MPI_Alltoall`; `buildTransposed( reverse,
+  export_ranks )` (`:231-261`), which takes the counts from a built reverse
+  plan with no MPI call and returns `false` without throwing, leaving the plan
+  unbuilt, if any per-rank export count differs from `reverse`'s import count;
+  both share the private `countExports()` (`:411-432`) and `finishBuild()`
+  (`:437-537`): neighbours self first then ascending rank, block-count-and-scan
+  stable steering (blocks of 32 elements). `migrate()` uses exact-source
+  `MPI_Irecv`/`MPI_Isend` and one `MPI_Waitall`, with grow-only byte buffers.
+  `FarFieldSolver` holds `_forward_plan`, `_reverse_plan`,
+  `_returned_particles` and `_origin_ranks` (`:2053-2062`); both plans are
+  constructed from the solver's communicator in the constructor (`:538-553`). The claims handshake's own migrate stays a
   `Cabana::Distributor` (`:1320`).
 - The probe takes `persistent_comm_plan=<0|1>`
   (`tests/regression_tests/Beatnik_Probe_FmmCost.cpp:67-70`, `:472-480`, `:563`,
   header `:793-818`); README "FMM tunables" has its row (`README.md:518`).
-  `tests/unit_tests/Beatnik_Test_FarFieldCommPlan.cpp` is in the unit tier and
+  `tests/unit_tests/Beatnik_Test_FarFieldCommPlan.cpp` (cases 1–7; 6 and 7
+  cover `buildTransposed`) is in the unit tier and
   `scripts/tuolumne/ff_adapter_comm_check.flux` sweeps it and
   `Beatnik_Test_FmmVsDirect` over ranks 1–6 with a per-launch `flux run -t`.
 - `canopy_profiling_baseline.flux`'s rows have eight columns
@@ -303,9 +312,10 @@ merge:
 - At one OpenMP thread the Cabana route's SERIAL L4 step is 450.3 ms at np 1
   and 172.7 ms at np 4, with the four distribute/migrate phases at 0.41 and
   0.93 ms per evaluation (`tasks/ff-adapter-comm-progress-log.md`, `## T1`).
-  T2's same-job pairs put the plan route's four phases at 0.28 / 0.23 ms per
-  evaluation on SERIAL np 1 / np 4 and 0.42 / 0.78 ms on HIP np 1 / np 4,
-  against the Cabana route's 0.48 / 0.91 and 0.53 / 3.61 ms (`## T2`).
+  T3's same-job pairs, with the transposed forward build, put the plan
+  route's four phases at 0.27 / 0.22 ms per evaluation on SERIAL np 1 / np 4
+  and 0.32 / 0.69 ms on HIP np 1 / np 4, against the Cabana route's 0.45 /
+  0.90 and 0.53 / 3.56 ms (`## T3`; T2's are in `## T2`).
 - The baseline: canopy_profiling O6's SERIAL `o1` rows (jobs `f3gpoMCibuNo`
   np 1, `f3gpoMgdYP7M` np 4; logs `beatnik_o6_*.f3gpo*.log` at the repo root)
   and HIP shares (`tasks/canopy_profiling-progress-log.md`, `## O6`). Every
@@ -540,7 +550,7 @@ four-phase sum is lower in the `=1` arm in all four runs: per evaluation
 (SERIAL np 1), 0.229 vs 0.910 ms (SERIAL np 4); at HIP L4 np 4 the summed
 difference is 1694 ms, 7.86 % of the `=0` arm's step wall (threshold 0.6 %).
 
-### T3 — Forward plan by transposing the reverse plan — **NOT STARTED**
+### T3 — Forward plan by transposing the reverse plan — **DONE**
 
 **Depends on:** T2.
 
@@ -604,6 +614,23 @@ src/Beatnik_FarFieldInterface.hpp` shows `build()` only on the claims path
 `ff_fwd_distribute` at HIP L4 np 4 against T2's (0.197 ms per evaluation,
 118.0 ms over the run, job `f3r9rnxtsNqD`) as a cross-job number, with no
 threshold.
+
+**Met.** On the install from `2ba2eca` (code `265b6cb`, canopy `c5b448f`):
+`ff_adapter_comm_check.flux` (job `f3rABeaSN4bh`) printed `SUMMARY: PASS
+(6/6)` for `Beatnik_Test_FarFieldCommPlan` and `Beatnik_Test_FmmVsDirect`,
+cases 6 and 7 included (106 checks per rank, 114 on each launch's last rank,
+which alone runs case 7's four checks per space), every launch under `flux run
+-t 3m`, so case 7 at ranks 2–6 shows `buildTransposed` makes no collective.
+In the HIP (`f3rABeipe12o`) and SERIAL (`f3rABerya3vo`) probe jobs, `[acc]` is
+identical between the arms at all 9 and 5 states of all four runs, and equal
+to T2's at every printed digit; the four-phase sum is lower with `=1` in all
+four runs, by 8.40 % of the `=0` step wall at HIP L4 np 4 (threshold 0.6 %).
+`grep -n "_forward_plan.build(" src/Beatnik_FarFieldInterface.hpp` hits only
+`:1660`, the `else if ( use_plan )` branch taken when
+`forward_route_from_reverse` is off. The `=1` arm's HIP L4 np 4
+`ff_fwd_distribute` is 0.149 ms per evaluation, 89.6 ms over the run, against
+T2's 0.197 ms and 118.0 ms (cross-job; the np 1 value also fell, 0.181 →
+0.130 ms, so not all of the difference is the collective).
 
 ### V1j — Submit the SMS comparison, plan against Cabana — **NOT STARTED**
 

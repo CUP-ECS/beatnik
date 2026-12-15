@@ -518,3 +518,181 @@ file `tasks/ff-adapter-comm_T2.md` is gone.
 
 **Affects:** none — T3 is ready for `write-prompt`; `## T2`'s **Affects:**
 (T3 taken by its HIP clause, its comparison values) stands.
+
+## T3
+
+**Commits:** `265b6cb` (`buildTransposed`, the adapter call site, unit cases
+6 and 7), `2ba2eca` (`FmmParams::persistent_comm_plan` comment and README
+"FMM tunables" row: the forward plan on the route path has no
+`MPI_Alltoall`); the design-doc and log commit that records them follows.
+**Jobs:** all three submitted together from the checkout root at 14:50:56,
+binaries from `2ba2eca` (exe mtime 14:50:30; commits 14:26:54 and 14:34:25),
+canopy `c5b448f`; queued about 7 min behind a full `pdebug`:
+- `f3rABeaSN4bh` — `scripts/tuolumne/ff_adapter_comm_check.flux`, output
+  `beatnik_ffac_check.f3rABeaSN4bh.log`. `COMPLETED`, rc 0, 1.9 min. Both
+  binaries at ranks 1–6, every launch under `flux run -t 3m`:
+  `Beatnik_Test_FarFieldCommPlan SUMMARY: PASS (6/6)`,
+  `Beatnik_Test_FmmVsDirect SUMMARY: PASS (6/6)`. `[PASS] … (106/106 checks)`
+  on every rank except each launch's last, `(114/114 checks)`: the last rank
+  alone runs case 7's four checks per space. Passing direction (case 6) and
+  failure direction (case 7, and cases 4 and 5).
+- `f3rABeipe12o` — `scripts/tuolumne/canopy_profiling_baseline.flux`, output
+  `beatnik_cpb_ffac_t3hip.f3rABeipe12o.log`; HIP L4 np 1 and np 4, 200 steps,
+  `sample_every 25`, `=1` then `=0` at np 1, `=0` then `=1` at np 4.
+  `COMPLETED`, rc 0, 2.2 min. `[acc]` identical; the four phases lower with
+  `=1` in both runs, by 8.40 % of the `=0` step wall at np 4.
+- `f3rABerya3vo` — the same script, output
+  `beatnik_cpb_ffac_t3ser.f3rABerya3vo.log`; SERIAL L4 np 1 and np 4, 100
+  steps, `sample_every 25`, same arm order, every row `launch_env
+  OMP_NUM_THREADS=1`. `COMPLETED`, rc 0, 3.3 min. `[acc]` identical; the four
+  phases lower with `=1` in both runs.
+
+Submit lines, as T2's with `t3` for `t2` (the sweep files hold T2's rows
+verbatim with the labels `t3on`/`t3off`; the logs echo them at lines 29–32):
+`flux batch scripts/tuolumne/ff_adapter_comm_check.flux`;
+`BEATNIK_CPS_BUDGET=800 BEATNIK_CPS_SWEEP="$(cat $S/t3hip_sweep)" flux batch -t 15m --job-name=beatnik_cpb_ffac_t3hip scripts/tuolumne/canopy_profiling_baseline.flux`;
+the same with `t3ser_sweep` and `--job-name=beatnik_cpb_ffac_t3ser`.
+Every log echoes `beatnik commit = 2ba2eca…` and canopy `c5b448f`; the
+"dirty" count is the checkout's 10 untracked files, no tracked change.
+
+**Install.** Every `.cpp` under `src tests examples` touched after
+`265b6cb`; `HIPCC_LINK_FLAGS_APPEND` and `HIPCC_COMPILE_FLAGS_APPEND` unset
+(none left in the environment); `flux jobs` showed one job of this user,
+`f3r8wSBXsgZM` (pending, `canopy-scale-profile`, which activates
+`~/spack_envs/tuolumne_trilinos`, as in `## T2`), so nothing read the dev env.
+One `spack install`, rc 0, 23 min (a full rebuild after the touch): beatnik
+`ckhvawf`, canopy `c5b448f`. `2ba2eca` changed only a comment in
+`Beatnik_Params.hpp` and the README, committed while that install compiled;
+no rebuild for it, since no compiled code changed. Warnings: 110, every one
+an `amdgpu-waves-per-eu` occupancy note on Canopy's
+`UpwardSweep`/`DownwardSweep` kernels in Kokkos' `Kokkos_HIP_KernelLaunch.hpp`,
+as in T2; none names `Beatnik_FarFieldCommPlan.hpp`,
+`Beatnik_FarFieldInterface.hpp` or the unit test. clang-tidy skipped: the
+spack build leaves no `compile_commands.json`.
+
+**Decisions** (not reopened):
+- T3 is taken unconditionally. Its value is that the forward route's cost no
+  longer grows with rank count; at np 4 the expected gain, about 0.016 ms per
+  evaluation, is in the noise, so the exit criterion has no
+  `ff_fwd_distribute` threshold and the number below is a cross-job
+  comparison with T2's.
+- `buildTransposed` keeps `build()`'s kernels. Cutting the build's
+  launch-and-sync overhead (`Optimizations.md`, "`FarFieldCommPlan::build()`
+  is launch- and sync-bound on HIP") stays out of scope.
+- SERIAL rows in both arms carry `launch_env OMP_NUM_THREADS=1`, with the
+  Conventions knob string plus `persistent_comm_plan=<0|1>`, exactly as in
+  T2; mpibind printed `nths  1` for all 10 SERIAL tasks.
+- No regression-gate run and no milestone run (Build budget).
+
+**Signatures added.**
+- `bool FarFieldCommPlan::buildTransposed( const FarFieldCommPlan& reverse,
+  Kokkos::View<const int*, MemorySpace> export_ranks )`. It marks the plan
+  unbuilt on entry; returns `false` (no throw, no MPI call) if `reverse` is
+  `*this`, unbuilt, or on another communicator size or rank, if any
+  destination is outside `[-1, comm_size)`, or if any per-rank export count
+  differs from `reverse`'s import count from that rank (which covers a
+  destination outside `reverse`'s neighbours). Otherwise it sets the send
+  counts to `reverse`'s imports and the receive counts to its exports and
+  finishes as `build()` does. A local match on every rank implies the global
+  one: rank A's forward import from B is A's reverse export to B, which is
+  B's reverse import from A, which B checked against its forward export to A.
+- Private `int countExports( View )` (`build()`'s step 1: validate and count
+  into `_rank_counts` and its host copy, returning the invalid count) and
+  `void finishBuild( View )` (steps 3 and 4: neighbours self first then
+  ascending, slots, stable steering, `_built = true`). `build()` is these two
+  around its `MPI_Alltoall`, its kernels unchanged. Kernels in a private
+  member follow `recordForwardRoute`'s precedent in `FarFieldSolver`.
+- Call site (`src/Beatnik_FarFieldInterface.hpp:1649-1663`): `routed =
+  forward_route_from_reverse`; `use_plan && routed` calls
+  `_forward_plan.buildTransposed( _reverse_plan, dests )` and zeroes
+  `valid_local` on `false`, before the existing `MPI_LAND` in
+  `ff_fwd_distribute`; `use_plan` alone (the claims path) keeps `build()`;
+  the `=0` arm is unchanged. The `_reverse_plan` it transposes is the last
+  evaluation's, which is the one `recordForwardRoute` read.
+- Unit test: `roundTripRoute` (forward `build()` and migrate, reverse
+  `build()` from each tuple's source rank and migrate, then on the host, per
+  returned tuple, the rank of the reverse neighbour block it came back in, at
+  its source index), case 6 (route equals the destinations;
+  `buildTransposed` true; neighbour order, per-neighbour counts and totals
+  equal `build( route )`'s; both migrate the same elements to the same
+  positions, after an `MPI_LAND` of the results so a failure is reported, not
+  hung) and case 7 (on the last rank only: the first exported element moved
+  to the next rank, or to `-1` at one rank, then a destination of
+  `comm_size`; each returns `false` without throwing and a `migrate()` after
+  it throws `std::logic_error`). The test includes no Canopy header and
+  needs no kernel of its own.
+
+**Only building or running revealed.** Nothing: one install, no compile
+error, no runtime bug.
+
+**Measured** — per run, per evaluation in ms; then the sum over the run in
+ms; waits at np 4 as mean (max over ranks); the four-phase column adds its
+share of summed step wall. 600 evaluations per HIP run, 300 per SERIAL run.
+
+| Run | arm | step ms (sum s) | fwd_wait | fwd_distribute | fwd_migrate | rev_wait | rev_distribute | rev_migrate | four phases |
+|---|---|---|---|---|---|---|---|---|---|
+| HIP np1 | =1 | 84.74 (16.95) | 0.001; 0.4 | 0.130; 77.8 | 0.024; 14.2 | 0.001; 0.4 | 0.141; 84.5 | 0.024; 14.6 | 0.319; 191.1; 1.13 % |
+| HIP np1 | =0 | 91.27 (18.25) | 0.001; 0.5 | 0.161; 96.7 | 0.093; 55.8 | 0.001; 0.5 | 0.191; 114.6 | 0.082; 49.0 | 0.527; 316.0; 1.73 % |
+| HIP np4 | =1 | 82.91 (16.58) | 0.098 (0.156); 58.8 | 0.149; 89.6 | 0.181; 108.8 | 0.500 (0.797); 299.8 | 0.175; 104.9 | 0.188; 112.6 | 0.693; 415.9; 2.51 % |
+| HIP np4 | =0 | 102.43 (20.49) | 0.043 (0.068); 25.5 | 0.492; 295.4 | 1.297; 778.4 | 0.507 (0.805); 304.0 | 0.521; 312.6 | 1.251; 750.7 | 3.562; 2137.1; 10.43 % |
+| SERIAL np1 | =1 | 489.82 (48.98) | 0.001; 0.3 | 0.031; 9.3 | 0.061; 18.4 | 0.002; 0.6 | 0.088; 26.3 | 0.093; 28.0 | 0.273; 82.0; 0.17 % |
+| SERIAL np1 | =0 | 489.35 (48.93) | 0.001; 0.3 | 0.076; 22.8 | 0.055; 16.6 | 0.002; 0.6 | 0.226; 67.9 | 0.096; 28.7 | 0.453; 136.0; 0.28 % |
+| SERIAL np4 | =1 | 170.04 (17.00) | 0.046 (0.078); 13.7 | 0.019; 5.8 | 0.075; 22.6 | 0.328 (0.489); 98.4 | 0.039; 11.7 | 0.089; 26.6 | 0.222; 66.7; 0.39 % |
+| SERIAL np4 | =0 | 170.69 (17.07) | 0.043 (0.078); 12.9 | 0.294; 88.2 | 0.099; 29.6 | 0.333 (0.499); 99.8 | 0.397; 119.1 | 0.114; 34.3 | 0.904; 271.2; 1.59 % |
+
+(Reduced from the `[cost]` rows by weighting each interval's per-evaluation
+values by its `evals` and its `step_wall` by its `steps`; the same
+reduction reproduces every number of `## T2`'s table from T2's logs.)
+
+The criterion, per run — four-phase sum `=0` minus `=1`, summed, as a share
+of the `=0` arm's summed step wall: HIP np 1 124.9 ms, 0.68 %; **HIP np 4
+1721.2 ms, 8.40 % (threshold 0.6 %)**; SERIAL np 1 54.0 ms, 0.11 %; SERIAL
+np 4 204.4 ms, 1.20 %. Lower in all four.
+
+`[acc]` per state (`time`, `acc_rel`, `acc_relative`, `acc_max_abs`,
+`acc_scale`, `acc_nonfinite`) is identical between the arms at all 9 HIP and
+5 SERIAL states of every run, and identical to T2's at every printed digit
+in all eight runs, so `## T2`'s `[acc]` table stands for T3. R2 did not
+fire.
+
+**Cross-job `ff_fwd_distribute`, `=1` arm, HIP L4 np 4:** 0.149 ms per
+evaluation, 89.6 ms over the run, 0.540 % of the summed step wall (job
+`f3rABeipe12o`), against T2's 0.197 ms, 118.0 ms, 0.672 % (job
+`f3r9rnxtsNqD`): −0.048 ms per evaluation. No threshold. That is three times
+the 0.016 ms the task's **Why** attributed to the collective, and the np 1
+value fell too (0.181 → 0.130 ms) although its `MPI_Alltoall` exchanged only
+with itself, while the `=0` arm's np 1 value barely moved (0.165 → 0.161 ms);
+so part of the drop is cross-job variation in the build's kernels and syncs,
+and these two jobs do not separate the collective's share. Within T3's job
+the plan's forward distribute is lower than its reverse one at both rank
+counts (0.130 vs 0.141, 0.149 vs 0.175 ms), which T2's was not.
+
+Other observations, cross-job and not part of the criterion:
+- HIP np 1: the `=1` step wall is 7.2 % *below* `=0` (84.74 vs 91.27 ms),
+  where T2's was 0.9 % above, with the `=1` row again the job's first launch.
+  T2's np 1 step-wall question is therefore not a stable effect of the plan;
+  V1's longer pairs settle it.
+- HIP np 4: the forward wait's mean is 0.098 ms with `=1` and 0.043 ms with
+  `=0` in this job, the reverse of T2's (0.053 vs 0.139 ms). Waits time the
+  imbalance left by earlier phases, not the distribute; this one flips
+  between jobs.
+
+**Optimizations noticed.** None new; the `Optimizations.md` entry
+"`FarFieldCommPlan::build()` is launch- and sync-bound on HIP" now notes that
+`buildTransposed` shares those kernels and that its forward distribute is
+still 0.130 / 0.149 ms at HIP L4 np 1 / np 4.
+
+**Design-doc corrections made here.** T3 marked **DONE** with its **Met.**
+paragraph; "Current state" rewritten for the transposed forward build, with
+every citation into `Beatnik_FarFieldInterface.hpp`, `Beatnik_Params.hpp` and
+the plan header re-cited against `2ba2eca`, and the four-phase numbers
+updated to T3's pairs.
+
+**Affects:**
+- V1j / V1 — the plan route they compare against Cabana now builds the
+  forward plan by transposition, no collective, from this install
+  (beatnik `2ba2eca`, canopy `c5b448f`). HIP L4 np 4 adapter phases are 2.5 %
+  of the step with the plan against 10.4 % with Cabana in this job. The HIP
+  np 1 step-wall direction flipped between T2 and T3 (+0.9 % → −7.2 %), and
+  the np 4 forward wait's arm order flipped too; both are for V1's SMS pairs
+  to settle, not to read from these single pairs.

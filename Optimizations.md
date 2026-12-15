@@ -125,9 +125,12 @@ recorded in that library's own lists.
   is fixed overhead, not volume. Fusing the count into the block-count kernel,
   keeping the counts and slot map in host-pinned memory, and skipping the
   steering kernels when there is a single export neighbour would cut the
-  launches and syncs; ff-adapter-comm T3 removes the forward plan's
-  `MPI_Alltoall` but keeps its kernels. Observed in ff-adapter-comm T2
-  (`tasks/ff-adapter-comm-progress-log.md`, `## T2`).
+  launches and syncs. `buildTransposed()`, the forward build on the route
+  path, shares the same count and steering kernels (`countExports()`,
+  `finishBuild()`) without the `MPI_Alltoall`, and its HIP L4 forward
+  distribute is still 0.130 / 0.149 ms per evaluation at np 1 / np 4, so the
+  kernels and syncs are most of it. Observed in ff-adapter-comm T2 and T3
+  (`tasks/ff-adapter-comm-progress-log.md`, `## T2`, `## T3`).
 - **`recordForwardRoute` allocates four Views per evaluation.** Two host
   Views of block ends and ranks and their device copies
   (`src/Beatnik_FarFieldInterface.hpp:1426-1445`), inside `ff_scatter`, at
