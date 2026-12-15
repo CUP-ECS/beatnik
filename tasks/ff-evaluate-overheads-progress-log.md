@@ -523,3 +523,127 @@ Findings:
 (`FarFieldPairIndexBuild`, `FmmParams::pair_index_build`, `_pair_flat_keys`
 with the other `_pair_*` members, the probe key, `ffo_pair_index_arms.flux`),
 so both nits close with it.
+
+## T3
+
+**Commits:** `6cd29e2` (code, `Optimizations.md`, `Optimizations_rejected.md`,
+`ffo_pair_index_arms.flux` deleted); the design-doc and log commit that
+follows it.
+**Jobs:**
+- `f3r94tAANQvB` — `scripts/tuolumne/ffo_diag_probe.flux t3`, output
+  `/p/lustre5/stewartj/beatnik/ffo/diag/ffo_diag_probe.f3r94tAANQvB.log`.
+  rc 0, wall 119 s. Shows the count direction (16/16 rows equal to T2), the
+  time direction (`ff_diag_pair_count` within T2 + 10 %) and the failure
+  direction (`bogus=1` rc 1 naming `bogus`).
+- `f3r94tHw4eb1` — `scripts/tuolumne/t4_fmm_vs_direct.flux` (no arguments,
+  ranks 1–6), output `beatnik_t4_fmm_vs_direct.f3r94tHw4eb1.log` in the
+  checkout root. rc 0; `[t4] PASS np=1` … `np=6`, `SUMMARY: PASS (6/6 rank
+  counts)`, 39/39 checks at np 1 and 41/41 per rank otherwise, HIP.
+
+**Decisions** (from the task prompt, not reopened):
+- No index of any kind and no hybrid of an index plus a direct count: every
+  index measured slower than T2's map (T3 16.630 ms; T3a hash 11.216 ms,
+  flat 18.561 ms; T2's map 5.992 ms; medians at level 5 np 1).
+- `FmmParams::parallel_p2p_pair_count`, its probe key and its README row are
+  not restored (`a2b7068` deleted them; the threaded lookup measured slower,
+  canopy_profiling O6).
+- The `p2p_pairs` comparison is against T2's job `f3qx4UrCFHP5`; it holds
+  because the install's canopy commit is `c5b448f` (see below).
+- The doc comment's last paragraph ("It is computed on every evaluation
+  rather than on request …") is left for T4.
+
+**Implementation.** `p2pPairCountLocal` is `769467d`'s serial loop, `const`
+again: a local `std::unordered_map<Canopy::MortonKey, long long>`,
+`reserve( cells.size() * 2 )`, filled over `cells()` on every call, then one
+`find` per target and per neighbour, an absent key contributing zero. Its
+doc comment keeps the opening paragraphs, gains a cost paragraph (one map
+build over the replicated list, one lookup per target and neighbour, serial,
+per evaluation) and says nothing of threads or an index. `git diff 769467d`
+of the function shows only the doc comment and the deleted
+`parallel_p2p_pair_count` block. Deleted: `buildPairIndex`, the `_pair_*`
+members (`_pair_target_cell`, `_pair_source_offsets`, `_pair_source_cell`,
+`_pair_target_key`, `_pair_source_key`, `_pair_flat_keys`,
+`_pair_cells_size`, `_pair_neighbor_lists_size`, `_pair_index_valid`) with
+the stale-index, non-ascending and int-offset throws,
+`FarFieldPairIndexBuild`, `FmmParams::pair_index_build`, the probe's
+`pair_index_build` key (the probe file is byte-identical to `b70cfa6^`, as
+are `Beatnik_Types.hpp` and `Beatnik_Params.hpp`), and
+`ffo_pair_index_arms.flux`. Includes: `<algorithm>` is dropped (no
+`<algorithm>` name remains), and so is `<limits>`, whose only name,
+`std::numeric_limits`, was in `buildPairIndex`; `<unordered_map>` and
+`<cstddef>` stay. `grep -n unordered_map src/Beatnik_FarFieldInterface.hpp`
+hits `:188` (the include) and `:1492` (`p2pPairCountLocal`) only. The
+9-element `MPI_Allreduce` and the `ff_diag_*` scopes are unchanged.
+
+`Optimizations.md`'s diagnostics entry no longer names the threaded knob or
+the "drop the per-evaluation map" sub-option; it states T2's split and that
+threading (O6) and indexing (T3, T3a) measured slower, and keeps the
+on-request option for T4. Per CLAUDE.md, the index (T3, T3a, with the three
+medians) and the threaded lookup (O6) are recorded in
+`Optimizations_rejected.md`.
+
+**Doc corrections.** Item 2's phase table (`ff_diagnostics` `:1798`,
+`readDiagnostics` `:964-1027` called at `:1807`, `p2pPairCountLocal` `:1489`
+called at `:1831`, `MPI_Allreduce` `:1847`), the round-trip citation
+(`:1850-1856`), Current state's sub-timers (`:1806`/`:1830`/`:1846`),
+`p2pPairCountLocal` bullet (now the map), probe `p2p_pairs` (`:959`) and
+maintenance (`:1644`/`:1623`) lines, T4's declarations (`:289-298`),
+sentinel comment (`:1809`) and probe `makeParams` (`:520-528`) citations,
+R2's `buildConfig` (`:1150`) and R5's `ff_scatter` fence (`:1788`) are
+re-read after `6cd29e2`. Current state's `parallel_p2p_pair_count` bullet
+drops its `Optimizations.md` clause. Item 2's comparison table gains the
+restored map's row.
+
+**Install.** One `spack install` of the dev env after `6cd29e2`, with
+`HIPCC_*_FLAGS_APPEND` unset and `Beatnik_Probe_FmmCost.cpp` and
+`Beatnik_Test_FmmVsDirect.cpp` touched; `flux jobs` showed none of this
+user's jobs running. Canopy (clean at `c5b448f`) reinstalled in 24 s;
+beatnik 16 min 31 s, binaries 12:28:37 (commit 12:11:32). The build log
+(`spack-build-out.txt.gz`) has 85 warnings, all in Kokkos'
+`Kokkos_HIP_KernelLaunch.hpp`, none in a changed file.
+
+**Provenance.** Probe log: `commit = 6cd29e2…`, `dirty = 0 file(s) modified
+under src tests examples`, `canopy commit = c5b448f…`, `exe mtime =
+2026-12-15 12:28:37`. FmmVsDirect log: `commit = 6cd29e2…`, `exe mtime =
+2026-12-15 12:28:37`, `dirty = 11 file(s) modified` — that script counts
+every `git status --porcelain` line, untracked files included; the 11 were
+the ten untracked files already in the checkout and the uncommitted
+`tasks/ff-evaluate-overheads.md` edit, nothing under `src tests examples`.
+
+**Measured** — medians over the `[cost]` rows after step 1 (steps 40, 80,
+120), ms per evaluation, share as `3 × phase / step_wall`:
+
+| Run | step_wall T2 / T3 | `ff_diagnostics` T2 | `ff_diagnostics` T3 | `ff_diag_pair_count` T2 | `ff_diag_pair_count` T3 |
+|---|---|---|---|---|---|
+| L4 np 1 | 87.73 / 87.79 | 0.500 (1.71 %) | 0.493 (1.68 %) | 0.496 | 0.489 |
+| L5 np 1 | 374.78 / 360.65 | 6.000 (4.80 %) | **4.913 (4.09 %)** | 5.992 | **4.906** |
+| L4 np 4 | 93.82 / 85.76 | 0.232 (0.74 %) | 0.211 (0.74 %) | 0.162 | 0.160 |
+| L5 np 4 | 195.78 / 194.92 | 1.152 (1.77 %) | 1.087 (1.67 %) | 1.000 | 0.972 |
+
+Level 5 np 1 windows, `ff_diag_pair_count` T2 → T3: step 40 (0/53/64)
+5.568 → 5.172, step 80 (0/5/115) 6.346 → 4.906, step 120 (0/0/120) 5.992 →
+4.857. `ff_diag_read` and `ff_diag_reduce` are 1–3 µs at np 1; the
+remainder `ff_diagnostics − Σ ff_diag_*` is at most a few µs, well under R5's
+10 %.
+
+`p2p_pairs` equals T2's in all 16 rows (four runs × steps 1/40/80/120),
+the same series as `## T2` (L4 1,126,850 / 1,169,736 / 1,282,850 /
+1,264,222; L5 5,001,782 / 4,970,308 / 5,210,104 / 5,778,618, identical at
+np 1 and np 4), with `particles`, `m2l_pairs` and the `maint_*` mix equal
+row for row. `fmm_profile_reduce.py --format probe` passes its count check,
+4/4 rows per run.
+
+**What only running showed.** The restored map is about 18 % faster than
+T2's measurement of the same code at level 5 np 1 (4.906 against 5.992 ms),
+and the gap holds in every window; level 4 and np 4 agree with T2 within
+4 %. The code is identical to T2's serial path, so this is run-to-run
+variation of a host hash-map build on the node (T2 and T3 ran on different
+nodes), not an algorithmic change; it means T2's 5.992 ms is not a tight
+floor, and a single job's median carries roughly that spread. No further
+optimization observation.
+
+**Affects:** T4 — starts from this function; `<limits>` is no longer
+included by `Beatnik_FarFieldInterface.hpp`, so T4's
+`std::numeric_limits<double>::quiet_NaN()` adds `#include <limits>`; its
+`ffo_diag_probe.flux t4` `p2p_pairs` comparison is against the series
+above (job `f3r94tAANQvB`). ff-adapter-comm T2 — still waits on T4.
