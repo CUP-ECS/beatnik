@@ -156,8 +156,8 @@ caveat"). So the design counts installs, not targets:
 |---|---|---|
 | T1 | 1 | one profiling job (wait timers, OpenMP-thread arm) |
 | T2 | 1 (+1 per fix) | the new unit test and FmmVsDirect at ranks 1–6; one HIP and one SERIAL probe job, plan against Cabana |
-| T3 | 1 if taken, 0 if not | the same three jobs as T2 |
-| V1j / V1 | 0 | the SMS rows, plan against Cabana, from T2's or T3's install |
+| T3 | 1 | the same three jobs as T2 |
+| V1j / V1 | 0 | the SMS rows, plan against Cabana, from T3's install |
 
 Rules:
 - A task's exit run uses binaries from its last code commit. A fix rebuilds
@@ -540,15 +540,19 @@ four-phase sum is lower in the `=1` arm in all four runs: per evaluation
 (SERIAL np 1), 0.229 vs 0.910 ms (SERIAL np 4); at HIP L4 np 4 the summed
 difference is 1694 ms, 7.86 % of the `=0` arm's step wall (threshold 0.6 %).
 
-### T3 — Forward plan by transposing the reverse plan (conditional) — **NOT STARTED**
+### T3 — Forward plan by transposing the reverse plan — **NOT STARTED**
 
 **Depends on:** T2.
 
-**Taken only if** T2's `=1` arm leaves `ff_fwd_distribute` at ≥ 0.5 % of the
-HIP L4 np 4 step wall, or ≥ 2 % of the SERIAL L4 np 4 step wall at
-`OMP_NUM_THREADS=1` (medians over states after step 1; T2's SERIAL job runs
-at one thread). Otherwise mark it **NOT TAKEN** with the two numbers in
-the log, and V1 depends on T2.
+**Why.** T3 takes the forward route's only collective off the default path,
+so the forward distribute's cost does not grow with rank count. It is not
+expected to show a gain at np 4: the plan arm's `ff_fwd_distribute` at HIP L4
+is 0.181 ms per evaluation at np 1, where the `MPI_Alltoall` exchanges only
+with itself, and 0.197 ms at np 4 (`tasks/ff-adapter-comm-progress-log.md`,
+`## T2`), so the collective and everything else rank-dependent is about
+0.016 ms per evaluation, about 0.05 % of the np 4 step. The rest is the
+build's kernels and syncs (`Optimizations.md`, "`FarFieldCommPlan::build()`
+is launch- and sync-bound on HIP"), which T3 keeps.
 
 **Fill in:**
 - `src/Beatnik_FarFieldCommPlan.hpp`: `void buildTransposed( const
@@ -559,17 +563,28 @@ the log, and V1 depends on T2.
   and the routine returns `false` — without throwing and without any
   collective — if any count disagrees with `reverse.numImport`, or if a
   destination is not a neighbour of `reverse`; the steering and neighbour
-  rules are those of `build()`.
-- `src/Beatnik_FarFieldInterface.hpp`: on the route path with
-  `persistent_comm_plan`, call `_forward_plan.buildTransposed( _reverse_plan,
-  _route_dests )` and fold its result into `valid_local` before the existing
+  rules are those of `build()`. Like `build()`, it marks the plan unbuilt on
+  entry, and a `false` return leaves it unbuilt, so a `migrate()` after it
+  throws `std::logic_error`.
+- `src/Beatnik_FarFieldInterface.hpp`: on the route path
+  (`forward_route_from_reverse`) with `persistent_comm_plan`, call
+  `_forward_plan.buildTransposed( _reverse_plan, dests )` on the View
+  `routedForwardDestinations` returns, in place of `_forward_plan.build(…)`
+  (`:1640-1653`), and fold its result into `valid_local` before the existing
   `MPI_LAND`. A `false` makes the evaluation take the existing `setup()`
-  fallback on every rank, as an invalid record does now.
+  fallback on every rank, as an invalid record does now. The claims path
+  keeps `build()`.
 - `tests/unit_tests/Beatnik_Test_FarFieldCommPlan.cpp`: case 6 — migrate
   forward with `build()`, migrate back with a reverse plan, record the route,
   and check `buildTransposed` gives the same counts and neighbour order as
-  `build()` from the same destinations; case 7 (failure direction) — perturb
-  one destination and check `buildTransposed` returns `false` on that rank.
+  `build()` from the same destinations. The test records the route itself,
+  as `recordForwardRoute` does (per returned tuple, the rank of the
+  neighbour block it came back in): `recordForwardRoute` is a private
+  `FarFieldSolver` member in a header that names Canopy. Case 7 (failure
+  direction) — perturb one destination and call `buildTransposed` on the
+  perturbed rank only, the other ranks not calling it, and assert it returns
+  `false` there; a collective inside it would hang the launch, which the
+  sweep script's per-launch timeout fails.
 
 **Removes:** the forward plan's `MPI_Alltoall` on the route path (the
 `build()` call it replaces at that site).
@@ -579,15 +594,20 @@ for why the route's destinations are exactly the reverse plan's import ranks.
 
 **Do:** one install; the same three jobs as T2 step 2.
 
-**Exit criterion:** T2's exit criterion on the new install, with cases 6 and 7
-in the `SUMMARY: PASS (6/6)`, and in addition `ff_fwd_distribute` in the `=1`
-arm below T2's `=1` value in the HIP L4 np 4 run by more than 0.6 % of the
-step wall (T2's job output is the comparison; cross-job by necessity, so the
-log states it as such).
+**Exit criterion:** T2's exit criterion on the new install — both binaries
+`SUMMARY: PASS (6/6)` with cases 6 and 7 included; `[acc]` identical, as
+printed, between the arms at every state of every run; the four-phase sum
+lower in the `=1` arm in all four runs, and by more than 0.6 % of the `=0`
+arm's step wall in the HIP L4 np 4 run — and `grep -n "_forward_plan.build("
+src/Beatnik_FarFieldInterface.hpp` shows `build()` only on the claims path
+(`forward_route_from_reverse = false`). The log records the `=1` arm's
+`ff_fwd_distribute` at HIP L4 np 4 against T2's (0.197 ms per evaluation,
+118.0 ms over the run, job `f3r9rnxtsNqD`) as a cross-job number, with no
+threshold.
 
 ### V1j — Submit the SMS comparison, plan against Cabana — **NOT STARTED**
 
-**Depends on:** T3 (DONE or NOT TAKEN).
+**Depends on:** T3.
 
 **Fill in:** nothing in `src`. A job submission only.
 
