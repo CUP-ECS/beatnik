@@ -120,13 +120,14 @@
  * 9. **An unrequested pair count.** At one rank, a solver with
  *    `FmmParams::p2p_pair_count` left `Off` reports
  *    `global_p2p_pair_count == -1` and a NaN `p2p_pair_fraction`, and its
- *    velocity equals the production arm's bit for bit on the same state.
+ *    velocity is finite and agrees with the production arm's on the same
+ *    state to `kPairCountRequestTolerance`, beside a request-on control
+ *    solver's difference, which is reported.
  *
- * ONLY GROUP 9 IS ASSERTED BITWISE, AND THAT IS MEASURED RATHER THAN ASSUMED
+ * NOTHING HERE IS ASSERTED BITWISE, AND THAT IS MEASURED RATHER THAN ASSUMED
  * -------------------------------------------------------------------------
- * Group 9 compares two solvers that differ only in a host count outside the
- * solve, in one process on one state, so its comparison is exact. Every
- * other comparison is between different computations. Two runs of an
+ * Two separate solves of one state in one process differ at 3.4e-16 of the
+ * field scale on HIP (group 9's control). Two runs of an
  * identical binary on an identical command line differ by
  * **1.15e-15 (np1)** and **1.88e-15 (np4)** of field RMS, localized to the
  * solve rather than to I/O (T3, `tasks/canopy/add-canopy-progress-log.md`). The
@@ -355,6 +356,18 @@ constexpr double kBlobResponseFloor = 1.0e-3;
  * decades above the 1e-15 floor.
  */
 constexpr double kRedistributionTolerance = 1.0e-9;
+
+/**
+ * Agreement required, relative to the field scale, between the production
+ * arm's velocity and a second solver's at the same parameters with the
+ * near-field pair count left `Off` (group 9). The request changes only a host
+ * count after the solve, so the two differ only as any two separate solves of
+ * one state do: on HIP, at np 1, two solves with the request on differ in
+ * 2903 of 7686 components by at most 3.4e-16 relative, and the `Off` solver
+ * by the same 3.4e-16 (ff-evaluate-overheads T4, job `f3r9U3eCQU8w`). 1e-12
+ * is about four decades above that and nine below the budget.
+ */
+constexpr double kPairCountRequestTolerance = 1.0e-12;
 
 //---------------------------------------------------------------------------//
 // Global reductions. Every reported scalar goes through one of these over
@@ -1137,17 +1150,17 @@ void runChecks( Beatnik::Test::Recorder& rec )
     // A solver at the production arm's parameters with the request left `Off`
     // evaluates the same state. Its diagnostics must carry the `-1` count and
     // the NaN fraction -- the NaN is what makes every `<` bound above fail for
-    // a reader that forgot to request -- and its velocity must equal the
-    // production arm's bit for bit: the request changes which host count
-    // runs, never the solve. One rank only; the branch is on `FmmParams`,
-    // identical on every rank, so a rank count adds nothing to it.
+    // a reader that forgot to request -- and its velocity must be finite and
+    // agree with the production arm's to `kPairCountRequestTolerance`: the
+    // request changes which host count runs, never the solve. One rank only;
+    // the branch is on `FmmParams`, identical on every rank, so a rank count
+    // adds nothing to it.
     //
     // THE CONTROL. A third solver at the production arm's parameters, the
     // request on, evaluates the same state and is compared with the
-    // production arm the same way. It is reported, not asserted: it says
-    // whether two separate solves at identical parameters agree bit for bit
-    // at all, which is what tells a difference caused by the request from
-    // one between any two solves.
+    // production arm the same way. It is reported, not asserted: two separate
+    // solves of one state do not agree bit for bit on HIP, so it is the
+    // round-off level against which the `Off` solver's difference reads.
     //-----------------------------------------------------------------------//
     if ( comm_size != 1 )
     {
@@ -1220,7 +1233,19 @@ void runChecks( Beatnik::Test::Recorder& rec )
         BEATNIK_CHECK_EQ( rec, off_diag.global_p2p_pair_count, -1 );
         BEATNIK_CHECK_TRUE( rec, std::isnan( off_diag.p2p_pair_fraction ) );
         BEATNIK_CHECK_EQ( rec, off_diag.global_particle_count, kVertices );
-        BEATNIK_CHECK_EQ( rec, differing, 0 );
+        long long off_nonfinite = 0;
+        {
+            auto h_off = Kokkos::create_mirror_view_and_copy(
+                Kokkos::HostSpace(), u_off );
+            for ( int i = 0; i < n_owned; ++i )
+                for ( int c = 0; c < 3; ++c )
+                    if ( !std::isfinite(
+                             static_cast<double>( h_off( i, c ) ) ) )
+                        ++off_nonfinite;
+        }
+        BEATNIK_CHECK_EQ( rec, off_nonfinite, 0 );
+        BEATNIK_CHECK_TRUE( rec, off_max_abs <=
+                                     kPairCountRequestTolerance * scale );
     }
 }
 
