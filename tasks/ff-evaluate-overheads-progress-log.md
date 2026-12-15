@@ -885,3 +885,66 @@ diagnostics phase is about 6 µs at level 5 np 1, and any reader it adds of
 `global_p2p_pair_count` / `p2p_pair_fraction` must request
 `EveryEvaluation`. Two separate FMM solves of one state differ at 3.4e-16 on
 HIP, so no test should compare two solves bitwise.
+
+## T4 review
+
+**Verdict:** Passed
+**Reviewed:** `8a5c39c^..501c1c3` (code: `8a5c39c`, `2aa6f1b`, `501c1c3`);
+`7bf77a1`, `2c730e6` and `f83419b` read as the docs commits.
+**Evidence:** implementing session's jobs, output read; no install and no job.
+`git diff 501c1c3..HEAD -- src tests examples CMakeLists.txt cmake scripts` is
+empty, and `2aa6f1b` and `501c1c3` each touch only
+`tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp`, so the probe binary from
+`8a5c39c` is the probe as reviewed.
+- `f3r9LRrW1QuD` (`scripts/tuolumne/ffo_diag_probe.flux t4`, output
+  `/p/lustre5/stewartj/beatnik/ffo/diag/ffo_diag_probe.f3r9LRrW1QuD.log`, all
+  206 lines): COMPLETED rc 0, queue wait 0 s, run 3.2 min; commit `8a5c39c`,
+  dirty 0, canopy `c5b448f`, `exe mtime` 13:02:30. Each `[fmmcost] header`
+  echoes `p2p_pair_count=1` for the four requested runs and `=0` for
+  `t4_L5_np1_off`. Count direction: `p2p_pairs` equals `## T3`'s series in
+  16 of 16 requested rows, step 1 included, and every row carries
+  `ff_diag_pair_count`. Sentinel direction: the `Off` run's 4 rows read
+  `p2p_pairs=-1` and `p2p_frac=nan`. Time: the `Off` run's `ff_diagnostics`
+  over steps 40/80/120 is 5.19 / 6.02 / 6.24 µs, median 6.02 µs against a
+  median step of 354.97 ms, `3 × phase / step_wall` = 0.005 % (bound 1 %).
+  Failure direction: `bogus=1` exited rc 1 with "unknown key 'bogus'", the
+  accepted list naming `p2p_pair_count`.
+- `f3r9XzG2gyiF` (`scripts/tuolumne/t4_fmm_vs_direct.flux 1`, output
+  `beatnik_t4_fmm_vs_direct.f3r9XzG2gyiF.log` in the checkout root, 672
+  lines): COMPLETED rc 0, queue wait 0 s, run 34 s; commit `501c1c3`, `exe
+  mtime` 13:28:03. `[PASS] Beatnik_Test_FmmVsDirect (44/44 checks)`, `SUMMARY:
+  PASS (1/1 rank counts)` on HIP; group 9's note reports `-1`, `nan`, the
+  `Off` solver at 3.37e-16 of the field scale (bound 1e-12) and the
+  request-on control at the same 3.37e-16. The two earlier rc 1 jobs
+  (`f3r9LRzaVVxB`, `f3r9U3eCQU8w`) are the bitwise clause the user replaced,
+  as recorded in `## T4 (stopped …)` and `### T4 control`.
+- Code: the diff touches exactly the **Fill in** files. The branch on
+  `_params.p2p_pair_count` sits inside the `ff_diag_pair_count` scope and
+  only returns 0; the 9-element `MPI_Allreduce` and the `global[4]`
+  round-trip throw are unconditional. The sentinels are published only after
+  the reduction, `global[1]` only under `EveryEvaluation`. `<limits>` is back
+  in the alphabetical block. Both declarations, the enum and the `FmmParams`
+  member state the sentinels and their global scope. Every reader the grep
+  finds requests the count: `profile_bubble` (`main`, after
+  `parseCommandLine`), the FmmCost probe (key, default 1), FmmKeyDemand,
+  FmmScan's arm (its gradient and potential evaluations share that
+  `FmmParams`, so the `CHECK_EQ` compares two real counts), Milestone0Fmm's
+  `makeFmmParams`, and FmmVsDirect's `makeFmmParams`, which also builds the
+  perturbed-ε and skew solvers whose fractions are bounded or printed. No
+  other code enumerates `FmmParams` fields (no CLI, deck or Python
+  counterpart). `Optimizations.md` has no diagnostics entry; README has the
+  `p2p_pair_count` row. The mechanical pass's candidates (three host mirrors
+  and one comment flagged as code, all in FmmVsDirect's one-off group 9) are
+  not defects. The only whitespace difference is the fraction assignment
+  moved into the new `if` block. No history words; no prompt file remains.
+
+Findings:
+1. [nit] `README.md:518` ("The velocities are identical either way") and
+   `src/Beatnik_Params.hpp:588-589` ("the velocities are identical either
+   way") say more than is true: two solves of one state differ at 3.4e-16 on
+   HIP whatever the request (`### T4 control`), which is the trap group 9 first
+   fell into. Saying "the request changes no velocity; two separate solves
+   differ only at round-off" would match the measurement. Accepted as a nit:
+   the request itself moves no velocity, which is what the sentence means.
+
+**Affects:** none — ff-adapter-comm T2's gate on T4 is clear.
