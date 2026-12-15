@@ -773,3 +773,73 @@ slot copies, which T2 already had, and test-side mirrors. All are dismissed.
 **Affects:** none — V1j is ready for `write-prompt`; `## T3`'s **Affects:**
 (V1j / V1 compare against the transposed forward build from beatnik
 `2ba2eca`, canopy `c5b448f`) stands.
+
+## V1j
+
+**Commits:** `4878b75` (`canopy_profiling_baseline.flux`: `BEATNIK_CPS_EXE_DIR`);
+the design-doc and log commit that records it follows.
+**Jobs:** all three submitted together from the checkout root at 15:10:58,
+staged directory `build-V1j/` (gitignored by `build-*`), script
+`scripts/tuolumne/canopy_profiling_baseline.flux`, `pdebug`, `-t 58m`:
+- `f3rALnPXwu4s` — `beatnik_ffac_v1j_hip_np1`, output
+  `beatnik_ffac_v1j_hip_np1.f3rALnPXwu4s.log`. Pending: read by `V1`.
+- `f3rALnYcFW7H` — `beatnik_ffac_v1j_hip_np4`, output
+  `beatnik_ffac_v1j_hip_np4.f3rALnYcFW7H.log`. Pending: read by `V1`.
+- `f3rALnhadA2K` — `beatnik_ffac_v1j_serial`, output
+  `beatnik_ffac_v1j_serial.f3rALnhadA2K.log`. Pending: read by `V1`.
+
+**Staging.** `git diff 2ba2eca..HEAD -- src tests examples CMakeLists.txt cmake`
+was empty after `4878b75`, so the installed binaries are HEAD's code.
+`build-V1j/` holds `Beatnik_Probe_FmmCost_MPI_HIP` and `_SERIAL`, copied with
+`cp -p` from `.spack-env/view/share/Beatnik/tests/` (mtime 14:50:30, T3's
+install; the HIP copy `cmp`-identical), `COMMIT` =
+`4878b758b7490e0983a9dcc0007b608a176f9bd7` and `CANOPY_COMMIT` =
+`c5b448f74e68217218239f7791b879c7a615092f` (canopy clean, 0 porcelain lines).
+The probe links no Beatnik or Canopy shared library (only Kokkos, Kokkos
+Kernels and Trilinos from the spack store), so a later Beatnik install
+cannot change what these jobs run; a Kokkos rebuild still could, so nothing
+is installed into the dev env while they are live.
+
+**Submit lines** (the `[cpb] submit =` line does not show the override):
+
+```
+K=quantize_root_half_width=1,device_op_table_assembly=1,indexed_comm_plan=1,dense_key_classify=1,forward_route_from_reverse=1,p2p_pair_count=1
+P0=persistent_comm_plan=0; P1=persistent_comm_plan=1; E="$PWD/build-V1j"
+BEATNIK_CPS_EXE_DIR="$E" BEATNIK_CPS_SWEEP="smsl5p0 5 1 300 25 HIP $K,$P0 400 -
+smsl5p1 5 1 300 25 HIP $K,$P1 400 -
+smsl4p1 4 1 1200 50 HIP $K,$P1 600 -
+smsl4p0 4 1 1200 50 HIP $K,$P0 600 -" flux batch --job-name=beatnik_ffac_v1j_hip_np1 scripts/tuolumne/canopy_profiling_baseline.flux
+# hip_np4: the same rows at np 4, estimates 300 300 500 500
+BEATNIK_CPS_EXE_DIR="$E" BEATNIK_CPS_SWEEP="smsl4p1 4 1 500 25 SERIAL $K,$P1 400 OMP_NUM_THREADS=1
+smsl4p0 4 1 500 25 SERIAL $K,$P0 400 OMP_NUM_THREADS=1
+smsl4p0 4 4 500 25 SERIAL $K,$P0 200 OMP_NUM_THREADS=1
+smsl4p1 4 4 500 25 SERIAL $K,$P1 200 OMP_NUM_THREADS=1" flux batch --job-name=beatnik_ffac_v1j_serial scripts/tuolumne/canopy_profiling_baseline.flux
+```
+
+`BEATNIK_CPB_SET` unset, `BEATNIK_CPS_BUDGET` at its default of 3300 s.
+
+**Decisions** (not reopened):
+- The runner gains `BEATNIK_CPS_EXE_DIR`. When set, each row runs the staged
+  `Beatnik_Probe_FmmCost_MPI_<space>` (a non-executable one fails the row),
+  and the provenance block lists the directory, echoes `COMMIT` and
+  `CANOPY_COMMIT`, and sets `BEATNIK_CANOPY_HASH` (printed in the probe's
+  header) from the latter, with no `git rev-parse`; a missing file fails the
+  job. Unset, the script is unchanged.
+- `COMMIT` is HEAD at staging (`4878b75`, after the script commit), not the
+  install's HEAD (`2ba2eca`); the empty code diff between them makes the two
+  equivalent for the binaries.
+- Arm order alternates as in O6: L5 `=0` first and L4 `=1` first in each HIP
+  job; SERIAL np 1 `=1` first, np 4 `=0` first. Every SERIAL row carries
+  `launch_env OMP_NUM_THREADS=1`; every row the Conventions knob string.
+- SERIAL runs as one job (four launches, about 12 min at T1's one-thread
+  rates), not O6's three.
+- No install, no regression-gate run, no milestone run (Build budget).
+
+**Estimate.** Recent `pdebug` waits 0–8 min; run time about 12 min for HIP
+np 1 (O6 11.9 min), 9.5 min for HIP np 4, about 12 min for SERIAL. The last
+job should finish around 15:35.
+
+**Affects:** V1 — reduce the three `beatnik_ffac_v1j_*.<jobid>.log` files
+above; each must echo `beatnik commit = 4878b75… (staged)` and canopy
+`c5b448f… (staged)`; nothing may be installed into the dev env until they
+finish.

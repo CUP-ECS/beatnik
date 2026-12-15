@@ -308,7 +308,11 @@ merge:
   `--env=` pairs; `launch()` binds 24 cores per task. `runtime_env.sh:46`
   exports `OMP_NUM_THREADS=24`; a row's `launch_env` `OMP_NUM_THREADS=1`
   overrides it for that launch, and mpibind then binds one thread per task
-  (T1).
+  (T1). With `BEATNIK_CPS_EXE_DIR` set, every row runs
+  `${BEATNIK_CPS_EXE_DIR}/Beatnik_Probe_FmmCost_MPI_<space>` instead of
+  `beatnik_exe`'s, and the provenance block echoes that directory's `COMMIT`
+  and `CANOPY_COMMIT` files (setting `BEATNIK_CANOPY_HASH` from the latter) in
+  place of the checkouts' HEADs; a missing file fails the job.
 - At one OpenMP thread the Cabana route's SERIAL L4 step is 450.3 ms at np 1
   and 172.7 ms at np 4, with the four distribute/migrate phases at 0.41 and
   0.93 ms per evaluation (`tasks/ff-adapter-comm-progress-log.md`, `## T1`).
@@ -632,7 +636,7 @@ four runs, by 8.40 % of the `=0` step wall at HIP L4 np 4 (threshold 0.6 %).
 T2's 0.197 ms and 118.0 ms (cross-job; the np 1 value also fell, 0.181 →
 0.130 ms, so not all of the difference is the collective).
 
-### V1j — Submit the SMS comparison, plan against Cabana — **NOT STARTED**
+### V1j — Submit the SMS comparison, plan against Cabana — **DONE**
 
 **Depends on:** T3.
 
@@ -664,6 +668,17 @@ T2's 0.197 ms and 118.0 ms (cross-job; the np 1 value also fell, 0.181 →
 **Exit criterion:** the staged directory exists with both commit files, the
 script echoes them, and `flux batch` accepted all three jobs, whose IDs are on
 the log's `**Jobs:**` line.
+
+**Met.** `build-V1j/` holds copies of the installed
+`Beatnik_Probe_FmmCost_MPI_HIP` and `_SERIAL` (mtime 14:50:30, T3's install;
+the HIP copy byte-identical to the view's), `COMMIT` = `4878b75…` (HEAD at
+staging; `git diff 2ba2eca..HEAD -- src tests examples CMakeLists.txt cmake`
+empty, so the binaries are that code) and `CANOPY_COMMIT` = `c5b448f…` (the
+install's canopy, clean). `canopy_profiling_baseline.flux` (`4878b75`) echoes
+both files in its provenance block when `BEATNIK_CPS_EXE_DIR` is set, and
+`bash -n` passes. `flux batch` accepted `f3rALnPXwu4s` (`hip_np1`),
+`f3rALnYcFW7H` (`hip_np4`) and `f3rALnhadA2K` (`serial`), all pending in
+`pdebug` at submission.
 
 ### V1 — Judge the plan on the SMS and settle `Optimizations.md` — **NOT STARTED**
 
