@@ -34,6 +34,14 @@
 # --env=NAME=VALUE (the launch's environment only; the probe's arguments are
 # unchanged) and echoed in the `[cpb] command:` line. Eight-column rows launch
 # with no --env.
+#
+# BEATNIK_CPS_EXE_DIR, if set, names a staged directory holding the
+# Beatnik_Probe_FmmCost_MPI_<space> binaries and two files, COMMIT (the
+# beatnik commit staged) and CANOPY_COMMIT (the canopy commit of the
+# install the binaries came from). Every row then runs the staged binary
+# instead of resolving it through beatnik_exe, and the provenance block
+# echoes those two files instead of the checkouts' HEADs; a missing file
+# fails the job. Unset, binaries and commits come from the env and checkouts.
 ############################################################################
 ############################################################################
 
@@ -82,14 +90,29 @@ beatnik_env_summary
 echo "[cpb] spack env status:"
 spack env status 2>&1 | sed 's/^/[cpb]   /'
 echo "[cpb] compiler = $(spack find --format '{name}@{version} {compiler}' beatnik 2>/dev/null | head -1)"
-echo "[cpb] beatnik commit = $(git -C "${BEATNIK_REPO}" rev-parse HEAD 2>/dev/null || echo unknown)"
-echo "[cpb] beatnik dirty  = $(git -C "${BEATNIK_REPO}" status --porcelain 2>/dev/null | wc -l) file(s)"
-git -C "${BEATNIK_REPO}" status --porcelain 2>/dev/null | sed 's/^/[cpb]   beatnik: /'
-export BEATNIK_CANOPY_HASH="$(git -C "${CANOPY_SRC}" rev-parse HEAD 2>/dev/null || echo unknown)"
-echo "[cpb] canopy src    = ${CANOPY_SRC}"
-echo "[cpb] canopy commit = ${BEATNIK_CANOPY_HASH}"
-echo "[cpb] canopy porcelain ($(git -C "${CANOPY_SRC}" status --porcelain 2>/dev/null | wc -l) line(s)):"
-git -C "${CANOPY_SRC}" status --porcelain 2>/dev/null | sed 's/^/[cpb]   canopy: /'
+BEATNIK_CPS_EXE_DIR="${BEATNIK_CPS_EXE_DIR:-}"
+if [ -n "${BEATNIK_CPS_EXE_DIR}" ]; then
+    for _f in COMMIT CANOPY_COMMIT; do
+        if [ ! -f "${BEATNIK_CPS_EXE_DIR}/${_f}" ]; then
+            echo "[cpb] FAIL: BEATNIK_CPS_EXE_DIR=${BEATNIK_CPS_EXE_DIR} has no ${_f}" >&2
+            exit 1
+        fi
+    done
+    echo "[cpb] staged exe dir = ${BEATNIK_CPS_EXE_DIR}"
+    ls -l --time-style=full-iso "${BEATNIK_CPS_EXE_DIR}" 2>/dev/null | sed 's/^/[cpb]   staged: /'
+    echo "[cpb] beatnik commit = $(cat "${BEATNIK_CPS_EXE_DIR}/COMMIT") (staged)"
+    export BEATNIK_CANOPY_HASH="$(cat "${BEATNIK_CPS_EXE_DIR}/CANOPY_COMMIT")"
+    echo "[cpb] canopy commit = ${BEATNIK_CANOPY_HASH} (staged)"
+else
+    echo "[cpb] beatnik commit = $(git -C "${BEATNIK_REPO}" rev-parse HEAD 2>/dev/null || echo unknown)"
+    echo "[cpb] beatnik dirty  = $(git -C "${BEATNIK_REPO}" status --porcelain 2>/dev/null | wc -l) file(s)"
+    git -C "${BEATNIK_REPO}" status --porcelain 2>/dev/null | sed 's/^/[cpb]   beatnik: /'
+    export BEATNIK_CANOPY_HASH="$(git -C "${CANOPY_SRC}" rev-parse HEAD 2>/dev/null || echo unknown)"
+    echo "[cpb] canopy src    = ${CANOPY_SRC}"
+    echo "[cpb] canopy commit = ${BEATNIK_CANOPY_HASH}"
+    echo "[cpb] canopy porcelain ($(git -C "${CANOPY_SRC}" status --porcelain 2>/dev/null | wc -l) line(s)):"
+    git -C "${CANOPY_SRC}" status --porcelain 2>/dev/null | sed 's/^/[cpb]   canopy: /'
+fi
 echo "[cpb] canopy spec   = $(spack find --variants canopy 2>/dev/null | grep -o 'canopy@[^%]*' | head -1)"
 echo "[cpb] submit = BEATNIK_CPB_SET=${BEATNIK_CPB_SET} flux batch scripts/tuolumne/canopy_profiling_baseline.flux"
 echo "[cpb] node = $(hostname)"
@@ -199,7 +222,17 @@ while IFS= read -r _row <&3; do
         _rc=1
         continue
     fi
-    _exe="$(beatnik_exe "Beatnik_Probe_FmmCost_MPI_${_space}")" || { _rc=1; continue; }
+    if [ -n "${BEATNIK_CPS_EXE_DIR}" ]; then
+        _exe="${BEATNIK_CPS_EXE_DIR}/Beatnik_Probe_FmmCost_MPI_${_space}"
+        if [ ! -x "${_exe}" ]; then
+            echo "[cpb] FAIL: ${_run}: staged binary ${_exe} is not executable" >&2
+            echo "[cpb] FAIL: ${_run}: staged binary ${_exe} is not executable"
+            _rc=1
+            continue
+        fi
+    else
+        _exe="$(beatnik_exe "Beatnik_Probe_FmmCost_MPI_${_space}")" || { _rc=1; continue; }
+    fi
     _args=( "${_level}" "${_steps}" "${_every}" )
     # A knob column may list several key=value pairs, comma-separated.
     [ "${_knob}" != "-" ] && _args+=( ${_knob//,/ } )
