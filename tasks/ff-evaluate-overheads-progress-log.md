@@ -818,3 +818,70 @@ file header's run-to-run note. Group 9's velocity clause needs a new
 criterion; that is the user's decision.
 
 **Affects:** T4 — still not DONE, pending the group 9 velocity criterion.
+
+## T4
+
+**Commits:** `8a5c39c` (code, README, `Optimizations.md`,
+`ffo_diag_probe.flux`), `2aa6f1b` (FmmVsDirect request-on control),
+`501c1c3` (group 9's velocity clause: round-off tolerance); docs `7bf77a1`,
+`2c730e6` and the commit that carries this section.
+**Jobs:**
+- `f3r9LRrW1QuD` — `scripts/tuolumne/ffo_diag_probe.flux t4`, output
+  `/p/lustre5/stewartj/beatnik/ffo/diag/ffo_diag_probe.f3r9LRrW1QuD.log`.
+  rc 0. Count direction (16/16 requested rows equal to T3), sentinel
+  direction (`Off` run `p2p_pairs=-1`, `p2p_frac=nan`), time direction (`Off`
+  0.005 % of the step) and failure direction (`bogus=1`). Binary from
+  `8a5c39c`; the two later code commits touch only FmmVsDirect, so the probe
+  source and binary behaviour are those measured.
+- `f3r9LRzaVVxB` — `t4_fmm_vs_direct.flux 1`, output
+  `beatnik_t4_fmm_vs_direct.f3r9LRzaVVxB.log`. rc 1: the exact `==` clause
+  failed (2674 of 7686 components). Sentinels passed.
+- `f3r9U3eCQU8w` — `t4_fmm_vs_direct.flux 1`, output
+  `beatnik_t4_fmm_vs_direct.f3r9U3eCQU8w.log`. rc 1 with the control: `Off`
+  and request-on solvers both differ from the production arm by 3.4e-16
+  relative. Shows the request moves no velocity.
+- `f3r9XzG2gyiF` — `t4_fmm_vs_direct.flux 1`, output
+  `beatnik_t4_fmm_vs_direct.f3r9XzG2gyiF.log` in the checkout root. rc 0,
+  `[PASS] 44/44`, `SUMMARY: PASS (1/1)` on HIP; commit `501c1c3`, `exe mtime`
+  13:28:03. `Off` vs production: 1861 components differ, max 3.4e-16
+  relative (bound `kPairCountRequestTolerance` = 1e-12); control: 2101
+  differ, max 3.4e-16. The exit criterion's FmmVsDirect clause.
+
+**Decisions** — as listed in `## T4 (stopped …)`, plus the user's, after the
+stop: add the request-on control and reinstall; then replace group 9's exact
+`==` with a round-off tolerance of 1e-12 of the field scale (about four
+decades above the measured 3.4e-16, nine below the 2e-3 budget), keeping the
+control as a reported note. The FmmVsDirect header's "nothing here is
+asserted bitwise" paragraph now cites the control's 3.4e-16.
+
+**Per-reader NaN check:** as recorded in `## T4 (stopped …)`; every bound on
+the fraction is a plain `<`, and FmmScan's count `CHECK_EQ` is a same-tree
+consistency check whose arm requests the count.
+
+**Install.** Three `spack install`s of the dev env, over the one-install
+budget by the user's decision: after `8a5c39c` (17 min 04 s, binaries
+13:02:30, 85 warnings), `2aa6f1b` (6 min 17 s, 13:19:13, 15 warnings) and
+`501c1c3` (6 min 20 s, 13:28:03, 15 warnings); every warning in Kokkos'
+`Kokkos_HIP_KernelLaunch.hpp`, none in a changed file. Canopy `c5b448f`
+throughout. `HIPCC_*_FLAGS_APPEND` unset and the three run `.cpp` touched
+before each; only `f3r8wSBXsgZM` (env `tuolumne_trilinos`) was queued.
+FmmVsDirect's `dirty = 10` counts the checkout's untracked files only.
+
+**Medians** — the table in `## T4 (stopped …)`: `ff_diag_pair_count` /
+`ff_diagnostics` (ms per evaluation) L4 np 1 0.482 / 0.486 (T3 0.489 /
+0.493), L5 np 1 5.117 / 5.124 (T3 4.906 / 4.913), L4 np 4 0.165 / 0.240
+(T3 0.160 / 0.211), L5 np 4 0.999 / 1.153 (T3 0.972 / 1.087); `Off` at L5
+np 1: `ff_diagnostics` 0.00602 ms (`ff_diag_pair_count` 0.00056 ms), 0.005 %
+of the 354.97 ms step, against T3's 4.09 %.
+
+**Checks.** `grep -n 'm2l_op_count_cap\|diagnostics phase' Optimizations.md`
+prints nothing; `git diff -U0 8a5c39c^..501c1c3 | grep -nE 'used to|previously|no longer|is gone|the old'`
+prints nothing; `grep -n unordered_map src/Beatnik_FarFieldInterface.hpp`
+hits only the include and `p2pPairCountLocal`.
+
+**Affects:** ff-adapter-comm T2 — unblocked; production evaluations skip the
+pair count (`FmmParams::p2p_pair_count` defaults to `Off`), so the
+diagnostics phase is about 6 µs at level 5 np 1, and any reader it adds of
+`global_p2p_pair_count` / `p2p_pair_fraction` must request
+`EveryEvaluation`. Two separate FMM solves of one state differ at 3.4e-16 on
+HIP, so no test should compare two solves bitwise.

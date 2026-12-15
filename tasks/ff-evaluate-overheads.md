@@ -301,29 +301,41 @@ rather than comparing against a job from before the merge.
   (483,074 vertices). A 3-step np 4 restart of it took 25.7 s wall
   (`verify_np04`, steve-profiling T3), with args
   `/p/lustre5/stewartj/beatnik/sp/stage/t3_verify.args`.
-- `ff_diagnostics` (`Beatnik_FarFieldInterface.hpp:1798`) carries three
-  level-2 sub-timers: `ff_diag_read` (`:1806`), `ff_diag_pair_count`
-  (`:1830`) and `ff_diag_reduce` (`:1846`). Level-2 timers fence on exit
+- `ff_diagnostics` (`Beatnik_FarFieldInterface.hpp:1812`) carries three
+  level-2 sub-timers: `ff_diag_read` (`:1820`), `ff_diag_pair_count`
+  (`:1850`) and `ff_diag_reduce` (`:1868`). Level-2 timers fence on exit
   (`src/Profiling.hpp:126-131`).
-- `p2pPairCountLocal` (`Beatnik_FarFieldInterface.hpp:1489`, `const`) is
+- `p2pPairCountLocal` (`Beatnik_FarFieldInterface.hpp:1503`, `const`) is
   serial host code: it builds a local
   `std::unordered_map<Canopy::MortonKey, long long>` from key to
   `global_count` over `cells()` (`reserve( cells.size() * 2 )`) on every
   call, then sums, per entry of `neighbor_lists`, the target's count times
   its neighbours' counts, one `find` each. A target or neighbour key absent
-  from `cells()` contributes zero. It keeps no member state.
+  from `cells()` contributes zero. It keeps no member state. `evaluate`
+  calls it only when `FmmParams::p2p_pair_count`
+  (`FarFieldPairCount`, `src/Beatnik_Types.hpp:195-205`; default `Off`)
+  is `EveryEvaluation`, inside the `ff_diag_pair_count` scope; under `Off`
+  the rank contributes 0 to the unchanged 9-element `MPI_Allreduce` and the
+  adapter publishes `global_p2p_pair_count = -1` and a quiet-NaN
+  `p2p_pair_fraction` (`:1902-1917`).
 - `FmmParams::parallel_p2p_pair_count`, its probe key and its README row are
   deleted (`a2b7068`).
 - `Beatnik_Probe_FmmCost` prints `p2p_frac` and the integer `p2p_pairs`
-  (`:959`) in every `[cost]` row.
+  (`:982`) in every `[cost]` row; its key `p2p_pair_count=<0|1>` (default 1)
+  sets the request, and `ffo_diag_probe.flux` runs one level 5 np 1 launch
+  with it 0.
 - `_diagnostics.maintenance` is set before the diagnostics phase: `Setup` at
-  `:1644`, the `autoMaintain` result at `:1623`.
-- Readers of `global_p2p_pair_count` / `p2p_pair_fraction`:
-  `examples/02_adaptive_mesh_bubble/profile_bubble.cpp`,
-  `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`,
-  `Beatnik_Probe_FmmKeyDemand.cpp`, `Beatnik_Test_FmmScan.cpp`,
-  `Beatnik_Test_Milestone0Fmm.cpp`, `Beatnik_Test_Milestone0FmmL4.cpp`,
-  `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp` (found by
+  `:1658`, the `autoMaintain` result at `:1637`.
+- Readers of `global_p2p_pair_count` / `p2p_pair_fraction`, each setting
+  `FarFieldPairCount::EveryEvaluation` on the `FmmParams` it reads:
+  `examples/02_adaptive_mesh_bubble/profile_bubble.cpp` (`main`, `:520`),
+  `tests/regression_tests/Beatnik_Probe_FmmCost.cpp` (`makeParams`, by its
+  key), `Beatnik_Probe_FmmKeyDemand.cpp` (`makeFmmParams`),
+  `Beatnik_Test_FmmScan.cpp` (the arm's `FmmParams`, `:819`),
+  `Beatnik_Test_Milestone0Fmm.cpp` and `Beatnik_Test_Milestone0FmmL4.cpp`
+  (`makeFmmParams`, shared by inclusion),
+  `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp` (`makeFmmParams`), whose
+  group 9 checks the `Off` sentinels (found by
   `grep -rn 'p2p_pair_fraction\|global_p2p_pair_count' src tests examples`).
 
 ## Progress log
@@ -635,7 +647,7 @@ PASS at every rank count on HIP. Both removal greps print nothing, and
 `grep -n unordered_map src/Beatnik_FarFieldInterface.hpp` hits only the
 include and `p2pPairCountLocal` (log `## T3`).
 
-### T4 — Compute the pair count only on request — **NOT STARTED**
+### T4 — Compute the pair count only on request — **DONE**
 **Depends on:** T3.
 **Fill in:**
 - `src/Beatnik_Types.hpp`, beside `FarFieldBasis` (`:189-193`):
@@ -655,12 +667,15 @@ include and `p2pPairCountLocal` (log `## T3`).
   `Beatnik_Test_FmmScan.cpp` (the arm's `FmmParams`, `:819`),
   `Beatnik_Test_Milestone0Fmm.cpp` (`makeFmmParams`, `:1081-1095`;
   `Milestone0FmmL4.cpp` includes that file), `Beatnik_Test_FmmVsDirect.cpp`
-  (`makeFmmParams`, `:470-484`).
+  (`makeFmmParams`, `:483-497`).
   Re-run the reader `grep` from Current state first; a new hit is a reader.
-- `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp`: one added check: a solver
-  built with `Off` reports `global_p2p_pair_count == -1` and a NaN
-  `p2p_pair_fraction` after one evaluation, and its velocities equal the
-  `EveryEvaluation` solver's bit for bit.
+- `tests/unit_tests/Beatnik_Test_FmmVsDirect.cpp`: one added check (group
+  9, np 1): a solver built with `Off` reports `global_p2p_pair_count == -1`
+  and a NaN `p2p_pair_fraction` after one evaluation, and its velocities are
+  finite and within `kPairCountRequestTolerance` (1e-12 of the field scale)
+  of the `EveryEvaluation` solver's, beside a reported request-on control.
+  Two separate solves of one state are not bit-identical on HIP (log
+  `## T4`), so the clause is a round-off tolerance, by the user's decision.
 - `tests/regression_tests/Beatnik_Probe_FmmCost.cpp`: the probe key
   `p2p_pair_count=<0|1>`, default `1`, any other value throwing with the
   key named; listed in the header doc and the accepted list, and echoed in
@@ -680,13 +695,32 @@ not). One install; submit `ffo_diag_probe.flux t4` and
 `t4_fmm_vs_direct.flux 1`.
 
 **Exit criterion:** `t4_fmm_vs_direct.flux 1` exits 0 on HIP, including the new
-`Off` check (sentinels reported, velocities bit-identical); `ffo_diag_probe.flux t4`
+`Off` check (sentinels reported, velocities within
+`kPairCountRequestTolerance` of the requested solver's); `ffo_diag_probe.flux t4`
 `[cost]` rows show `p2p_pairs` equal to T3's (the probe requests the count) and
 `ff_diag_pair_count` present; `ff_diagnostics`' level-5 np 1 median under
 `Off` is below 1 % of that launch's step (`3 × phase / step_wall`) and is
 recorded in the log, measured by one extra launch of the probe with
 `p2p_pair_count` left `Off` (a probe key `p2p_pair_count=<0|1>` added for it,
 echoed in the header).
+
+**Met.** Commits `8a5c39c` (code), `2aa6f1b` (FmmVsDirect control),
+`501c1c3` (group 9's velocity clause a round-off tolerance, by the user's
+decision after the control). Job `f3r9XzG2gyiF` (`t4_fmm_vs_direct.flux 1`;
+commit `501c1c3`, `exe mtime` 13:28:03) exited 0, 44/44 on HIP: the `Off`
+solver reports `-1` and `nan`, its velocity is finite and within 3.4e-16 of
+the field scale of the production arm's (bound 1e-12), and the request-on
+control differs by the same 3.4e-16. Job `f3r9LRrW1QuD`
+(`ffo_diag_probe.flux t4`; commit `8a5c39c`, dirty 0, canopy `c5b448f`,
+`exe mtime` 13:02:30; the later commits change only FmmVsDirect) exited 0:
+`p2p_pairs` equals T3's (job `f3r94tAANQvB`) in all 16 requested rows,
+every row carries `ff_diag_pair_count`, the `Off` run's 4 rows read
+`p2p_pairs=-1` and `p2p_frac=nan`, its `ff_diagnostics` median at level 5
+np 1 is 0.00602 ms, 0.005 % of the step (bound 1 %), and `bogus=1` exited 1
+naming `bogus` with `p2p_pair_count` in the accepted list;
+`fmm_profile_reduce.py --format probe` passes its count check 4/4 on every
+run, the `Off` run included. The `Optimizations.md` entry is gone and the
+history-word grep prints nothing (log `## T4`).
 
 ## Known risks
 
