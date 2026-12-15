@@ -844,3 +844,47 @@ SERIAL, so the last job should finish around 16:15.
 above; each must echo `beatnik commit = 4878b75… (staged)` and canopy
 `c5b448f… (staged)`; nothing may be installed into the dev env until they
 finish.
+
+## V1j review
+
+**Verdict:** Passed
+**Reviewed:** `4878b75^..4878b75` (the script); `c933653` and `1caaae2` (doc
+and log) read for the claims. The same session that implemented V1j wrote
+this review, so it is not an independent reading of the script; V1's first
+step (each log echoing the staged commits) is the independent check.
+**Evidence:** a submit task, so no verification job. At review time all three
+jobs were `SCHED` in `pdebug` (submitted 15:10:57–58, no output yet):
+`f3rALnPXwu4s` `beatnik_ffac_v1j_hip_np1`, `f3rALnYcFW7H`
+`beatnik_ffac_v1j_hip_np4`, `f3rALnhadA2K` `beatnik_ffac_v1j_serial`.
+- Staged directory: `build-V1j/` holds `Beatnik_Probe_FmmCost_MPI_HIP` and
+  `_SERIAL` (mtime 14:50:30.86, T3's install), `COMMIT` =
+  `4878b758b7490e0983a9dcc0007b608a176f9bd7`, which is the task's last code
+  commit (the two later commits touch only `tasks/`), and `CANOPY_COMMIT` =
+  `c5b448f74e68217218239f7791b879c7a615092f`.
+  `git diff 2ba2eca..4878b75 -- src tests examples CMakeLists.txt cmake` is
+  empty, so the binaries are that code. No build: V1j compiled nothing.
+- Each job's submitted environment (`flux job info --original <id> jobspec`)
+  carries `BEATNIK_CPS_EXE_DIR=<checkout>/build-V1j`, no `BEATNIK_CPB_SET` and
+  no `BEATNIK_CPS_BUDGET` (default 3300 s), and a `BEATNIK_CPS_SWEEP` equal to
+  the rows `## V1j` records: the Conventions knob string plus
+  `persistent_comm_plan=<0|1>` on every row, arms alternating as in O6, and
+  `OMP_NUM_THREADS=1` on all four SERIAL rows.
+- Script, read: with `BEATNIK_CPS_EXE_DIR` set, the job exits 1 before any
+  launch if `COMMIT` or `CANOPY_COMMIT` is missing. It lists the directory,
+  echoes both files as `beatnik commit = … (staged)` and
+  `canopy commit = … (staged)`, and exports `BEATNIK_CANOPY_HASH` from
+  `CANOPY_COMMIT`, with no `git rev-parse` for them. Every row takes
+  `${BEATNIK_CPS_EXE_DIR}/Beatnik_Probe_FmmCost_MPI_${_space}` and fails the
+  row (`_rc=1`) if that file is not executable. So the job reads no binary
+  outside the staged directory. With the variable unset, both branches are the
+  old lines verbatim. `launch()`'s binding is untouched, the BSD/SPDX header
+  stays, and `bash -n` passes. The failure branches are not exercised (a
+  submit task runs nothing), and by reading they fail before any launch.
+- `review_checks.py --range 4878b75^..4878b75`: no candidates. The diff
+  touches only the one script, which the task's **Submits:** field anticipates.
+  It carries no history wording. The prompt file `tasks/ff-adapter-comm_V1j.md`
+  is gone.
+
+**Affects:** none. V1 is ready for `write-prompt` once the three jobs finish.
+`## V1j`'s **Affects:** stands: check that each log echoes the staged
+`4878b75…` and `c5b448f…`.
