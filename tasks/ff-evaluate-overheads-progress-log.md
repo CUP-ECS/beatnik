@@ -787,3 +787,34 @@ the decision is the user's.
 
 **Affects:** T4 — needs a decision on group 9's velocity clause;
 ff-adapter-comm T2 — still waits on T4.
+
+### T4 control (after the stop, at the user's request)
+
+**Commits:** `2aa6f1b` (FmmVsDirect group 9: a request-on control solver,
+compared bitwise with the production arm and reported, not asserted, with
+max |du| for both comparisons).
+**Install:** a second `spack install` of the dev env after `2aa6f1b`, by the
+user's decision (over the one-install budget); probe, FmmVsDirect and
+`profile_bubble` `.cpp` touched, `HIPCC_*_FLAGS_APPEND` unset, `flux jobs`
+showing only `f3r8wSBXsgZM` (env `tuolumne_trilinos`). Incremental, 6 min
+17 s, binaries 13:19:13 (commit 13:12:54); 15 warnings, all in Kokkos'
+`Kokkos_HIP_KernelLaunch.hpp`.
+**Jobs:**
+- `f3r9U3eCQU8w` — `scripts/tuolumne/t4_fmm_vs_direct.flux 1`, output
+  `beatnik_t4_fmm_vs_direct.f3r9U3eCQU8w.log` in the checkout root. rc 1,
+  42/43, the same check 43 failing; commit `2aa6f1b`, `exe mtime` 13:19:13.
+
+| Compared with the production arm | components differing (of 7686) | max \|du\| | relative to field scale |
+|---|---|---|---|
+| `Off` solver | 2744 | 1.73472e-18 | 3.36685e-16 |
+| control, request on | 2903 | 1.73472e-18 | 3.36685e-16 |
+
+**Finding.** Two separate solves at identical parameters on the same state
+differ at round-off (3.4e-16 relative) on HIP whether or not the count is
+requested, so the request moves no velocity and an exact `==` between two
+solves cannot pass. The spun-up state also differs across jobs (production
+arm `m2l pairs` 168500 here, 168454 in `f3r9LRzaVVxB`), consistent with the
+file header's run-to-run note. Group 9's velocity clause needs a new
+criterion; that is the user's decision.
+
+**Affects:** T4 — still not DONE, pending the group 9 velocity criterion.
