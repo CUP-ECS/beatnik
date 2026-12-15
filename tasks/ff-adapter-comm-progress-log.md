@@ -835,9 +835,10 @@ smsl4p1 4 4 500 25 SERIAL $K,$P1 200 OMP_NUM_THREADS=1" flux batch --job-name=be
   rates), not O6's three.
 - No install, no regression-gate run, no milestone run (Build budget).
 
-**Estimate.** Recent `pdebug` waits 0–8 min; run time about 12 min for HIP
-np 1 (O6 11.9 min), 9.5 min for HIP np 4, about 12 min for SERIAL. The last
-job should finish around 15:35.
+**Estimate.** Recent `pdebug` waits were 0–8 min, but just after submission
+Flux gave all three an `eta` of 48 min (start about 16:00). Run time is about
+12 min for HIP np 1 (O6 11.9 min), 9.5 min for HIP np 4 and about 12 min for
+SERIAL, so the last job should finish around 16:15.
 
 **Affects:** V1 — reduce the three `beatnik_ffac_v1j_*.<jobid>.log` files
 above; each must echo `beatnik commit = 4878b75… (staged)` and canopy
