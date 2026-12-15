@@ -471,3 +471,55 @@ with the index, and the Canopy invalidation-rule reading stays in
 **Affects:** T3 — rewritten as above, NOT STARTED, depends on T3a; T4 —
 depends on T3 alone, no longer gated on a 1 % reading; ff-adapter-comm T2 —
 waits on T3 and T4 being DONE.
+
+## T3a review
+
+**Verdict:** Passed
+**Reviewed:** `b70cfa6^..b70cfa6` (code, probe, `ffo_pair_index_arms.flux`);
+`3303afa` read as the docs commit.
+**Evidence:** implementing session's job `f3qy9fRTPWZV`, output read; no
+install and no job.
+`git diff b70cfa6..HEAD -- src tests examples CMakeLists.txt cmake scripts`
+is empty (the two later commits touch only `tasks/`). The job,
+`scripts/tuolumne/ffo_pair_index_arms.flux`, output
+`/p/lustre5/stewartj/beatnik/ffo/diag/ffo_pair_index_arms.f3qy9fRTPWZV.log`
+(all 326 lines), shows COMPLETED rc 0, a 46 s queue wait and a 4.43 min run;
+commit `b70cfa6`, dirty 0, canopy `c5b448f`, `exe mtime` 15:26:32 after the
+commit.
+- Failure directions: `pair_index_build=sorted` exited 1 with
+  "pair_index_build must be hash or flat, got 'sorted'"; `bogus=1` exited 1
+  with "unknown key 'bogus'". Each `[fmmcost] header` echoes the arm it ran
+  (`pair_index_build=hash|flat`), so both arms were exercised.
+- Count direction: an independent parse of the `[cost]` rows finds
+  `p2p_pairs` equal to T2's job `f3qx4UrCFHP5` for the same run and step in
+  32 of 32 rows, step 1 included.
+- Medians and per-window values of `ff_diag_pair_count` and `ff_diagnostics`
+  over steps 40/80/120, recomputed for all eight runs, match `## T3a`
+  exactly (L5 np 1: `hash` 11.216 ms, `flat` 18.561 ms; windows 7.478 /
+  11.216 / 12.379 against 11.490 / 18.561 / 20.598). `flat` is slower in
+  every row, so the verdict does not rest on noise. Winner `hash`, not below
+  T2's 5.992 ms: the stop for a design change was the Do step 4 outcome.
+- Build: the install's `spack-build-out.txt` has 85 warnings, all in
+  Kokkos' `Kokkos_HIP_KernelLaunch.hpp`.
+- Code: the diff touches exactly the **Fill in** files; the `CellInfo`
+  `std::lower_bound` (**Removes**) is gone; both arms keep the
+  strict-ascending check and the absent-key skip; `_pair_flat_keys` is
+  documented (host, rank-local, empty under `HashMap`); the batch script
+  carries the header, sources the resolver first, resolves with
+  `beatnik_exe`, refuses `BEATNIK_USE_PROD=1` and echoes provenance. The
+  mechanical pass found no candidates; no history words and no
+  whitespace-only hunks.
+
+Findings:
+1. [nit] `src/Beatnik_FarFieldInterface.hpp:1561-1565` and the doc comment at
+   `:1549-1552` justify the strict-ascending check by binary search, which
+   only the `FlatKeys` arm does; under `HashMap` the check guards nothing.
+   Accepted: T3 deletes `buildPairIndex` with the check.
+2. [nit] `FmmParams::pair_index_build` has no README row, while the adapter-only
+   `forward_route_from_reverse` has one (`README.md:517`). Accepted: the
+   **Fill in** specified no row and T3 deletes the knob.
+
+**Affects:** T3 — the gate is clear; T3 deletes everything T3a added
+(`FarFieldPairIndexBuild`, `FmmParams::pair_index_build`, `_pair_flat_keys`
+with the other `_pair_*` members, the probe key, `ffo_pair_index_arms.flux`),
+so both nits close with it.
