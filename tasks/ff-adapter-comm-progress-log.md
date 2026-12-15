@@ -456,3 +456,65 @@ probe, the README and the unit-test `CMakeLists.txt` re-cited against
   step and the step 18.6 %, so the "latency-bound" entry's deletion criterion
   looks reachable; the np 1 step-wall moves (+0.9 %, outside the four phases,
   `=1` launched first) are what V1's longer SMS pairs should settle.
+
+## T2 review
+
+**Verdict:** Passed
+**Reviewed:** `f5c950b^..1f90cba` (code); `0e52782` (doc, log, `Optimizations.md`)
+read for the claims. `git diff 1f90cba..HEAD -- src tests examples CMakeLists.txt cmake scripts/tuolumne`
+is empty, so by the Conventions' last row the installed binaries and the
+implementing session's job outputs stand. No install and no job.
+**Evidence:** implementing session's jobs, outputs read in full; each echoes
+`commit = 1f90cba…` (canopy `c5b448f`), exe mtime 14:08:49:
+- `f3r9rnpLDXRh` — `scripts/tuolumne/ff_adapter_comm_check.flux`,
+  `beatnik_ffac_check.f3r9rnpLDXRh.log`; `COMPLETED`, rc 0, queue wait 7 s, run
+  1.8 min. `Beatnik_Test_FarFieldCommPlan` and `Beatnik_Test_FmmVsDirect` each
+  `PASS` at ranks 1–6 (ranks 5 and 6 on two nodes, so the plan's messages
+  crossed nodes), `SUMMARY: PASS (6/6)` for both, `exit rc=0`; 21 rank-lines of
+  `[PASS] Beatnik_Test_FarFieldCommPlan (96/96 checks)`, every launch under a
+  `flux run -t 3m`. The failure direction is cases 4 and 5 of the test, read in
+  the source: case 4 asserts on every rank that `build()` throws
+  `std::invalid_argument` naming the last rank, that `migrate()` then throws
+  `std::logic_error`, and that the plan rebuilds; case 5 asserts
+  `std::logic_error` for a too-long source and for a never-built plan.
+- `f3r9rnxtsNqD` — `canopy_profiling_baseline.flux`,
+  `beatnik_cpb_ffac_t2hip.f3r9rnxtsNqD.log`; `COMPLETED`, rc 0, queue wait 7 s,
+  run 2.3 min. `f3r9ro7TXEEj` — same script,
+  `beatnik_cpb_ffac_t2ser.f3r9ro7TXEEj.log`; `COMPLETED`, rc 0, queue wait 7 s,
+  run 3.2 min; every SERIAL `command:` line carries `--env=OMP_NUM_THREADS=1`
+  and mpibind prints `nths  1` for all 10 tasks. All eight launches print
+  `[cpb] LAUNCH … wall=`; every `[fmmcost] header` carries the Conventions knob
+  string and the arm's `persistent_comm_plan`. `fmm_profile_reduce.py --format
+  probe --states` passes the count check on 9/9/9/9 and 5/5/5/5 `[cost]` rows,
+  0 excluded, 0 sentinels.
+- Recomputed independently from the `[cost]` and `[acc]` rows: `[acc]`
+  (`time`, `acc_rel`, `acc_relative`, `acc_max_abs`, `acc_scale`,
+  `acc_nonfinite`) is identical between the arms at all 18 HIP and 10 SERIAL
+  (run, state) pairs. The four-phase sum, `=1` vs `=0`, per evaluation: HIP np 1
+  0.420 vs 0.533 ms, HIP np 4 0.782 vs 3.606 ms, SERIAL np 1 0.281 vs 0.480 ms,
+  SERIAL np 4 0.229 vs 0.910 ms — lower in all four; at HIP L4 np 4 the summed
+  difference is 7.86 % of the `=0` step wall (threshold 0.6 %). Every number in
+  `## T2`'s table and criterion paragraph matches.
+
+Read against the Conventions: the plan header names no Canopy type; all six
+kernels are on `RangePolicy<ExecutionSpace>` and capture only locals (no
+member access in a lambda body); every View is labelled
+`beatnik_ff_comm_plan_*` and allocated only in the constructor or by
+`growView` in `build()`/`migrate()`; the gather is fenced before the buffers
+reach MPI, and host reads of counts follow blocking `deep_copy`s; the only
+collective in `build()` is the `MPI_Alltoall`, which every rank reaches before
+any throw; `migrate()` throws only before posting, and every request is
+completed by one `MPI_Waitall`; the self block is neighbour 0 and steering
+slot 0, so the gather's self-bound tuples land in the receive buffer's first
+block. The adapter builds the plan or the distributor inside
+`ff_fwd_distribute` before the `MPI_LAND`, the two forward builders return
+Views under their new names (no old name remains outside `tasks/`),
+`recordForwardRoute` has one templated definition, and the new members and
+their initializers are both under `BEATNIK_ENABLE_CANOPY`.
+`persistent_comm_plan` is in `Beatnik_Params.hpp`, the probe's comment,
+parser, `p.fmm` and header, and README "FMM tunables". The new files carry the
+SPDX header; the diff adds no history wording, TODO or `#if 0`; the prompt
+file `tasks/ff-adapter-comm_T2.md` is gone.
+
+**Affects:** none — T3 is ready for `write-prompt`; `## T2`'s **Affects:**
+(T3 taken by its HIP clause, its comparison values) stands.
