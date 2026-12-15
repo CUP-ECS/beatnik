@@ -1141,6 +1141,13 @@ void runChecks( Beatnik::Test::Recorder& rec )
     // production arm's bit for bit: the request changes which host count
     // runs, never the solve. One rank only; the branch is on `FmmParams`,
     // identical on every rank, so a rank count adds nothing to it.
+    //
+    // THE CONTROL. A third solver at the production arm's parameters, the
+    // request on, evaluates the same state and is compared with the
+    // production arm the same way. It is reported, not asserted: it says
+    // whether two separate solves at identical parameters agree bit for bit
+    // at all, which is what tells a difference caused by the request from
+    // one between any two solves.
     //-----------------------------------------------------------------------//
     if ( comm_size != 1 )
     {
@@ -1157,25 +1164,57 @@ void runChecks( Beatnik::Test::Recorder& rec )
                                           params.zmodel, u_off );
         const auto& off_diag = fmm_off.farField().diagnostics();
 
+        fmm_type fmm_control(
+            comm, makeFmmParams( Beatnik::FarFieldBasis::CartesianTaylor,
+                                 kProductionOrder ) );
+        vector_view u_control( "beatnik_t4_u_pair_count_control", n_owned );
+        fmm_control.computeInterfaceVelocity( mesh, geometry, state,
+                                              *quadrature, params.zmodel,
+                                              u_control );
+
         // Exact comparison on the host mirrors: a component counts as
         // differing unless the two are `==`, so a NaN in either differs.
-        auto h_off =
-            Kokkos::create_mirror_view_and_copy( Kokkos::HostSpace(), u_off );
+        // `max_abs` is the largest |difference| over the finite components,
+        // in velocity units.
         auto h_on =
             Kokkos::create_mirror_view_and_copy( Kokkos::HostSpace(), u_fmm );
+        auto compare = [&]( const vector_view& u, long long& count,
+                            double& max_abs ) {
+            auto h =
+                Kokkos::create_mirror_view_and_copy( Kokkos::HostSpace(), u );
+            count = 0;
+            max_abs = 0.0;
+            for ( int i = 0; i < n_owned; ++i )
+                for ( int c = 0; c < 3; ++c )
+                    if ( !( h( i, c ) == h_on( i, c ) ) )
+                    {
+                        ++count;
+                        const double e = std::fabs(
+                            static_cast<double>( h( i, c ) - h_on( i, c ) ) );
+                        if ( e > max_abs )
+                            max_abs = e;
+                    }
+        };
         long long differing = 0;
-        for ( int i = 0; i < n_owned; ++i )
-            for ( int c = 0; c < 3; ++c )
-                if ( !( h_off( i, c ) == h_on( i, c ) ) )
-                    ++differing;
+        double off_max_abs = 0.0;
+        compare( u_off, differing, off_max_abs );
+        long long control_differing = 0;
+        double control_max_abs = 0.0;
+        compare( u_control, control_differing, control_max_abs );
 
         std::ostringstream os;
+        os.precision( 6 );
         os << "unrequested pair count: global_p2p_pair_count "
            << off_diag.global_p2p_pair_count << ", p2p fraction "
            << off_diag.p2p_pair_fraction << " (requested: "
            << production.p2p_fraction << "); " << differing << " of "
            << 3 * static_cast<long long>( n_owned )
-           << " velocity components differ from the production arm's";
+           << " velocity components differ from the production arm's, max "
+              "|du| "
+           << off_max_abs << " (" << ( off_max_abs / scale )
+           << " relative). CONTROL, request on: " << control_differing
+           << " differ, max |du| " << control_max_abs << " ("
+           << ( control_max_abs / scale ) << " relative)";
         rec.note( os.str() );
 
         BEATNIK_CHECK_EQ( rec, off_diag.global_p2p_pair_count, -1 );
