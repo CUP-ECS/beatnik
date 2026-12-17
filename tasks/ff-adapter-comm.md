@@ -316,10 +316,13 @@ merge:
 - At one OpenMP thread the Cabana route's SERIAL L4 step is 450.3 ms at np 1
   and 172.7 ms at np 4, with the four distribute/migrate phases at 0.41 and
   0.93 ms per evaluation (`tasks/ff-adapter-comm-progress-log.md`, `## T1`).
-  T3's same-job pairs, with the transposed forward build, put the plan
-  route's four phases at 0.27 / 0.22 ms per evaluation on SERIAL np 1 / np 4
-  and 0.32 / 0.69 ms on HIP np 1 / np 4, against the Cabana route's 0.45 /
-  0.90 and 0.53 / 3.56 ms (`## T3`; T2's are in `## T2`).
+  V1's SMS pairs (one job per backend and rank count, from the T3 install)
+  put the plan route's four phases at 0.264 / 0.218 ms per evaluation on
+  SERIAL L4 np 1 / np 4 (one thread), 0.391 / 0.877 ms on HIP L4 and
+  0.597 / 0.957 ms on HIP L5, against the Cabana route's 0.475 / 0.966,
+  0.554 / 3.910 and 0.518 / 3.757 ms; at HIP np 4 that is 2.74 % against
+  10.15 % of the step at L4 and 1.53 % against 5.55 % at L5 (`## V1`; T2's
+  and T3's shorter pairs are in `## T2` and `## T3`).
 - The baseline: canopy_profiling O6's SERIAL `o1` rows (jobs `f3gpoMCibuNo`
   np 1, `f3gpoMgdYP7M` np 4; logs `beatnik_o6_*.f3gpo*.log` at the repo root)
   and HIP shares (`tasks/canopy_profiling-progress-log.md`, `## O6`). Every
@@ -680,11 +683,11 @@ both files in its provenance block when `BEATNIK_CPS_EXE_DIR` is set, and
 `f3rALnYcFW7H` (`hip_np4`) and `f3rALnhadA2K` (`serial`), all pending in
 `pdebug` at submission.
 
-### V1 — Judge the plan on the SMS and settle `Optimizations.md` — **NOT STARTED**
+### V1 — Judge the plan on the SMS and settle `Optimizations.md` — **DONE**
 
 **Depends on:** V1j.
 
-**Fill in:** `Optimizations.md`; this design's status line.
+**Fill in:** `Optimizations.md`.
 
 **Removes:** the two `Optimizations.md` entries named in Problem, each only if
 its criterion below holds; otherwise the entry is rewritten with V1's
@@ -716,6 +719,25 @@ and `Optimizations.md` reflects the two verdicts by the rules in step 3 —
 `grep -n "latency-bound\|slower at 4 ranks than at 1" Optimizations.md` shows
 the latency entry gone or carrying V1's numbers, and the SERIAL entry gone
 (replaced by the OpenMP finding) or carrying V1's numbers.
+
+**Met.** The three V1j jobs (`f3rALnPXwu4s`, `f3rALnYcFW7H`,
+`f3rALnhadA2K`) are `COMPLETED` with rc 0, every one of their 12 launches
+printed `[PASS]` on every rank and a `LAUNCH … wall=` line, and each log
+echoes `beatnik commit = 4878b75… (staged)` and `canopy commit = c5b448f…
+(staged)`, matching `build-V1j/COMMIT` and `CANOPY_COMMIT`; all 10 SERIAL
+tasks print `nths  1`. `fmm_profile_reduce.py --format probe --states`
+passes the count check on every run (13/13/25/25 `[cost]` rows per HIP job,
+21×4 SERIAL, 0 excluded, 0 sentinels). `[acc]` (`time`, `acc_rel`,
+`acc_relative`, `acc_max_abs`, `acc_scale`, `acc_nonfinite`) is identical
+between the arms at all 25 L4, 13 L5 and 21 SERIAL states of every run.
+`ff_fwd_migrate + ff_rev_migrate` with `=1` is below `=0` by 6.17 % of the
+`=0` step wall at HIP L4 np 4 (spread 0.6 %) and 3.18 % at L5 np 4 (spread
+1.7 %), so the latency entry is deleted. The `=1` arm's SERIAL np 4 step
+wall is 0.354 of its np 1 step wall, so the SERIAL entry is replaced by the
+OpenMP finding with T1's and V1's one-thread numbers and the 24-thread
+plan route left open. `grep -n "latency-bound\|slower at 4 ranks than at 1"
+Optimizations.md` is empty; no file outside `tasks/` names either entry.
+Tables and the np 1 step-wall finding: `## V1` of the log.
 
 ## Known risks
 

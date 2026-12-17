@@ -888,3 +888,385 @@ jobs were `SCHED` in `pdebug` (submitted 15:10:57–58, no output yet):
 **Affects:** none. V1 is ready for `write-prompt` once the three jobs finish.
 `## V1j`'s **Affects:** stands: check that each log echoes the staged
 `4878b75…` and `c5b448f…`.
+
+## V1
+
+**Commits:** no code commit. One commit records V1: `Optimizations.md`,
+`tasks/ff-adapter-comm.md` and this section (the commit that adds this
+section).
+**Jobs:** V1j's three jobs, read and not re-run; script
+`scripts/tuolumne/canopy_profiling_baseline.flux`, `BEATNIK_CPS_EXE_DIR` =
+`build-V1j/`, outputs in the checkout root (kept for the review):
+- `f3rALnPXwu4s` — `beatnik_ffac_v1j_hip_np1.f3rALnPXwu4s.log`; `COMPLETED`,
+  rc 0, 8.8 min (`total wall 503s rc=0`). HIP np 1, L5 `=0` then `=1` (300
+  steps, every 25), L4 `=1` then `=0` (1200 steps, every 50). `[acc]`
+  identical; four phases lower with `=1` at L4 and **higher** at L5 (below
+  the spread); step wall −1.95 % (L4) and +3.28 % (L5).
+- `f3rALnYcFW7H` — `beatnik_ffac_v1j_hip_np4.f3rALnYcFW7H.log`; `COMPLETED`,
+  rc 0, 8.2 min (`total wall 410s rc=0`). The same rows at np 4. `[acc]`
+  identical; the migrates lower with `=1` by 6.17 % (L4) and 3.18 % (L5) of
+  the `=0` step wall: the latency entry's deletion direction.
+- `f3rALnhadA2K` — `beatnik_ffac_v1j_serial.f3rALnhadA2K.log`; `COMPLETED`,
+  rc 0, 13.6 min (`total wall 732s rc=0`). SERIAL L4, 500 steps every 25,
+  np 1 `=1` then `=0`, np 4 `=0` then `=1`, every launch
+  `--env=OMP_NUM_THREADS=1`. `[acc]` identical; four phases lower with `=1`
+  at both rank counts; np 4 / np 1 summed step wall 0.354 (`=1`) and 0.361
+  (`=0`): the SERIAL entry's replacement direction.
+
+**Provenance and binding.** Every log echoes `beatnik commit =
+4878b758b7490e0983a9dcc0007b608a176f9bd7 (staged)` and `canopy commit =
+c5b448f74e68217218239f7791b879c7a615092f (staged)`, matching
+`build-V1j/COMMIT` and `build-V1j/CANOPY_COMMIT`, and lists the staged
+binaries (mtime 14:50:30, T3's install). Every `command:` line runs
+`build-V1j/Beatnik_Probe_FmmCost_MPI_<space>` under `launch()`'s binding
+(`--exclusive --gpus-per-task=1 --cores-per-task=24
+--setopt=mpibind=verbose:1`); every `[fmmcost] header` carries the
+Conventions knob string and the row's `persistent_comm_plan`; all 10 SERIAL
+tasks print `mpibind: task … nths  1`, the HIP tasks `nths 24`. All 12
+launches print `[PASS] Beatnik_Probe_FmmCost (2/2 checks)` on every rank and a
+`LAUNCH … wall=` line. The only other stderr is the loader's
+`libz.so.1: no version information available` note from ROCm's
+`libamd_comgr`, two per rank per launch on both binaries, which T2 and T3's
+logs also show.
+
+`git diff 4878b75..HEAD -- src tests examples CMakeLists.txt cmake scripts/tuolumne`
+is empty.
+
+**Decisions** (not reopened):
+- No install, no build, no new job: V1 reads the V1j logs only. None of them
+  shows the exit criterion unmet, so nothing was resubmitted.
+- Reduction as `## T3`: each interval's per-evaluation phase values weighted
+  by its `evals` and its `step_wall` by its `steps`; each phase per
+  evaluation and summed over the run; the four-phase sum as a share of the
+  summed step wall; waits at np 4 as mean (max over ranks). Evaluations per
+  run: 3600 (HIP L4), 900 (HIP L5), 1500 (SERIAL L4), equal between arms.
+- The HIP np 1 step-wall question is settled by the `=1` vs `=0` difference
+  at L4 and L5 np 1 against the run-level spread, with no threshold; it gates
+  neither verdict.
+- The SERIAL entry is replaced, not deleted: the new entry states T1's cause
+  and leaves the remedy open with T1's and V1's one-thread numbers; its title
+  does not contain "slower at 4 ranks than at 1". The latency entry is deleted
+  outright (implemented and kept), so it goes nowhere else.
+- Every SERIAL row ran at `OMP_NUM_THREADS=1`; nothing here measures the plan
+  route at 24 threads, and the replacement entry says so.
+- The design's status line stays `IN PROGRESS` (it becomes COMPLETE only
+  after the feature sweep); V1's **Fill in** no longer lists it.
+
+`fmm_profile_reduce.py --format probe --states` on each log: rc 0, `count
+check (maint sum == evals == 3*steps)` passed on 13 / 13 / 25 / 25 `[cost]`
+rows in each HIP log and 21 × 4 in the SERIAL log, 0 excluded, 0 sentinels.
+
+**Measured, per run** — per evaluation in ms; then the sum over the run in
+ms; waits at np 4 as mean (max over ranks); the four-phase column adds its
+share of summed step wall; `ff_solve` and `ff_maintain` per evaluation:
+
+| Run | arm | step ms (sum s) | fwd_wait | fwd_distribute | fwd_migrate | rev_wait | rev_distribute | rev_migrate | four phases | ff_solve | ff_maintain |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| L4 HIP np1 | =1 | 107.07 (128.48) | 0.001; 3.1 | 0.150; 539.0 | 0.037; 133.1 | 0.001; 3.1 | 0.169; 608.4 | 0.036; 128.6 | 0.391; 1409.1; 1.10 % | 15.234 | 18.198 |
+| L4 HIP np1 | =0 | 109.20 (131.04) | 0.001; 3.0 | 0.167; 600.4 | 0.098; 353.4 | 0.001; 3.9 | 0.202; 727.2 | 0.087; 314.6 | 0.554; 1995.6; 1.52 % | 15.371 | 18.499 |
+| L5 HIP np1 | =1 | 363.16 (108.95) | 0.001; 1.0 | 0.232; 208.7 | 0.038; 34.4 | 0.003; 2.5 | 0.288; 259.4 | 0.039; 35.2 | 0.597; 537.6; 0.49 % | 33.738 | 80.415 |
+| L5 HIP np1 | =0 | 351.63 (105.49) | 0.001; 0.8 | 0.132; 119.1 | 0.078; 70.1 | 0.002; 1.9 | 0.223; 200.9 | 0.084; 75.9 | 0.518; 466.0; 0.44 % | 33.618 | 77.195 |
+| L4 HIP np4 | =1 | 95.93 (115.11) | 0.068 (0.100); 244.1 | 0.150; 541.2 | 0.272; 980.3 | 0.410 (0.671); 1477.4 | 0.175; 630.5 | 0.279; 1004.4 | 0.877; 3156.4; 2.74 % | 14.725 | 13.622 |
+| L4 HIP np4 | =0 | 115.55 (138.66) | 0.065 (0.131); 233.0 | 0.481; 1732.9 | 1.479; 5323.2 | 0.416 (0.682); 1498.3 | 0.499; 1796.7 | 1.450; 5221.4 | 3.910; 14074.2; 10.15 % | 16.441 | 14.082 |
+| L5 HIP np4 | =1 | 187.27 (56.18) | 0.071 (0.116); 64.0 | 0.176; 158.8 | 0.285; 256.5 | 1.556 (2.296); 1400.4 | 0.211; 189.7 | 0.285; 256.5 | 0.957; 861.4; 1.53 % | 23.711 | 32.708 |
+| L5 HIP np4 | =0 | 203.02 (60.91) | 0.083 (0.129); 74.7 | 0.488; 439.5 | 1.369; 1232.0 | 1.562 (2.309); 1405.5 | 0.544; 489.8 | 1.356; 1220.4 | 3.757; 3381.7; 5.55 % | 25.124 | 32.900 |
+| L4 SERIAL np1 | =1 | 502.68 (251.34) | 0.001; 1.3 | 0.026; 39.5 | 0.055; 83.1 | 0.002; 3.5 | 0.091; 136.9 | 0.091; 137.1 | 0.264; 396.6; 0.16 % | 147.272 | 16.458 |
+| L4 SERIAL np1 | =0 | 499.51 (249.76) | 0.001; 1.2 | 0.079; 119.1 | 0.053; 80.0 | 0.003; 3.9 | 0.246; 369.7 | 0.096; 143.4 | 0.475; 712.1; 0.29 % | 146.235 | 16.239 |
+| L4 SERIAL np4 | =1 | 177.70 (88.85) | 0.044 (0.077); 66.2 | 0.020; 29.5 | 0.069; 102.9 | 0.374 (0.563); 560.5 | 0.041; 62.2 | 0.089; 132.9 | 0.218; 327.4; 0.37 % | 48.911 | 8.005 |
+| L4 SERIAL np4 | =0 | 180.31 (90.15) | 0.045 (0.078); 66.9 | 0.298; 446.6 | 0.103; 154.6 | 0.374 (0.566); 561.6 | 0.447; 670.1 | 0.118; 177.2 | 0.966; 1448.6; 1.61 % | 49.113 | 7.769 |
+
+**Verdict 1 — "Forward and reverse migrates are latency-bound": deleted.**
+`ff_fwd_migrate + ff_rev_migrate`, summed, `=0` minus `=1`, as a share of
+the `=0` summed step wall: **HIP L4 np 4 8560.0 ms, 6.17 % (spread 0.6 %)**;
+**HIP L5 np 4 1939.3 ms, 3.18 % (spread 1.7 %)**. Both above the spread. Per
+evaluation the forward migrate falls 1.479 → 0.272 ms (L4) and 1.369 →
+0.285 ms (L5), the reverse 1.450 → 0.279 and 1.356 → 0.285 ms; the two
+migrates are 1.72 % (L4) and 0.91 % (L5) of the `=1` step against 7.60 % and
+4.03 % with `=0`. The four phases fall from 10.15 % to 2.74 % of the step at
+L4 and from 5.55 % to 1.53 % at L5, and the step wall 16.98 % (115.55 →
+95.93 ms) and 7.76 % (203.02 → 187.27 ms); `ff_solve` is also lower per
+evaluation (−1.72 and −1.41 ms), and the reverse wait is unchanged (0.410 vs
+0.416 ms at L4, 1.556 vs 1.562 ms at L5), so the step's gain is not a
+rebalancing. The plan route reuses buffers from Beatnik, the remedy the
+entry named for Cabana, so nothing replaces it.
+
+**Verdict 2 — "SERIAL FMM runs are slower at 4 ranks than at 1": replaced by
+the OpenMP finding.** At one thread the `=1` arm's np 4 summed step wall
+(88.85 s) is below its np 1 one (251.34 s): ratio **0.354** (np 4 2.83x
+faster); the `=0` arm's is **0.361** (90.15 / 249.76 s, 2.77x). T1's
+one-thread Cabana ratio was 0.384 (172.7 / 450.3 ms/step). Four-phase share of
+summed step wall: `=1` 0.158 % (np 1) and 0.369 % (np 4), `=0` 0.285 % and
+1.607 %; T1's one-thread Cabana shares 0.27 % and 1.63 %, its 24-thread ones
+67.5 % and 91.7 %. The replacement entry ("SERIAL FMM runs run host kernels
+on 24 OpenMP threads") states the cause, these numbers, and the open items:
+no run measured the plan route at 24 threads while `runtime_env.sh:46` still
+exports `OMP_NUM_THREADS=24`, and T1's `ff_solve` (−5.8 % / −4.8 %) and
+`ff_maintain` (−25 % / −40 %) drops at one thread are not separated.
+
+The four-phase sum is lower with `=1` in five of six runs: SERIAL np 1
+315.5 ms (0.13 % of the `=0` wall), SERIAL np 4 1121.1 ms (1.24 %), HIP L4
+np 1 586.5 ms (0.45 %), HIP L4 np 4 10917.9 ms (7.87 %), HIP L5 np 4 2520.2 ms
+(4.14 %). At **HIP L5 np 1 it is higher with `=1`** by 71.7 ms (0.07 % of the
+`=0` wall, below the 1.7 % spread, so no loss is claimed): the plan's
+distributes cost more than Cabana's at 10242 tuples on one rank (forward
+0.232 vs 0.132 ms, reverse 0.288 vs 0.223 ms per evaluation) while its
+migrates cost less (0.038 vs 0.078, 0.039 vs 0.084 ms), in every state after
+step 1 (per-state table below). This is the build overhead `Optimizations.md`
+"`FarFieldCommPlan::build()` is launch- and sync-bound on HIP" describes,
+now visible at L5; that entry is not V1's and is left as it is.
+
+**HIP np 1 step wall, `=1` vs `=0`.** L4: **−1.95 %** (107.07 vs 109.20 ms;
+spread 0.6 %), −1.3 % to −3.6 % in every state. L5: **+3.28 %** (363.16 vs
+351.63 ms; spread 1.7 %), +2.7 % to +5.1 % in every state after step 1. Both
+are above their spread and of opposite sign. Little of either is the
+adapter: at L4 the four phases are −0.49 ms of the −2.13 ms per step,
+`ff_solve` −0.41 and `ff_maintain` −0.91; at L5 the four phases are +0.24 ms
+of +11.53 ms, `ff_solve` +0.36 and `ff_maintain` **+9.66 ms (84 %)**. In
+this job the arm launched first at each level was the faster one (L5 `=0`
+first, L4 `=1` first); with T2's +0.9 % and T3's −7.2 % (L4, `=1` first) the
+sign across four same-job pairs is +, −, −, + and follows neither the arm nor
+the launch order consistently. Settled: the plan has no stable effect on the
+HIP np 1 step wall; the differences are outside the four phases, mostly in
+`ff_maintain`, and run order and the forward order Canopy receives stay
+confounded in these pairs. It gates neither verdict.
+
+SERIAL step wall, `=1` vs `=0`: np 1 +0.63 % (502.68 vs 499.51 ms; `=1`
+first), np 4 −1.44 % (177.70 vs 180.31 ms; `=0` first). Not claimed: no
+SERIAL run-level spread is defined, and R1's cross-job SERIAL variation is
+±25 % per state.
+
+`[acc]`: every printed field (`time`, `acc_rel`, `acc_relative`,
+`acc_max_abs`, `acc_scale`, `acc_nonfinite`) is identical between the arms
+at all 25 HIP L4, 13 HIP L5 and 21 SERIAL L4 states of every run, and
+identical across HIP np 1, HIP np 4, SERIAL np 1 and SERIAL np 4 at every
+shared state (and HIP L5 np 1 against np 4); `acc_relative=1` and
+`acc_nonfinite=0` on all 236 rows. The L4 values at steps 1–200 equal
+`## T2`'s table. R2 did not fire.
+
+**Per state** (per-evaluation four-phase sum; step wall per step; np 4
+adds the reverse wait's mean):
+
+**L4 HIP np1** — per state, ms per evaluation (step wall ms per step)
+
+| step | four =1 | four =0 | step =1 | step =0 | =1 vs =0 |
+|---|---|---|---|---|---|
+| 1 | 0.420 | 0.641 | 304.19 | 315.66 | -3.6 % |
+| 50 | 0.384 | 0.555 | 84.65 | 86.91 | -2.6 % |
+| 100 | 0.385 | 0.550 | 90.04 | 92.13 | -2.3 % |
+| 150 | 0.386 | 0.543 | 92.02 | 94.17 | -2.3 % |
+| 200 | 0.386 | 0.543 | 92.63 | 94.39 | -1.9 % |
+| 250 | 0.382 | 0.540 | 84.76 | 86.55 | -2.1 % |
+| 300 | 0.375 | 0.546 | 85.06 | 87.25 | -2.5 % |
+| 350 | 0.381 | 0.539 | 90.08 | 91.89 | -2.0 % |
+| 400 | 0.385 | 0.546 | 91.71 | 93.84 | -2.3 % |
+| 450 | 0.394 | 0.549 | 95.23 | 96.77 | -1.6 % |
+| 500 | 0.400 | 0.546 | 95.82 | 97.70 | -1.9 % |
+| 550 | 0.399 | 0.552 | 108.48 | 110.26 | -1.6 % |
+| 600 | 0.399 | 0.553 | 115.61 | 117.10 | -1.3 % |
+| 650 | 0.395 | 0.558 | 121.50 | 123.88 | -1.9 % |
+| 700 | 0.397 | 0.567 | 116.09 | 118.27 | -1.8 % |
+| 750 | 0.403 | 0.557 | 115.55 | 117.37 | -1.6 % |
+| 800 | 0.393 | 0.563 | 110.29 | 112.49 | -2.0 % |
+| 850 | 0.399 | 0.557 | 115.57 | 117.75 | -1.8 % |
+| 900 | 0.396 | 0.558 | 106.61 | 109.29 | -2.5 % |
+| 950 | 0.405 | 0.562 | 124.22 | 126.71 | -2.0 % |
+| 1000 | 0.393 | 0.562 | 118.82 | 121.26 | -2.0 % |
+| 1050 | 0.386 | 0.562 | 124.54 | 127.12 | -2.0 % |
+| 1100 | 0.397 | 0.571 | 133.23 | 135.52 | -1.7 % |
+| 1150 | 0.390 | 0.562 | 127.49 | 130.12 | -2.0 % |
+| 1200 | 0.385 | 0.562 | 125.23 | 127.41 | -1.7 % |
+
+**L5 HIP np1** — per state, ms per evaluation (step wall ms per step)
+
+| step | four =1 | four =0 | step =1 | step =0 | =1 vs =0 |
+|---|---|---|---|---|---|
+| 1 | 0.735 | 0.775 | 751.40 | 1250.17 | -39.9 % |
+| 25 | 0.574 | 0.465 | 230.91 | 219.67 | +5.1 % |
+| 50 | 0.600 | 0.504 | 342.13 | 330.03 | +3.7 % |
+| 75 | 0.599 | 0.508 | 366.34 | 356.55 | +2.7 % |
+| 100 | 0.600 | 0.517 | 383.84 | 366.32 | +4.8 % |
+| 125 | 0.594 | 0.517 | 387.55 | 371.94 | +4.2 % |
+| 150 | 0.610 | 0.527 | 398.92 | 382.05 | +4.4 % |
+| 175 | 0.605 | 0.528 | 394.68 | 378.82 | +4.2 % |
+| 200 | 0.599 | 0.533 | 386.23 | 372.00 | +3.8 % |
+| 225 | 0.596 | 0.521 | 377.32 | 366.02 | +3.1 % |
+| 250 | 0.601 | 0.532 | 366.67 | 355.57 | +3.1 % |
+| 275 | 0.595 | 0.528 | 358.47 | 347.91 | +3.0 % |
+| 300 | 0.588 | 0.520 | 343.98 | 331.42 | +3.8 % |
+
+**L4 HIP np4** — per state, ms per evaluation (step wall ms per step)
+
+| step | four =1 | four =0 | rev_wait =1 | rev_wait =0 | step =1 | step =0 | =1 vs =0 |
+|---|---|---|---|---|---|---|---|
+| 1 | 1.186 | 2.265 | 0.383 | 0.399 | 355.87 | 367.10 | -3.1 % |
+| 50 | 0.665 | 3.420 | 0.639 | 0.637 | 79.79 | 92.51 | -13.8 % |
+| 100 | 0.698 | 3.375 | 0.582 | 0.590 | 81.50 | 94.24 | -13.5 % |
+| 150 | 0.671 | 3.359 | 0.382 | 0.375 | 82.46 | 94.73 | -13.0 % |
+| 200 | 0.733 | 3.503 | 0.462 | 0.471 | 84.69 | 99.80 | -15.1 % |
+| 250 | 0.823 | 3.963 | 0.546 | 0.564 | 78.84 | 97.84 | -19.4 % |
+| 300 | 0.817 | 3.877 | 0.498 | 0.530 | 79.82 | 98.88 | -19.3 % |
+| 350 | 0.866 | 3.936 | 0.429 | 0.462 | 92.07 | 111.48 | -17.4 % |
+| 400 | 0.840 | 4.010 | 0.510 | 0.509 | 103.31 | 122.80 | -15.9 % |
+| 450 | 0.836 | 4.040 | 0.392 | 0.403 | 90.48 | 109.76 | -17.6 % |
+| 500 | 0.829 | 4.076 | 0.429 | 0.436 | 92.24 | 111.59 | -17.3 % |
+| 550 | 0.881 | 4.006 | 0.404 | 0.440 | 97.12 | 116.88 | -16.9 % |
+| 600 | 0.892 | 4.022 | 0.487 | 0.494 | 102.44 | 123.47 | -17.0 % |
+| 650 | 0.884 | 4.011 | 0.342 | 0.342 | 104.40 | 124.25 | -16.0 % |
+| 700 | 0.901 | 3.981 | 0.341 | 0.323 | 101.53 | 120.27 | -15.6 % |
+| 750 | 0.878 | 4.049 | 0.397 | 0.387 | 98.57 | 118.69 | -17.0 % |
+| 800 | 0.896 | 3.988 | 0.372 | 0.375 | 96.64 | 117.20 | -17.5 % |
+| 850 | 0.917 | 4.013 | 0.367 | 0.345 | 100.23 | 118.53 | -15.4 % |
+| 900 | 0.914 | 4.015 | 0.409 | 0.397 | 96.62 | 116.03 | -16.7 % |
+| 950 | 0.963 | 4.039 | 0.350 | 0.346 | 106.54 | 127.70 | -16.6 % |
+| 1000 | 0.992 | 4.027 | 0.274 | 0.290 | 102.08 | 125.18 | -18.4 % |
+| 1050 | 1.007 | 3.996 | 0.185 | 0.217 | 104.54 | 127.73 | -18.2 % |
+| 1100 | 1.036 | 4.039 | 0.396 | 0.400 | 108.66 | 133.18 | -18.4 % |
+| 1150 | 1.031 | 4.041 | 0.338 | 0.335 | 106.32 | 131.89 | -19.4 % |
+| 1200 | 1.064 | 4.066 | 0.325 | 0.326 | 105.83 | 133.12 | -20.5 % |
+
+**L5 HIP np4** — per state, ms per evaluation (step wall ms per step)
+
+| step | four =1 | four =0 | rev_wait =1 | rev_wait =0 | step =1 | step =0 | =1 vs =0 |
+|---|---|---|---|---|---|---|---|
+| 1 | 1.132 | 2.490 | 2.619 | 2.597 | 656.34 | 1146.68 | -42.8 % |
+| 25 | 0.808 | 3.753 | 0.321 | 0.319 | 133.17 | 144.33 | -7.7 % |
+| 50 | 0.821 | 3.764 | 0.117 | 0.109 | 166.24 | 179.55 | -7.4 % |
+| 75 | 0.931 | 3.818 | 0.830 | 0.831 | 179.89 | 192.22 | -6.4 % |
+| 100 | 0.941 | 3.723 | 2.652 | 2.656 | 191.67 | 203.97 | -6.0 % |
+| 125 | 1.007 | 3.807 | 3.080 | 3.082 | 199.00 | 211.46 | -5.9 % |
+| 150 | 1.012 | 3.770 | 3.083 | 3.094 | 201.77 | 215.76 | -6.5 % |
+| 175 | 0.981 | 3.804 | 3.042 | 3.066 | 201.18 | 216.15 | -6.9 % |
+| 200 | 1.012 | 3.762 | 2.844 | 2.858 | 199.52 | 213.79 | -6.7 % |
+| 225 | 0.990 | 3.771 | 1.318 | 1.319 | 194.40 | 209.80 | -7.3 % |
+| 250 | 0.957 | 3.738 | 0.346 | 0.378 | 188.66 | 204.30 | -7.7 % |
+| 275 | 1.046 | 3.736 | 0.420 | 0.416 | 187.26 | 203.70 | -8.1 % |
+| 300 | 0.967 | 3.694 | 0.527 | 0.521 | 183.49 | 201.15 | -8.8 % |
+
+**L4 SERIAL np1** — per state, ms per evaluation (step wall ms per step)
+
+| step | four =1 | four =0 | step =1 | step =0 | =1 vs =0 |
+|---|---|---|---|---|---|
+| 1 | 0.280 | 0.494 | 529.25 | 519.26 | +1.9 % |
+| 25 | 0.262 | 0.485 | 461.86 | 461.71 | +0.0 % |
+| 50 | 0.277 | 0.468 | 464.67 | 448.74 | +3.5 % |
+| 75 | 0.273 | 0.456 | 489.73 | 471.74 | +3.8 % |
+| 100 | 0.277 | 0.463 | 533.51 | 522.34 | +2.1 % |
+| 125 | 0.280 | 0.453 | 529.97 | 546.64 | -3.1 % |
+| 150 | 0.275 | 0.462 | 495.51 | 478.76 | +3.5 % |
+| 175 | 0.275 | 0.477 | 521.41 | 534.43 | -2.4 % |
+| 200 | 0.282 | 0.501 | 501.23 | 500.95 | +0.1 % |
+| 225 | 0.273 | 0.505 | 483.02 | 492.00 | -1.8 % |
+| 250 | 0.252 | 0.445 | 419.09 | 409.07 | +2.4 % |
+| 275 | 0.263 | 0.455 | 436.09 | 422.82 | +3.1 % |
+| 300 | 0.271 | 0.483 | 454.51 | 439.29 | +3.5 % |
+| 325 | 0.260 | 0.474 | 490.56 | 487.90 | +0.5 % |
+| 350 | 0.257 | 0.477 | 490.87 | 490.92 | -0.0 % |
+| 375 | 0.254 | 0.488 | 508.91 | 509.61 | -0.1 % |
+| 400 | 0.252 | 0.474 | 533.56 | 534.32 | -0.1 % |
+| 425 | 0.252 | 0.484 | 542.18 | 542.68 | -0.1 % |
+| 450 | 0.257 | 0.499 | 543.02 | 543.22 | -0.0 % |
+| 475 | 0.244 | 0.473 | 553.99 | 553.19 | +0.1 % |
+| 500 | 0.252 | 0.473 | 597.22 | 597.61 | -0.1 % |
+
+**L4 SERIAL np4** — per state, ms per evaluation (step wall ms per step)
+
+| step | four =1 | four =0 | rev_wait =1 | rev_wait =0 | step =1 | step =0 | =1 vs =0 |
+|---|---|---|---|---|---|---|---|
+| 1 | 0.214 | 0.879 | 0.332 | 0.346 | 269.85 | 267.73 | +0.8 % |
+| 25 | 0.226 | 0.938 | 0.315 | 0.320 | 164.94 | 167.37 | -1.5 % |
+| 50 | 0.223 | 0.917 | 0.357 | 0.355 | 162.37 | 164.88 | -1.5 % |
+| 75 | 0.220 | 0.891 | 0.345 | 0.337 | 164.26 | 167.81 | -2.1 % |
+| 100 | 0.228 | 0.976 | 0.298 | 0.295 | 186.28 | 187.96 | -0.9 % |
+| 125 | 0.229 | 0.981 | 0.230 | 0.215 | 185.28 | 186.26 | -0.5 % |
+| 150 | 0.221 | 0.944 | 0.263 | 0.262 | 171.43 | 173.63 | -1.3 % |
+| 175 | 0.230 | 1.008 | 0.203 | 0.197 | 184.11 | 190.06 | -3.1 % |
+| 200 | 0.220 | 0.974 | 0.328 | 0.338 | 176.19 | 178.34 | -1.2 % |
+| 225 | 0.218 | 0.946 | 0.496 | 0.499 | 172.65 | 175.10 | -1.4 % |
+| 250 | 0.210 | 0.901 | 0.644 | 0.650 | 144.59 | 149.89 | -3.5 % |
+| 275 | 0.212 | 0.927 | 0.605 | 0.614 | 156.41 | 160.32 | -2.4 % |
+| 300 | 0.217 | 0.929 | 0.327 | 0.336 | 166.58 | 168.99 | -1.4 % |
+| 325 | 0.217 | 0.970 | 0.187 | 0.190 | 173.70 | 176.12 | -1.4 % |
+| 350 | 0.205 | 0.925 | 0.314 | 0.325 | 166.98 | 169.07 | -1.2 % |
+| 375 | 0.216 | 1.010 | 0.368 | 0.365 | 204.96 | 208.72 | -1.8 % |
+| 400 | 0.214 | 0.997 | 0.335 | 0.331 | 188.90 | 190.15 | -0.7 % |
+| 425 | 0.212 | 0.993 | 0.431 | 0.431 | 186.40 | 186.63 | -0.1 % |
+| 450 | 0.219 | 1.041 | 0.396 | 0.398 | 191.42 | 195.31 | -2.0 % |
+| 475 | 0.215 | 1.015 | 0.494 | 0.490 | 192.09 | 193.20 | -0.6 % |
+| 500 | 0.214 | 1.034 | 0.537 | 0.539 | 210.27 | 212.31 | -1.0 % |
+
+**`[acc]` L4** (both arms, every run of that level)
+
+| step | time | acc_rel | acc_max_abs | acc_scale |
+|---|---|---|---|---|
+| 1 | 0.003 | 0.00113375935 | 1.168658e-06 | 0.00103078136 |
+| 25 | 0.0749350982 | 0.00112437286 | 2.89649646e-05 | 0.025760996 |
+| 50 | 0.149466937 | 0.00111437921 | 5.76100577e-05 | 0.0516969961 |
+| 75 | 0.223194607 | 0.00107969892 | 8.43311686e-05 | 0.0781061895 |
+| 100 | 0.295736952 | 0.0010379613 | 0.000109296885 | 0.105299576 |
+| 125 | 0.366740891 | 0.00106597611 | 0.000142427696 | 0.133612466 |
+| 150 | 0.435889711 | 0.00101137407 | 0.000165275054 | 0.163416345 |
+| 175 | 0.50291085 | 0.000957372017 | 0.000186814025 | 0.195132114 |
+| 200 | 0.567582736 | 0.000878848605 | 0.000201469521 | 0.229242579 |
+| 225 | 0.62974097 | 0.000865358156 | 0.000230449553 | 0.266305404 |
+| 250 | 0.689285434 | 0.000810166831 | 0.000248684897 | 0.306955169 |
+| 275 | 0.746186851 | 0.000838809314 | 0.000295167043 | 0.351888133 |
+| 300 | 0.800496567 | 0.000856496158 | 0.000344146667 | 0.401807602 |
+| 325 | 0.852359937 | 0.000932661306 | 0.000426484711 | 0.457277157 |
+| 350 | 0.901934097 | 0.000944437944 | 0.000489496426 | 0.5182939 |
+| 375 | 0.949069125 | 0.00101662867 | 0.00059290443 | 0.58320648 |
+| 400 | 0.994041131 | 0.00106785187 | 0.000692962526 | 0.648931325 |
+| 425 | 1.03729125 | 0.0010546949 | 0.000749587166 | 0.710714694 |
+| 450 | 1.07864735 | 0.000455540957 | 0.000347197298 | 0.762164834 |
+| 475 | 1.11769917 | 0.000361927944 | 0.000289107611 | 0.798798811 |
+| 500 | 1.15478475 | 0.00111600022 | 0.000915952626 | 0.820745918 |
+| 550 | 1.22386478 | 0.00118773981 | 0.000988130909 | 0.83194223 |
+| 600 | 1.28643238 | 0.000819489999 | 0.00067223368 | 0.820307363 |
+| 650 | 1.34230038 | 0.000669141381 | 0.000536295481 | 0.801468115 |
+| 700 | 1.39156772 | 0.000627425476 | 0.000490523361 | 0.781803385 |
+| 750 | 1.43480133 | 0.000757137113 | 0.000577989576 | 0.763388251 |
+| 800 | 1.47265179 | 0.0014024941 | 0.00104720298 | 0.74667193 |
+| 850 | 1.50496358 | 0.00077218546 | 0.000565264165 | 0.732031609 |
+| 900 | 1.5325562 | 0.000890837896 | 0.000640715414 | 0.719227838 |
+| 950 | 1.55645952 | 0.000936757593 | 0.000663072606 | 0.707837984 |
+| 1000 | 1.57761726 | 0.000862065895 | 0.000601295658 | 0.697505448 |
+| 1050 | 1.59687676 | 0.000746569646 | 0.000527154135 | 0.706101752 |
+| 1100 | 1.61499251 | 0.00112422834 | 0.000807713839 | 0.718460663 |
+| 1150 | 1.63262684 | 0.00108936735 | 0.000795115246 | 0.729887161 |
+| 1200 | 1.65014708 | 0.000963323898 | 0.000716998058 | 0.744295932 |
+
+**`[acc]` L5** (both arms, every run of that level)
+
+| step | time | acc_rel | acc_max_abs | acc_scale |
+|---|---|---|---|---|
+| 1 | 0.003 | 0.000992532715 | 1.02461125e-06 | 0.00103231987 |
+| 25 | 0.07493491 | 0.00114818939 | 2.96225258e-05 | 0.0257993378 |
+| 50 | 0.149465222 | 0.00102252548 | 5.29399175e-05 | 0.0517736905 |
+| 75 | 0.223188866 | 0.00121150555 | 9.47662079e-05 | 0.0782218518 |
+| 100 | 0.295723975 | 0.00120726197 | 0.000127312644 | 0.10545569 |
+| 125 | 0.366717128 | 0.00106469223 | 0.000142467769 | 0.133811222 |
+| 150 | 0.435852016 | 0.00112655877 | 0.000184373966 | 0.163661206 |
+| 175 | 0.502852608 | 0.00111427954 | 0.000217760643 | 0.195427301 |
+| 200 | 0.56749223 | 0.00109013961 | 0.000250286148 | 0.229590913 |
+| 225 | 0.629609423 | 0.000984517658 | 0.000262581275 | 0.266710579 |
+| 250 | 0.689107357 | 0.000999993702 | 0.00030742129 | 0.307423226 |
+| 275 | 0.745957101 | 0.00099608667 | 0.000351047526 | 0.352426688 |
+| 300 | 0.80020378 | 0.000903394951 | 0.000363551859 | 0.402428483 |
+
+**Optimizations noticed.** None new. The L5 np 1 distribute excess above
+belongs to the existing "`FarFieldCommPlan::build()` is launch- and
+sync-bound on HIP" entry, not rewritten here (out of V1's scope); a session
+that takes that entry should start from these numbers.
+
+**Design-doc corrections made here.** V1 marked **DONE** with its **Met.**
+paragraph; "this design's status line" dropped from V1's **Fill in** (the
+status stays `IN PROGRESS` until the sweep); "Current state" carries V1's
+four-phase numbers in place of T3's.
+
+**Out of scope, for the user:** `tasks/canopy_profiling.md`, "### O7", says
+it is carried by this design. Its cause is found (T1) and its
+`Optimizations.md` entry is replaced (here); it was not edited.
+
+**Affects:** the feature-wide `review-task` sweep — V1 is the last task; the
+sweep verifies it from the three logs above (`git diff 4878b75..HEAD -- src
+tests examples CMakeLists.txt cmake scripts/tuolumne` empty) and closes the
+design. No other task's plan changes.

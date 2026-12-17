@@ -100,22 +100,33 @@ recorded in that library's own lists.
   occupied; skipping depths with no shared cells and coalescing the per-depth
   collectives address about 60 % of it. Observed in canopy_profiling O6
   (`tasks/canopy_profiling.md`, "### O10").
-- **SERIAL FMM runs are slower at 4 ranks than at 1 (canopy_profiling O7, not
-  started).** Level 4 SERIAL: 3.78 s/step at np 4 against 1.72 s at np 1. The
-  milestone tier's SERIAL np 4 launches take 2.21x (level 3) and 1.37x (level 4)
-  the np 1 wall (jobs `f3d7zNwy8tb9`, `f3d7zPD9mXyy`). After O6 the adapter
-  phases are 91.5 % of the SERIAL np 4 step, `ff_rev_distribute` 49.3 % and
-  `ff_fwd_distribute` 42.1 %; the next target is the reverse distributor's
-  `createWithoutTopology` (an `MPI_Reduce_scatter`, the count exchange and a
-  barrier) in `src/Beatnik_FarFieldInterface.hpp`. Baseline: O6's SERIAL `o1`
-  rows, jobs `f3gpoMCibuNo` and `f3gpoMgdYP7M`. Observed in canopy_profiling T3
-  and add-canopy T6.
-- **Forward and reverse migrates are latency-bound.** *[Cabana-side]*
-  `ff_fwd_migrate` and `ff_rev_migrate` are about 3.2 % each of the HIP level-4
-  np 4 step, for small volumes (2562 tuples of 80 B); every GPU-aware send
-  starts from a fresh Cabana allocation. Buffer reuse in Cabana or a
-  host-staged route would remove it. Observed in canopy_profiling O6 (`## O6`,
-  "Out of scope").
+- **SERIAL FMM runs run host kernels on 24 OpenMP threads (canopy_profiling
+  O7; cause found, remedy open).** `scripts/tuolumne/runtime_env.sh:46` exports
+  `OMP_NUM_THREADS=24`, and the Cabana route's distributor and migrate kernels
+  run on `HostSpace`'s execution space, `Kokkos::OpenMP`, inside a Serial
+  program. With the Cabana route at level 4 that makes np 4 slower than np 1
+  (3.78 against 1.72 s/step in canopy_profiling O6; 2398.3 against
+  1507.9 ms/step in ff-adapter-comm T1, the four distribute/migrate phases
+  91.7 % and 67.5 % of the step). At `OMP_NUM_THREADS=1` T1 measured the four
+  phases at 0.41 ms per evaluation at np 1 and 0.93 ms at np 4 (0.27 % and
+  1.63 % of the step) and the step at 450.3 and 172.7 ms, an np 4 / np 1 ratio
+  of 0.384. ff-adapter-comm V1, one thread, 500 level-4 steps per launch in one
+  job: the np 4 / np 1 ratio of the summed step wall is 0.354 with the plan
+  route (`persistent_comm_plan=1`; 88.85 / 251.34 s) and 0.361 with the Cabana
+  route (`=0`; 90.15 / 249.76 s), and the four phases are 0.16 % (np 1) and
+  0.37 % (np 4) of the summed step wall with the plan route against 0.29 % and
+  1.61 % with Cabana. Open: every one of those one-thread rows set
+  `launch_env OMP_NUM_THREADS=1`; no run has measured the plan route, which
+  runs its own kernels on Beatnik's `ExecutionSpace`, at the default 24
+  threads, so whether it alone removes the np 4 slowdown there is unknown, and
+  SERIAL launches that do not override `OMP_NUM_THREADS` still run at 24. T1
+  also saw `ff_solve` fall 5.8 % / 4.8 % and `ff_maintain` 25 % / 40 % (np 1 /
+  np 4) going from 24 threads to one, which the phases do not separate (OpenMP
+  work elsewhere in the step or idle spinning threads). Remedy candidates:
+  measure the plan route on SERIAL at 24 threads, and set
+  `OMP_NUM_THREADS=1` for SERIAL launches. Observed in canopy_profiling T3 and
+  add-canopy T6; cause in ff-adapter-comm T1, numbers in ff-adapter-comm V1
+  (`tasks/ff-adapter-comm-progress-log.md`, `## T1`, `## V1`).
 - **`FarFieldCommPlan::build()` is launch- and sync-bound on HIP.** Under
   `persistent_comm_plan` the HIP L4 np 4 forward and reverse distributes are
   0.197 and 0.188 ms per evaluation, and at np 1 the forward one (0.181 ms) is
