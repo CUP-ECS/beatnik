@@ -1,6 +1,6 @@
 # Canopy profiling and optimization, driven through Beatnik
 
-**Status:** IN PROGRESS — T0, T1, T2, T3, O1, O8, O5, O9 and O6 done; V1 is triggered by O1's `[acc]` moves but **deferred by ruling** to the end of Phase O (log, "Decision: defer V1; a milestone failure from O1 is accepted"); O2 and O4 NOT TAKEN (triggers unmet after O1); **O11 next**, then O10 (whose split O6's SMS recorded), then O7 (sequence in [Phase O](#phase-o--optimize-single-node)). `FmmParams::parallel_p2p_pair_count` defaults off by ruling (log, "Decision: `parallel_p2p_pair_count` off by default"); O11's install carries that default.
+**Status:** IN PROGRESS — T0, T1, T2, T3, O1, O8, O5, O9 and O6 done; V1 is triggered by O1's `[acc]` moves but **deferred by ruling** to the end of Phase O (log, "Decision: defer V1; a milestone failure from O1 is accepted"); O2 and O4 NOT TAKEN (triggers unmet after O1); **O11 next**, then O10 (whose split O6's SMS recorded), in the sequence of [Phase O](#phase-o--optimize-single-node); O7 NOT TAKEN, resolved in ff-adapter-comm. `FmmParams::parallel_p2p_pair_count` defaults off by ruling (log, "Decision: `parallel_p2p_pair_count` off by default"); O11's install carries that default.
 
 ## Problem
 
@@ -204,7 +204,7 @@ build on.
 | Profiling levels | dev env: `canopy +profiling profiling_level=2` (T2), `beatnik profiling_level=2` (already). Production unchanged: `canopy ~profiling`, `beatnik profiling_level=1` | Level 2 is where the operator-build and DTT timers live. |
 | Measurement driver | `Beatnik_Probe_FmmCost`, in the **"Measurement drivers — IN NO TIER"** loop (`tests/CMakeLists.txt:575-666`): no `LABELS`, no `add_test`, no manifest. Installed, launched by `beatnik_exe` | A probe measures and asserts nothing. A measurement that carries a pass criterion gets tuned to pass. |
 | Accuracy bound for any optimization | Claim A's metric, `max|u_fmm − u_direct| / max|u_direct|` over owned vertices (`tests/regression_tests/Beatnik_Test_Milestone0Fmm.cpp:1447-1490`). **No regression in aggregate, at every level:** the worst value over that level's SMS states after the task is ≤ the worst value before it (the previous task's, or T3's for the first), compared exactly. Individual states may move either way. Level 4 therefore also stays within `kTauA` = 1.5e-3 (`:320`). Every change is still reported per state, against the previous task and against T3 | The user's ruling after T3 (log, "Decision: no accuracy regression in any O task"). `[acc]` is bit-reproducible across repetitions, nodes, rank counts and backends (T3), so "no regression" needs no tolerance. $\tau_A$ alone would not do: it was set at level 4 from the reference treecode's own error, and the unoptimized `ncrit 8` baseline already exceeds it at L5 (1.6e-3) and L6 (2.7e-3) ([log](canopy_profiling-progress-log.md) "L5/L6 accuracy check"). |
-| Backend priority | **HIP first.** SERIAL is measured at level 4 and must stay correct, but a SERIAL-only slowness (np4 slower than np1 on SERIAL: 2.21x at level 3, 1.37x at level 4) is O7, the last optimization task | MI300A production runs HIP. |
+| Backend priority | **HIP first.** SERIAL is measured at level 4 and must stay correct, but a SERIAL-only slowness (np4 slower than np1 on SERIAL: 2.21x at level 3, 1.37x at level 4) is O7, NOT TAKEN: resolved in ff-adapter-comm (Cabana's host kernels at 24 OpenMP threads) | MI300A production runs HIP. |
 | Rank counts | Phase P/O: np 1 and 4, one node. Phase S: 16–64 ranks | One node holds 4 MI300A APUs. |
 | New file headers | Beatnik: the BSD-3 block with `SPDX-License-Identifier: BSD-3-Clause` exactly as `src/Profiling.hpp:1-10`. Canopy: Canopy's banner | `CLAUDE.md` "Match the license/header convention". |
 | Formatting | Never run clang-format, `clangformat.sh` or `cabana-format`, in either repo | The user formats by hand. |
@@ -804,8 +804,8 @@ the step at np1 and 87 % at np4 (O7).
 Sequence: **O1 → O2 → O4 → O5 → O8 → O9 → O10 → O6 → O7 → V1.** O2, O4 and O6
 are conditional; O3 is NOT TAKEN.
 
-**After O1 the sequence is O8 → O5 → O9 → O6 → O11 → O10 → O7 → V1.** O2 and O4
-are NOT TAKEN. O6 runs before O10: after O9 its target is larger than O10's at
+**After O1 the sequence is O8 → O5 → O9 → O6 → O11 → O10 → V1.** O2 and O4
+are NOT TAKEN; O7 is NOT TAKEN, resolved in ff-adapter-comm. O6 runs before O10: after O9 its target is larger than O10's at
 every HIP SMS run (log `## O9`, "Post-O9 shares"), and O6's install carries
 O10's probe keys, so O6's SMS job measures O10's split. O11 takes the
 maintenance left after O5 — the comm-plan M2L finalizer, the comparison tree
@@ -1422,8 +1422,8 @@ distributor `buildForwardDistributor` (`src/Beatnik_FarFieldInterface.hpp:1249`,
 called at `:1452`, its claims migrate inside), the reverse distributor and
 migrate (`:1561`, `:1579`), and `ff_diagnostics` (`:1635` to the end of
 `evaluate`). The distributor code is shared with SERIAL, so the SERIAL SMS
-rows are run as always and reported; SERIAL-specific slowness that remains is
-O7's.
+rows are run as always and reported; SERIAL-specific slowness is O7's,
+resolved in ff-adapter-comm.
 
 **Fill in:**
 - `src/Beatnik_FarFieldInterface.hpp`, the phases chosen from the table above.
@@ -1634,28 +1634,31 @@ Candidates:
 **Exit criterion:** the common O criteria, with Canopy stems `DownwardSweep`
 and `MultiSolve` at np 1–6.
 
-### O7 — SERIAL rank scaling — **NOT STARTED (lowest priority)**
+### O7 — SERIAL rank scaling — **NOT TAKEN (resolved in ff-adapter-comm)**
 
-**Carried by** `tasks/ff-adapter-comm.md`.
+**Carried by** `tasks/ff-adapter-comm.md` (COMPLETE).
 
-**Depends on:** T3, and every other O task resolved (DONE or NOT TAKEN).
+**Cause.** At level 4 SERIAL np4 is 3.78 s/step against np1's 1.72 s on the
+Cabana route (T3, `## T3`), with the forward and reverse distribute 52 % of
+step wall at np1 and 87 % at np4. Those distributors run their host kernels
+on `Kokkos::HostSpace`'s execution space, `Kokkos::OpenMP`, at the
+`OMP_NUM_THREADS=24` that `scripts/tuolumne/runtime_env.sh:46` exports, inside
+a Serial program. At `OMP_NUM_THREADS=1` the four distribute/migrate phases
+fall about 800x and np4 is 2.6x faster than np1 on the Cabana route
+(`tasks/ff-adapter-comm-progress-log.md`, `## T1`).
 
-**What T3 measured** (log `## T3`). At level 4, SERIAL np4 is 3.78 s/step
-against np1's 1.72 s (2.2x, 500 steps).
-- **The adapter's distributors are the step.** `ff_fwd_distribute` +
-  `ff_rev_distribute` are 52 % of step wall at np1 (16.5 + 35.2, medians) and
-  87 % at np4 (54.2 + 33.0).
-- `solve()` is 41 % of the step at np1 and 11 % at np4. On HIP the same two
-  phases are at most 2.3 %.
+**Remedy in place.** `FmmParams::persistent_comm_plan` (default `true`)
+routes the adapter's tuples through `Beatnik::FarFieldCommPlan`
+(`src/Beatnik_FarFieldCommPlan.hpp`), whose kernels run on Beatnik's
+`ExecutionSpace`. At one thread over 500 level-4 steps, np4's summed step wall
+is 0.354 of np1's with the plan and 0.361 with Cabana, and the four phases
+are 0.16 % (np1) and 0.37 % (np4) of the step with the plan
+(`tasks/ff-adapter-comm-progress-log.md`, `## V1`).
 
-O6 may change the same distributor code for HIP. O7's baseline is O6's SERIAL
-SMS rows, and its target is whatever SERIAL-specific slowness remains there.
-
-**Fill in:** the forward and reverse distributor scopes in
-`src/Beatnik_FarFieldInterface.hpp` (`:1452`, `:1561`), and whatever Cabana
-distributor path they take on the host.
-
-**Exit criterion:** the common O criteria on the SERIAL rows of the SMS.
+**Open, tracked in `Optimizations.md`** ("SERIAL FMM runs run host kernels on
+24 OpenMP threads"): no run has measured the plan route at the default 24
+threads, and SERIAL launches that do not set `OMP_NUM_THREADS=1` still run
+other host kernels at 24.
 
 ### O3 — Remove the range-guard fallback's cost — **NOT TAKEN (T3)**
 

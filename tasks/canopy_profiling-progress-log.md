@@ -3475,3 +3475,20 @@ filename cited above names a file that no longer exists.
 by-state baseline (and their SERIAL rows O7's), and `## O6` records only
 selected columns per state. Delete them once O11 is DONE and O7 is DONE or
 NOT TAKEN.
+
+## O7 — NOT TAKEN, resolved in ff-adapter-comm
+
+O7 is closed without a task here. `tasks/ff-adapter-comm.md` carried it and is
+COMPLETE (its `## Sweep` passed). Its T1 found the cause: the Cabana
+distributors' host kernels run on `Kokkos::OpenMP` at `OMP_NUM_THREADS=24`
+inside a Serial program; at one thread SERIAL L4 np4 is 2.6x faster than np1.
+Its T2/T3 added `FmmParams::persistent_comm_plan` (default `true`), whose
+kernels run on Beatnik's `ExecutionSpace`, and its V1 measured np4 / np1
+summed step wall at 0.354 with the plan and 0.361 with Cabana at one thread.
+`Optimizations.md` replaces the old SERIAL entry with "SERIAL FMM runs run
+host kernels on 24 OpenMP threads", which keeps the 24-thread plan route open.
+
+O6's SERIAL SMS rows (`beatnik_o6_*.f3gpo*.log`) are no longer needed as O7's
+baseline; the housekeeping note above still keeps them for O11.
+
+**Affects:** none — O7 leaves the Phase O sequence (O11 → O10 → V1).
