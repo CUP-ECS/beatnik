@@ -1270,3 +1270,116 @@ it is carried by this design. Its cause is found (T1) and its
 sweep verifies it from the three logs above (`git diff 4878b75..HEAD -- src
 tests examples CMakeLists.txt cmake scripts/tuolumne` empty) and closes the
 design. No other task's plan changes.
+
+## V1 review
+
+**Verdict:** Passed
+**Reviewed:** `97293b0` (`Optimizations.md`, the design doc and `## V1`); V1
+has no code commit. `git diff 4878b75..HEAD -- src tests examples CMakeLists.txt cmake scripts/tuolumne`
+is empty, so by the Conventions' last row the staged binaries and V1j's job
+outputs stand. No install and no job.
+**Evidence:** V1j's three jobs, outputs read in full — script
+`scripts/tuolumne/canopy_profiling_baseline.flux`, `BEATNIK_CPS_EXE_DIR` =
+`build-V1j/`; all three queued 1 h 52–54 min in `pdebug`:
+- `f3rALnPXwu4s`, `beatnik_ffac_v1j_hip_np1.f3rALnPXwu4s.log`: `COMPLETED`,
+  rc 0, run 8.8 min, `total wall 503s rc=0`.
+- `f3rALnYcFW7H`, `beatnik_ffac_v1j_hip_np4.f3rALnYcFW7H.log`: `COMPLETED`,
+  rc 0, run 8.2 min, `total wall 410s rc=0`.
+- `f3rALnhadA2K`, `beatnik_ffac_v1j_serial.f3rALnhadA2K.log`: `COMPLETED`,
+  rc 0, run 13.6 min, `total wall 732s rc=0`; `nths  1` on all 10 tasks.
+- Provenance: every log echoes `beatnik commit = 4878b758… (staged)` and
+  `canopy commit = c5b448f7… (staged)`, equal to `build-V1j/COMMIT` and
+  `CANOPY_COMMIT`; both staged probes are `cmp`-identical to the dev env
+  view's (mtime 14:50:30, T3's install, code `2ba2eca`). All 12 launches
+  print `LAUNCH … wall=` and `[PASS] Beatnik_Probe_FmmCost` on every rank.
+- `fmm_profile_reduce.py --format probe --states`: rc 0 on each log, count
+  check passed on every `[cost]` row, 0 excluded, 0 sentinels.
+- Recomputed independently from the `[cost]` and `[acc]` rows (per-interval
+  values weighted by `evals` and `steps`): every run's step wall, summed wall
+  and four-phase sum and share match `## V1`'s table; the migrate difference
+  as a share of the `=0` summed step wall is 6.17 % (HIP L4 np 4) and 3.18 %
+  (L5 np 4); the four-phase difference is 7.87 % and 4.14 %, and −0.07 % at
+  HIP L5 np 1 (the `=1` arm higher, below the spread, as `## V1` says); the
+  SERIAL np 4 / np 1 summed step-wall ratio is 0.354 (`=1`) and 0.361 (`=0`).
+  `[acc]` (`time`, `acc_rel`, `acc_relative`, `acc_max_abs`, `acc_scale`,
+  `acc_nonfinite`) is identical between the arms at all 25, 13 and 21 states
+  of every pair.
+- `grep -n "latency-bound\|slower at 4 ranks than at 1" Optimizations.md` is
+  empty. The latency entry is deleted; the SERIAL entry is replaced by "SERIAL
+  FMM runs run host kernels on 24 OpenMP threads", which carries T1's cause,
+  T1's and V1's one-thread numbers and the open 24-thread question, as step 3
+  requires. V1's commit touches only `Optimizations.md` and `tasks/`.
+
+**Affects:** none — the feature sweep follows.
+
+## Sweep
+
+**Verdict:** Passed
+**Reviewed:** the feature's code commits, `a98f7bd` (T1), `e7932a2` (T1
+fix), `50bfe74` (T1 re-review nit), `f5c950b`–`1f90cba` (T2), `265b6cb`–`2ba2eca`
+(T3), `4878b75` (V1j), each range taken from its `**Commits:**` line; the
+ff-evaluate-overheads commits interleaved between them are that design's and
+are not reviewed here. `git diff 4878b75..HEAD -- src tests examples CMakeLists.txt cmake scripts/tuolumne`
+is empty. No install and no job.
+**Evidence:** the feature's test tier is `scripts/tuolumne/ff_adapter_comm_check.flux`
+(`Beatnik_Test_FarFieldCommPlan` and `Beatnik_Test_FmmVsDirect` at ranks
+1–6) plus the plan-against-Cabana probe pairs. Its latest run is T3's
+`f3rABeaSN4bh` (`beatnik_ffac_check.f3rABeaSN4bh.log`): `COMPLETED`, rc 0,
+queue 7 min 23 s, run 1.9 min, commit `2ba2eca`; both binaries
+`SUMMARY: PASS (6/6)`, `exit rc=0`, with failure-direction cases 4, 5 and 7.
+The only code change after `2ba2eca` is `4878b75`, which touches
+`canopy_profiling_baseline.flux` and none of that job's binaries or script,
+so the run stands for the last task's last commit. The probe pairs are V1j's
+three jobs, verified in `## V1 review`.
+- Mechanical pass (`review_checks.py` per range): K4 host-device copies in
+  the plan's per-build count and slot copies and in test mirrors, already
+  dismissed by the T2 and T3 reviews; M3 `MPI_Alltoall` on `_send_counts`,
+  which is a host `std::vector<int>` filled after a blocking `deep_copy`,
+  dismissed; S2 `src/Profiling.hpp:313`, a prose comment, dismissed. No
+  candidate in `e7932a2`, `50bfe74` or `4878b75`.
+- Cross-task staleness: every name the feature added has a user outside its
+  definition — `TIMER_FF_FWD_WAIT`/`TIMER_FF_REV_WAIT`, `BEATNIK_PROFILING_WAIT`,
+  `OPTIONAL_KEYS`, `FarFieldCommPlan`, `build` (claims path,
+  `Beatnik_FarFieldInterface.hpp:1660`; reverse plan, `:1815`),
+  `buildTransposed` (`:1655`), `countExports` and `finishBuild` (two callers
+  each), `_forward_plan`, `_reverse_plan`, `_returned_particles`,
+  `_origin_ranks`, `claimedForwardDestinations`, `routedForwardDestinations`,
+  the templated `recordForwardRoute`, `persistent_comm_plan`,
+  `ff_adapter_comm_check.flux`, `launch_env` and `BEATNIK_CPS_EXE_DIR`.
+  Removes: `buildForwardDistributor` and `routedForwardDistributor` appear
+  nowhere outside `tasks/` (T2); `_forward_plan.build(` appears only on the
+  claims path (T3).
+- Consistency: every probe row in T1, T2, T3 and V1j carries the
+  Conventions knob string, and every SERIAL row in T2, T3 and V1j carries
+  `launch_env OMP_NUM_THREADS=1` in both arms; the plan header's kernels are
+  all `RangePolicy<ExecutionSpace>` with value captures after T3's split
+  into `countExports`/`finishBuild`, as after T2.
+- The doc: "Current state" citations into `Beatnik_FarFieldInterface.hpp`,
+  `Beatnik_FarFieldCommPlan.hpp`, `Beatnik_Params.hpp`, `Profiling.hpp`, the
+  probe and `README.md:518` match HEAD; its numbers are V1's. No prompt file
+  `tasks/ff-adapter-comm_*.md` remains.
+
+1. [nit] `tasks/ff-adapter-comm.md`, Known risks — R1–R5 still read as open
+   risks although the log records each outcome (R1 and R2 did not fire, `## T1`,
+   `## T2`, `## T3`, `## V1`; R3 and R4 guarded by unit cases 2, 4, 5 and 7 at
+   ranks 1–6; R5 checked at every install). No session is misled once the
+   status is COMPLETE. Accepted with no change.
+2. [nit] `tasks/ff-adapter-comm.md`, T3 **Fill in** still declares `void
+   buildTransposed(…)`; the `## T3 review` accepted it. Unchanged.
+3. [follow-up] `Optimizations.md` keeps three entries this design opened or
+   rewrote: "SERIAL FMM runs run host kernels on 24 OpenMP threads" (the plan
+   route at 24 threads is unmeasured, and `runtime_env.sh:46` still exports
+   `OMP_NUM_THREADS=24`), "`FarFieldCommPlan::build()` is launch- and
+   sync-bound on HIP" (now visible at HIP L5 np 1, `## V1`), and
+   `recordForwardRoute`'s per-evaluation allocations (`## T2`). Each is a
+   candidate for a new design.
+4. [follow-up] The Cabana route behind `persistent_comm_plan = false` exists
+   for the same-job comparison (Deliberate deviations); with V1 settled, a
+   later design may delete it.
+5. [follow-up] `tasks/canopy_profiling.md`, "### O7", still says this design
+   carries it (`## V1`, "Out of scope"); its cause is found and its entry
+   replaced.
+6. [follow-up] `build-V1j/` (gitignored) and the `beatnik_*ffac*.log` files at
+   the checkout root are no longer needed by any task.
+
+**Affects:** none — the design's status becomes COMPLETE.

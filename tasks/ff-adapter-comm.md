@@ -1,6 +1,6 @@
 # Far-field adapter communication: persistent plans and buffers
 
-**Status:** IN PROGRESS
+**Status:** COMPLETE
 
 ## Problem
 
